@@ -290,15 +290,36 @@ def suggestions(rec: dict) -> list[str]:
     return out
 
 
+def build_check(book_dir: Path, pdf: Path) -> Path:
+    """tools/build_ocr_check.build(), unchanged (same template, same page data), except that a cover emptied
+    here stays in the page list: its image is shown with no text. build_ocr_check.py itself drops every page
+    with no words, so it is not modified; this file is all the cleanup needs."""
+    import build_ocr_check as B
+    records = [json.loads(p.read_text(encoding="utf-8")) for p in sorted(book_dir.glob("p*.json"))]
+    records = [r for r in records if r.get("tokens") or r.get("cover")]
+    if not records:
+        sys.exit(f"{book_dir}: no OCR pages with words")
+    B.render_pages(pdf, book_dir / "check_pages", [r["page"] for r in records])
+    book = records[0].get("book", book_dir.name)
+    engine = records[0].get("ocr_engine", "?")
+    data = {"book": book, "engine": engine, "key": f"ocrcheck:{records[0].get('pdf_sha256_16', book)}:{engine}",
+            "pages": [B.page_data(r) for r in records]}
+    payload = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+    out = book_dir / "ocr_check.html"
+    out.write_text(B.TEMPLATE.replace("__BOOK__", book).replace("__DATA__", payload), encoding="utf-8")
+    n_words = sum(len(p["tokens"]) for p in data["pages"])
+    print(f"wrote {out}  ({len(records)} pages, {n_words} words, OCR by {engine})")
+    return out
+
+
 def rebuild(book_dir: Path) -> None:
     from pipeline import build_reader
-    import build_ocr_check
     from build_readers import embed_images
     rec = json.loads(next(book_dir.glob("p[0-9][0-9][0-9].json")).read_text(encoding="utf-8"))
     pdf = next((p for p in sorted((REPO / "books").rglob("*.pdf"), key=lambda p: len(p.parts))
                 if p.name == rec["source_pdf"]), None)
     if pdf:
-        embed_images(build_ocr_check.build(book_dir, pdf), "check_pages", 2000)
+        embed_images(build_check(book_dir, pdf), "check_pages", 2000)
     else:
         print(f"source PDF {rec['source_pdf']!r} not under books/: ocr_check.html not rebuilt")
     embed_images(build_reader.build(book_dir, preview=True), "pages", 1400)

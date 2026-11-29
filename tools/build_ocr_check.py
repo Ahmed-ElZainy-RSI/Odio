@@ -61,8 +61,7 @@ def page_data(rec: dict) -> dict:
 
 def build(work_dir: Path, pdf: Path | None = None) -> Path:
     records = [json.loads(p.read_text(encoding="utf-8")) for p in sorted(work_dir.glob("p*.json"))]
-    # a cover emptied by tools/cleanup_book.py stays: its image is shown with no text
-    records = [r for r in records if r.get("tokens") or r.get("cover")]
+    records = [r for r in records if r.get("tokens")]
     if not records:
         sys.exit(f"{work_dir}: no OCR pages with words")
     pdf = pdf or find_pdf(work_dir, records)
