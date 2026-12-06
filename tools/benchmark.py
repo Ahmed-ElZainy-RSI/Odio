@@ -342,6 +342,7 @@ def scan_result(d: Path, prices: PriceTable) -> dict:
         "missing_pages": [p for p in range(1, total + 1) if p not in set(ocr_pages)][:50],
         "ocr_state": state, "has_book_json": has_book,
         "review_page": "ocr_check.html" in names, "reader_page": "reader.html" in names,
+        "cleaned": "cleanup_report.json" in names,  # tools/cleanup_book.py has run on it
         "review": review, "review_missing": unreviewable, "review_stale": stale,
         "review_mb": round(check.stat().st_size / 1e6, 1) if check.exists() else None,
         "review_updated": iso(check.stat().st_mtime) if check.exists() else None,
@@ -432,6 +433,7 @@ def row(s: dict | None, r: dict | None, au: dict | None = None) -> dict:
         "review_missing_count": len(r["review_missing"]) if r else 0,
         "review_mb": r and r["review_mb"],
         "reader_page": "done" if r and r["reader_page"] else "pending",
+        "cleanup": "done" if r and r["cleaned"] else "pending",
         "added": ((s or {}).get("added") or "")[:10] or None,
         "started": (r and r["started_at"] or "")[:10] or None,
         "delivered": (r and r["delivered_at"] or "")[:10] or None if status == "delivered" else None,

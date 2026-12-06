@@ -1,0 +1,931 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Engine Backend Handbook</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: an integration handbook the backend team reads once end to end, then keeps open as reference
+   IDEA a read-along book: the yellow highlight that follows the spoken word also follows "where you are" in the protocol
+   PICTURE indigo hero with the system map; a step-through sequence diagram whose current call wears the highlight
+   COLOUR page #f5f6fa, indigo ink #1a1d4e, read-along yellow #ffd23f, done green #1f7a4d, failed red #c42f2f
+   TYPE IBM Plex Sans Arabic for Latin and Arabic alike; IBM Plex Mono only inside code blocks
+   LAYOUT indigo hero band; then a sticky contents rail beside one reading column; stacks under 1100px */
+:root{color-scheme:light dark;--bg:light-dark(#f5f6fa,#0f1130);--panel:light-dark(#ffffff,#181b45);--ink:light-dark(#1a1d4e,#e9eaf7);--mute:light-dark(#565a86,#a4a8d6);--rule:light-dark(#d9dbea,#2e3270);--code:light-dark(#eef0f7,#14173d);--mark:#ffd23f;--hot:light-dark(#a87700,#ffd23f);--ok:light-dark(#1f7a4d,#5cc28d);--bad:light-dark(#c42f2f,#f0716b);--hero:light-dark(#1a1d4e,#0a0c26)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:20px;scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "IBM Plex Sans Arabic",system-ui,sans-serif;overflow-x:clip}
+a{color:inherit;text-decoration-color:var(--hot);text-underline-offset:3px}
+h1{font-size:clamp(32px,4.4vw,48px);line-height:1.06;letter-spacing:-.02em;margin:0 0 16px;font-weight:700;text-wrap:balance}
+h2{font-size:clamp(24px,2.5vw,30px);line-height:1.15;letter-spacing:-.01em;margin:0 0 12px;text-wrap:balance}
+h3{font-size:19px;line-height:1.3;margin:28px 0 8px}
+p{margin:0 0 12px;max-width:74ch}
+.mute{color:var(--mute)}
+.small{font-size:14px}
+code{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.86em;overflow-wrap:anywhere;background:var(--code);padding:1px 4px;border-radius:4px}
+.ar{font-family:"IBM Plex Sans Arabic",serif;direction:rtl;unicode-bidi:isolate}
+/* hero */
+.hero{--ink:#eef0ff;--mute:#b9bce3;--panel:#272b72;--rule:#5a5fae;--code:#262a6b;background:var(--hero);color:var(--ink);padding:clamp(32px,5vw,64px) max(4vw,16px) clamp(28px,4vw,48px)}
+.hero .in{max-width:1320px;margin:0 auto;display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(24px,4vw,56px);align-items:center}
+.hero .lede{font-size:18px;color:var(--ink)}
+.hero code{background:#30357f;color:#fff}
+.read{margin-top:22px;background:#232768;border-radius:12px;padding:16px 18px}
+.read .ar{font-size:26px;line-height:2;display:block}
+.read .ar span{border-radius:4px;padding:0 3px;transition:background .25s}
+.read .ar span.on{background:var(--mark);color:#1a1d4e}
+.read dl{display:grid;grid-template-columns:auto 1fr;gap:2px 14px;margin:8px 0 0;font-size:14px}
+.read dt{color:var(--mute)}
+.read dd{margin:0}
+.map{width:100%;height:auto;display:block}
+svg text{fill:currentColor;font-family:"IBM Plex Sans Arabic",sans-serif}
+.map .lbl{font-size:12.5px;paint-order:stroke;stroke:var(--hero);stroke-width:5px}
+figcaption{font-size:14px;color:var(--mute);margin-top:8px}
+/* document grid */
+.doc{max-width:1320px;margin:0 auto;padding:0 max(4vw,16px);display:grid;grid-template-columns:210px minmax(0,1fr);gap:48px}
+.toc{position:sticky;top:0;align-self:start;max-height:100vh;overflow:auto;padding:36px 0}
+.toc ol{list-style:none;margin:0;padding:0;counter-reset:t}
+.toc li{counter-increment:t}
+.toc a{display:flex;gap:10px;padding:7px 10px;border-radius:6px;text-decoration:none;font-size:15px;color:var(--mute)}
+.toc a::before{content:counter(t);font-variant-numeric:tabular-nums;min-width:1.4em;text-align:right;color:var(--mute)}
+.toc a:hover{color:var(--ink);background:var(--panel)}
+.toc a.on{color:#1a1d4e;background:var(--mark);font-weight:500}
+.toc a.on::before{color:#1a1d4e}
+.toc a:focus-visible{outline:3px solid var(--hot)}
+main>section{padding:48px 0 32px;border-bottom:1px solid var(--rule)}
+main>section:last-child{border-bottom:0}
+.lead{font-size:17px}
+/* simulator */
+.sim{background:var(--panel);border:1px solid var(--rule);border-radius:12px;overflow:hidden;margin-top:16px}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;padding:12px;border-bottom:1px solid var(--rule)}
+button{font:inherit;font-size:15px;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--rule);background:var(--panel);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--ink)}
+button:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.pri{background:var(--mark);border-color:var(--mark);color:#1a1d4e;font-weight:700}
+button:disabled{opacity:.45;cursor:default}
+.simbody{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr)}
+.seqbox{height:580px;overflow:auto;border-right:1px solid var(--rule)}
+.seqbox svg{display:block}
+.seq .row{cursor:pointer}
+.seq .t{font-size:12.5px;paint-order:stroke;stroke:var(--panel);stroke-width:4px}
+.seq .row.on .t{stroke:color-mix(in srgb,var(--mark) 38%,var(--panel))}
+.side{padding:18px;display:flex;flex-direction:column;gap:12px;max-height:580px;overflow:auto}
+.side h3{margin:4px 0 6px}
+.who{font-size:13px;color:var(--mute)}
+.ctrl{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:10px 12px;border-top:1px solid var(--rule)}
+.ctrl .count{margin-left:auto;font-size:14px;color:var(--mute);white-space:nowrap}
+.st{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:14px;align-items:center;background:var(--code);border-radius:8px;padding:12px}
+.cells{display:flex;flex-wrap:wrap;gap:4px}
+.cell{font-size:12.5px;padding:2px 8px;border-radius:999px;border:1px solid var(--rule);white-space:nowrap}
+.c-RUNNING{background:var(--mark);border-color:var(--mark);color:#1a1d4e}
+.c-ARTIFACTS_UPLOADED{background:color-mix(in srgb,var(--mark) 35%,transparent);border-color:var(--hot)}
+.c-REPORTED_COMPLETED{background:var(--ok);border-color:var(--ok);color:#fff}
+.c-REPORTED_FAILED{background:var(--bad);border-color:var(--bad);color:#fff}
+/* code, tables, notes */
+.code{position:relative;margin:8px 0 14px}
+.code button{position:absolute;top:6px;right:6px;min-height:34px;font-size:13px;padding:0 10px}
+pre{margin:0;background:var(--code);border-radius:8px;padding:14px 16px;overflow-x:auto;font:13px/1.55 "IBM Plex Mono",ui-monospace,monospace;white-space:pre}
+.tw{overflow-x:auto;margin:10px 0 18px;border:1px solid var(--rule);border-radius:10px;background:var(--panel)}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:10px 12px;vertical-align:top}
+th{font-size:14px;font-weight:700;background:var(--code)}
+tr+tr td{border-top:1px solid var(--rule)}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+td code,th code{white-space:nowrap}
+td.wrap code{white-space:normal}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px}
+.note{background:var(--panel);border:1px solid var(--rule);border-left:5px solid var(--mark);padding:12px 16px;border-radius:8px;margin:14px 0;max-width:80ch}
+.note.bad{border-left-color:var(--bad)}
+.rail{list-style:none;margin:12px 0 18px;padding:0;counter-reset:r}
+.rail li{counter-increment:r;position:relative;padding:0 0 16px 48px}
+.rail li::before{content:counter(r);position:absolute;left:0;top:0;width:32px;height:32px;border-radius:50%;background:var(--ink);color:var(--bg);display:grid;place-items:center;font-weight:700;font-size:14px}
+.rail li::after{content:"";position:absolute;left:15px;top:34px;bottom:2px;width:2px;background:var(--rule)}
+.rail li:last-child::after{display:none}
+.rail b{display:block}
+.rail .opt::before{background:var(--panel);color:var(--ink);border:2px dashed var(--ink)}
+.flow{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:8px 0 12px}
+.flow i{font-style:normal;color:var(--mute)}
+.tok{display:grid;grid-template-columns:repeat(auto-fit,minmax(10em,1fr));gap:10px;margin:12px 0}
+.tok div{background:var(--panel);border:1px solid var(--rule);border-radius:10px;padding:10px 12px}
+.tok b{display:block;font-size:13px;color:var(--mute);font-weight:500}
+.tok .ar{font-size:22px}
+dl.gl{display:grid;grid-template-columns:minmax(9em,auto) 1fr;gap:8px 20px;margin:12px 0}
+dl.gl dt{font-weight:700}
+dl.gl dd{margin:0;max-width:70ch}
+footer{max-width:1320px;margin:0 auto;padding:24px max(4vw,16px) 48px;font-size:14px;color:var(--mute)}
+@media(max-width:1099px){.doc{grid-template-columns:minmax(0,1fr);gap:0}.toc{position:static;max-height:none;padding:16px 0 0;overflow-x:auto}.toc ol{display:flex;gap:4px}.toc li{flex:none}}
+@media(max-width:900px){.hero .in,.simbody,.two{grid-template-columns:minmax(0,1fr)}.seqbox{height:440px;border-right:0;border-bottom:1px solid var(--rule)}.side{max-height:none}}
+@media(max-width:600px){table{font-size:13.5px}th,td{padding:7px 8px}.stack thead{display:none}.stack tr{display:grid;padding:10px 0}.stack td{display:flow-root;padding:3px 10px 3px 8em;border:0}.stack tr+tr td{border-top:0}.stack tr+tr{border-top:1px solid var(--rule)}.stack td::before{content:attr(data-l);float:left;width:7.4em;margin-left:-7.6em;font-weight:700;font-size:12.5px;color:var(--mute)}.stack td:empty{display:none}.stack td.n{text-align:left}.code pre{padding-top:42px}dl.gl{grid-template-columns:minmax(0,1fr)}dl.gl dd{margin-bottom:8px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.read .ar span{transition:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="hero">
+<div class="in">
+ <div>
+  <h1>AI Engine handbook for the Backend team</h1>
+  <p class="lede">You call one endpoint. The engine replies <code>202</code> at once, does the work in a worker, uploads results through your three-step file API and reports back with <code>PATCH</code> callbacks. Every page gets exactly one <code>completed</code> or <code>failed</code>, or the whole job fails.</p>
+  <p class="small mute">Covers <code>service/</code> on branch <code>dev</code>, checked against the code and a live local run on 6 Dec 2026. The contract it implements is <i>Backend &amp; AI integration V1.pdf</i>.</p>
+  <div class="read" aria-label="Example: each spoken word lights up by its token id">
+   <span class="ar" id="readline" lang="ar"><span>كَانَ</span> <span>الْبَحَّارَةُ</span> <span>يَعْتَمِدُونَ</span> <span>عَلَى</span> <span>النُّجُومِ</span> <span>لِإِرْشَادِهِمْ</span></span>
+   <dl><dt>token id</dt><dd><code id="rid">p003w000</code></dd><dt>spoken at</dt><dd id="rt">0 to 420 ms</dd></dl>
+   <p class="small mute" style="margin:6px 0 0">What the reader app does with the files you store. Every word keeps one id from OCR to audio; timings shown are examples.</p>
+  </div>
+ </div>
+ <figure>
+  <svg class="map" viewBox="0 0 960 450" role="img" aria-label="System map: the Backend posts a job to the API, the API saves it in the job store, a worker claims it, calls storage, Keycloak and AI providers, then uploads files and reports back to the Backend. A reconciler enforces deadlines.">
+   <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="#b9bce3"/></marker>
+    <marker id="ahy" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="#ffd23f"/></marker>
+   </defs>
+   <rect x="250" y="16" width="470" height="424" rx="14" fill="#20245f" stroke="#5a5fae" stroke-dasharray="6 5"/>
+   <text x="268" y="42" font-size="14" font-weight="700">AI Engine (service/)</text>
+   <g fill="#2c3078" stroke="#8d92d6" stroke-width="1.3">
+    <rect x="20" y="170" width="150" height="110" rx="10" fill="#ffd23f" stroke="#ffd23f"/>
+    <rect x="270" y="64" width="170" height="70" rx="10"/>
+    <rect x="270" y="210" width="160" height="80" rx="10"/>
+    <rect x="520" y="200" width="170" height="80" rx="10"/>
+    <rect x="520" y="350" width="170" height="60" rx="10"/>
+    <rect x="780" y="30" width="165" height="60" rx="10"/>
+    <rect x="780" y="150" width="165" height="64" rx="10"/>
+    <rect x="780" y="250" width="165" height="90" rx="10"/>
+   </g>
+   <g font-size="15" font-weight="700" text-anchor="middle">
+    <text x="95" y="212" style="fill:#1a1d4e">Backend</text><text x="355" y="94">api</text><text x="350" y="240">Job store</text><text x="605" y="230">worker (many)</text><text x="605" y="375">reconciler (one)</text><text x="862" y="56">Keycloak</text><text x="862" y="176">Object storage</text><text x="862" y="276">AI providers</text>
+   </g>
+   <g font-size="12.5" text-anchor="middle">
+    <text x="95" y="232" style="fill:#1a1d4e">book APIs</text><text x="95" y="250" style="fill:#1a1d4e">(your service)</text>
+    <text x="355" y="114" style="fill:#b9bce3">FastAPI, port 9099</text>
+    <text x="350" y="260" style="fill:#b9bce3">jobs, page ledger,</text><text x="350" y="276" style="fill:#b9bce3">outbox, budget</text>
+    <text x="605" y="250" style="fill:#b9bce3">render, OCR, TTS,</text><text x="605" y="266" style="fill:#b9bce3">upload, report</text>
+    <text x="605" y="395" style="fill:#b9bce3">deadline enforcer</text>
+    <text x="862" y="76" style="fill:#b9bce3">client_credentials</text>
+    <text x="862" y="196" style="fill:#b9bce3">presigned URLs</text>
+    <text x="862" y="298" style="fill:#b9bce3">PDF text layer, Gemini,</text><text x="862" y="316" style="fill:#b9bce3">LightOn, faster-whisper</text>
+   </g>
+   <g fill="none" stroke-width="1.6" stroke="#b9bce3">
+    <path d="M95,170V92H268" stroke="#ffd23f" stroke-width="3" marker-end="url(#ahy)"/>
+    <path d="M270,118H122V168" stroke-dasharray="5 4" marker-end="url(#ah)"/>
+    <path d="M355,134V208" marker-end="url(#ah)"/>
+    <path d="M430,250H518" marker-end="url(#ah)"/>
+    <path d="M600,200V60H778" marker-end="url(#ah)"/>
+    <path d="M690,222L778,192" marker-end="url(#ah)"/>
+    <path d="M690,262L778,286" marker-end="url(#ah)"/>
+    <path d="M560,280V322H70V282" stroke="#ffd23f" stroke-width="3" marker-end="url(#ahy)"/>
+    <path d="M520,378H350V292" marker-end="url(#ah)"/>
+    <path d="M520,398H40V282" stroke-dasharray="5 4" marker-end="url(#ah)"/>
+   </g>
+   <g class="lbl">
+    <text x="106" y="84" font-weight="700">POST /api/jobs</text>
+    <text x="130" y="146">202 Accepted</text>
+    <text x="363" y="178">insert if absent</text>
+    <text x="474" y="242" text-anchor="middle">claim</text>
+    <text x="612" y="52">access token</text>
+    <text x="736" y="196" text-anchor="middle">GET, PUT</text>
+    <text x="738" y="262" text-anchor="middle">calls</text>
+    <text x="110" y="314" font-weight="700">3-step upload, PATCH callbacks</text>
+    <text x="512" y="370" text-anchor="end">deadline sweep</text>
+    <text x="512" y="416" text-anchor="end">force-fail leftovers</text>
+   </g>
+  </svg>
+  <figcaption>The two yellow paths are the whole contract between our teams: your <code>POST</code> in, our uploads and callbacks out. Everything inside the dashed box is the engine's.</figcaption>
+ </figure>
+</div>
+</header>
+
+<div class="doc">
+<nav class="toc" aria-label="Contents"><ol id="toc">
+ <li><a href="#demo">Step-through demo</a></li><li><a href="#run">Run it locally</a></li><li><a href="#inbound">The call you make</a></li><li><a href="#outbound">Calls we make to you</a></li><li><a href="#inside">Inside one page</a></li><li><a href="#artifacts">Artifacts</a></li><li><a href="#states">States</a></li><li><a href="#reliability">Reliability</a></li><li><a href="#store">Job store tables</a></li><li><a href="#errors">Errors</a></li><li><a href="#security">Security</a></li><li><a href="#config">Configuration</a></li><li><a href="#ops">Operations</a></li><li><a href="#tests">Testing</a></li><li><a href="#arch">Code map</a></li><li><a href="#questions">Open questions</a></li><li><a href="#glossary">Glossary</a></li>
+</ol></nav>
+<main>
+
+<section id="demo">
+ <h2>Watch a job, call by call</h2>
+ <p class="lead">Pick a scenario and step through it. Each arrow is a real call in the order the engine makes it; the panel shows the payload and the engine's own state after that call. Click an arrow to jump to it. Keys: left and right arrows, space to play.</p>
+ <div class="sim">
+  <div class="tabs" id="tabs" role="group" aria-label="Scenario"></div>
+  <div class="simbody">
+   <div class="seqbox" id="seqbox"><svg class="seq" id="seq" role="img" aria-label="Sequence diagram of the selected scenario"></svg></div>
+   <div class="side" id="side" aria-live="polite"></div>
+  </div>
+  <div class="ctrl">
+   <button id="prev" type="button">Back</button>
+   <button id="next" type="button" class="pri">Next step</button>
+   <button id="play" type="button">Play</button>
+   <button id="reset" type="button">Restart</button>
+   <span class="count" id="count"></span>
+  </div>
+ </div>
+ <p class="small mute" style="margin-top:10px">Job A follows a 3-page scanned book in which page 3's OCR keeps failing, so both outcomes appear. Paths, bodies, headers and responses follow the code and the local run; ids are shortened, and file sizes and token counts are examples.</p>
+</section>
+
+<section id="run">
+ <h2>Run the whole protocol on your laptop</h2>
+ <p class="lead"><code>devtools/local_stack.sh</code> starts three real processes: the API, a worker, and a fake Backend that plays Keycloak, your five book endpoints and presigned storage. No credentials and no paid calls. The fake is the one the test suite uses, so it rejects anything the real contract would.</p>
+ <div class="two">
+  <div>
+   <h3>1. Install</h3>
+   <div class="code"><pre>cd service
+python -m venv .venv &amp;&amp; source .venv/bin/activate
+pip install -e '.[dev]'
+pip install pymupdf pillow     # rendering and the PDF text layer</pre></div>
+   <h3>2. Start the stack</h3>
+   <div class="code"><pre># any Arabic PDF; the default sample is not in git
+PDF="/path/to/book.pdf" ./devtools/local_stack.sh
+./devtools/local_stack.sh logs worker    # follow the worker
+./devtools/local_stack.sh stop</pre></div>
+   <div class="tw"><table class="stack"><thead><tr><th>Process</th><th>Address</th><th>Useful routes</th></tr></thead><tbody>
+    <tr><td>API</td><td><code>127.0.0.1:9099</code></td><td class="wrap"><code>/api/jobs</code> <code>/health</code> <code>/ready</code> <code>/docs</code> <code>/ops/budget</code></td></tr>
+    <tr><td>worker</td><td>no port</td><td>claims from the same SQLite file</td></tr>
+    <tr><td>fake Backend</td><td><code>127.0.0.1:9100</code></td><td class="wrap"><code>/_state</code> <code>/_artifact/{fileId}</code> <code>/_faults</code> <code>/_reset</code></td></tr>
+   </tbody></table></div>
+  </div>
+  <div>
+   <h3>3. Submit a book</h3>
+   <div class="code"><pre>JOB=$(uuidgen | tr 'A-Z' 'a-z')
+curl -s -X POST http://127.0.0.1:9099/api/jobs \
+  -H 'content-type: application/json' -d '{
+  "jobId": "'$JOB'",
+  "jobType": "PAGES_IMG_AND_TEXT_EXTRACTION",
+  "fileId": "book-1",
+  "folderId": "books/reading-first/grade-1",
+  "pathPrefix": "s3-prefix/2026/09",
+  "sourceDownloadUrl": "http://fake.localhost:9100/_source/book-1"
+}'</pre></div>
+   <h3>4. Look at both sides</h3>
+   <div class="code"><pre>curl -s http://127.0.0.1:9099/api/jobs/$JOB    # the engine's view
+curl -s http://127.0.0.1:9100/_state           # what "the Backend" received
+curl -s http://127.0.0.1:9100/_artifact/&lt;fileId&gt; # the exact bytes uploaded</pre></div>
+   <h3>5. Break it, then submit again</h3>
+   <div class="code"><pre>curl -s -X POST http://127.0.0.1:9100/_faults -H 'content-type: application/json' \
+  -d '{"put_failures":3,"confirm_failures":2,"callback_failures":2,"source_expired_times":1}'</pre></div>
+  </div>
+ </div>
+ <h3>What we saw on 6 Dec 2026 with a 3-page Arabic PDF</h3>
+ <div class="tw"><table class="stack">
+  <thead><tr><th>Run</th><th>Result</th><th class="n">Calls</th><th class="n">Tokens</th></tr></thead>
+  <tbody>
+   <tr><td>Clean</td><td>COMPLETED: 3 of 3 pages reported, 6 uploads confirmed, in the order source, token, metadata, then per page initialize, PUT, confirm, completed</td><td class="n">24</td><td class="n">1</td></tr>
+   <tr><td>With the faults above</td><td>COMPLETED: 3 of 3 pages, none reported twice; the cached token was reused</td><td class="n">30</td><td class="n">0 new</td></tr>
+   <tr><td>Same body again</td><td><code>202</code> with <code>"duplicate": true</code>, no new work</td><td class="n">0</td><td class="n">0</td></tr>
+   <tr><td>Same <code>jobId</code>, other <code>fileId</code></td><td><code>409 CONFLICT</code></td><td class="n">0</td><td class="n">0</td></tr>
+   <tr><td>Source host <code>127.0.0.1</code></td><td><code>422</code>, "sourceDownloadUrl host is not permitted" (an SSRF guard)</td><td class="n">0</td><td class="n">0</td></tr>
+  </tbody></table></div>
+ <div class="note"><b>Why <code>fake.localhost</code>?</b> The API refuses source URLs on <code>localhost</code>, <code>127.0.0.1</code>, <code>::1</code> and <code>0.0.0.0</code>. <code>fake.localhost</code> resolves to your machine without being on that list, so the guard stays on during the demo. Job B also runs locally with <code>TTS_ENGINE=synthetic</code>, but its first run downloads the 464 MB faster-whisper model.</div>
+ <h3>Or run it in containers</h3>
+ <div class="code"><pre>docker build -f service/Dockerfile -t ai-engine:dev .     # from the repo root
+docker compose -f service/docker-compose.yml up --scale worker=3</pre></div>
+</section>
+
+<section id="inbound">
+ <h2><code>POST /api/jobs</code> is the only call you make</h2>
+ <p class="lead">It queues one job and returns. No AI runs in the request, so it never fails because a model is down. The body is chosen by <code>jobType</code>; unknown fields are rejected so a contract mismatch shows up at once.</p>
+ <div class="tw"><table class="stack">
+  <thead><tr><th>Field</th><th>Type</th><th>Job A</th><th>Job B</th><th>Rules</th></tr></thead>
+  <tbody>
+   <tr><td><code>jobId</code></td><td>GUID</td><td>required</td><td>required</td><td>RFC 4122, stored lowercase. The idempotency key, and the id in every log line.</td></tr>
+   <tr><td><code>jobType</code></td><td>enum</td><td class="wrap"><code>PAGES_IMG_AND_TEXT_EXTRACTION</code></td><td class="wrap"><code>PAGE_AUDIO_AND_TEXT_TIMING_GENERATION</code></td><td>exact match</td></tr>
+   <tr><td><code>fileId</code></td><td>string</td><td>the PDF</td><td>the page's text file</td><td>1 to 128 chars; used for <code>get-download-url</code></td></tr>
+   <tr><td><code>folderId</code></td><td>string</td><td>required</td><td>required</td><td>1 to 256 chars, no <code>..</code>, no leading slash, no NUL; handed back to you on upload</td></tr>
+   <tr><td><code>pathPrefix</code></td><td>string</td><td>required</td><td>required</td><td>1 to 512 chars, same rules</td></tr>
+   <tr><td><code>sourceDownloadUrl</code></td><td>URL</td><td>required</td><td>required</td><td>absolute, <code>https</code>, host listed in <code>SOURCE_URL_ALLOWED_HOSTS</code></td></tr>
+   <tr><td><code>pageNumber</code></td><td>int</td><td>rejected</td><td>required</td><td>1 or more, 1-based</td></tr>
+   <tr><td><code>qualityTier</code></td><td>enum</td><td>optional</td><td>optional</td><td><code>fast</code> or <code>verified</code>. Our proposal, not in V1. Served as <code>fast</code> unless <code>ENABLE_VERIFIED_TIER=true</code>.</td></tr>
+  </tbody></table></div>
+ <div class="two">
+  <div><h3>Job A request</h3><div class="code"><pre>{
+  "jobId": "3f2504e0-4f89-11d3-9a0c-0305e82c3301",
+  "jobType": "PAGES_IMG_AND_TEXT_EXTRACTION",
+  "fileId": "b7d1e2c4-0a11-4c3e-9f2b-77c1a9e4d001",
+  "folderId": "books/reading-first/grade-1",
+  "pathPrefix": "s3-prefix/2026/09",
+  "sourceDownloadUrl": "https://storage.internal/uploads/b7d1.pdf?X-Amz-Signature=..."
+}</pre></div></div>
+  <div><h3>Job B request</h3><div class="code"><pre>{
+  "jobId": "9c8b7a65-1234-4def-8abc-0011223344ff",
+  "jobType": "PAGE_AUDIO_AND_TEXT_TIMING_GENERATION",
+  "fileId": "c1a2b3d4-5566-4778-99aa-bbccddeeff00",
+  "folderId": "books/reading-first/grade-1",
+  "pathPrefix": "s3-prefix/2026/09",
+  "sourceDownloadUrl": "https://storage.internal/text/p007.txt?X-Amz-Signature=...",
+  "pageNumber": 7
+}</pre></div></div>
+ </div>
+ <h3>Responses, and whether to retry</h3>
+ <div class="tw"><table class="stack">
+  <thead><tr><th class="n">Code</th><th>When</th><th>Retry?</th></tr></thead>
+  <tbody>
+   <tr><td class="n">202</td><td>Accepted. Also for a repeat <code>jobId</code> with the same payload (<code>"duplicate": true</code>).</td><td>No</td></tr>
+   <tr><td class="n">400</td><td>Body is not valid JSON</td><td>No</td></tr>
+   <tr><td class="n">401</td><td>Missing or unverifiable token (only when <code>AUTH_ENFORCE=true</code>)</td><td>Refresh the token, retry once</td></tr>
+   <tr><td class="n">403</td><td>Valid token, caller not on the allowlist</td><td>No, it's configuration</td></tr>
+   <tr><td class="n">409</td><td>Same <code>jobId</code> with a different <code>jobType</code>, <code>fileId</code>, <code>folderId</code>, <code>pathPrefix</code> or <code>pageNumber</code></td><td>No, it's a caller bug</td></tr>
+   <tr><td class="n">415</td><td><code>Content-Type</code> is not <code>application/json</code></td><td>No</td></tr>
+   <tr><td class="n">422</td><td>A field failed validation, including a source host that isn't allowed</td><td>No</td></tr>
+   <tr><td class="n">503</td><td>The job couldn't be saved</td><td>Yes, with backoff</td></tr>
+  </tbody></table></div>
+ <div class="note"><b>A refreshed presigned URL is not a conflict.</b> <code>sourceDownloadUrl</code> is left out of the duplicate check because presigned URLs change between your retries. Re-sending a job with a new URL returns <code>202</code> as a duplicate.</div>
+ <h3>Our other endpoints, optional for you</h3>
+ <div class="tw"><table class="stack">
+  <thead><tr><th>Endpoint</th><th>Use</th></tr></thead>
+  <tbody>
+   <tr><td><code>GET /api/jobs/{jobId}</code></td><td>For "book X is stuck": <code>state</code>, <code>pagesCount</code> and <code>pages.nonTerminal</code>, the page numbers still owed a report. Never returns the source URL.</td></tr>
+   <tr><td><code>GET /health</code></td><td>Liveness. Always 200 while the process runs; checks nothing else.</td></tr>
+   <tr><td><code>GET /ready</code></td><td>Readiness: job store and auth configuration. AI providers are deliberately not checked, because queueing during a provider outage is correct.</td></tr>
+   <tr><td><code>GET /metrics</code></td><td>Prometheus text.</td></tr>
+   <tr><td><code>GET /ops/budget</code></td><td>Paid-provider allowance left in each window. <code>"remaining": 0</code> explains a book that stopped halfway with no errors.</td></tr>
+   <tr><td><code>GET /ops/cost?jobId=</code></td><td>Paid calls recorded and their price in USD (a lower bound when some call has no price).</td></tr>
+   <tr><td><code>GET /ops/verdicts?jobId=</code></td><td>Verified tier only: every word decision with its evidence.</td></tr>
+   <tr><td><code>GET /openapi.json</code>, <code>/docs</code></td><td>The machine contract, generated from the same models that validate requests.</td></tr>
+  </tbody></table></div>
+ <h3>Authentication</h3>
+ <p>Inbound token checks are built and tested: RS256 against your Keycloak JWKS, <code>iss</code>, <code>exp</code> and <code>nbf</code> checked, and the caller matched on <code>azp</code> (or <code>aud</code>) against an allowlist. They are off by default only because we don't yet know which client id you present (Q-01). Turning them on takes two variables:</p>
+ <div class="code"><pre>AUTH_ENFORCE=true
+BACKEND_ALLOWED_CLIENT_IDS=reading-first-backend   # the value we need from you</pre></div>
+ <p class="small mute">While off, each request logs <code>auth.absent</code> or <code>auth.observed</code> with the client id it carried, so one staging call tells us the value. <code>ENVIRONMENT=production</code> refuses to start with checks off.</p>
+</section>
+
+<section id="outbound">
+ <h2>The eight calls the engine makes</h2>
+ <p class="lead">Nothing outside this list is ever called. Your endpoints receive our Keycloak token. Storage URLs are presigned and get no token, so it never reaches the storage host.</p>
+ <div class="tw"><table class="stack">
+  <thead><tr><th>#</th><th>Call</th><th>When</th><th>Body</th></tr></thead>
+  <tbody>
+   <tr><td>1</td><td><code>POST {TOKEN_URL}</code></td><td>When the cached token has 30 s or less left. One refresh is shared by all page tasks.</td><td class="wrap">form: <code>grant_type=client_credentials</code>, client id, secret</td></tr>
+   <tr><td>2</td><td><code>GET {sourceDownloadUrl}</code></td><td>The worker's first action. No auth header.</td><td>none; the reply is the PDF or text</td></tr>
+   <tr><td>3</td><td class="wrap"><code>GET /api/files/{fileId}/get-download-url</code></td><td>Only after call 2 returns 403 (expired). At most once per download.</td><td class="wrap">reply <code>{"url": "..."}</code></td></tr>
+   <tr><td>4</td><td class="wrap"><code>POST /api/files/initialize-upload</code></td><td>Upload step 1, once per file</td><td class="wrap"><code>{"fileName":"p007.jpg","contentType":"image/jpeg","sizeInBytes":164231,"folderId":"…","pathPrefix":"…"}</code></td></tr>
+   <tr><td>5</td><td><code>PUT {upload.url}</code></td><td>Upload step 2. Your <code>requiredHeaders</code> are sent exactly as returned.</td><td>the bytes</td></tr>
+   <tr><td>6</td><td class="wrap"><code>POST /api/files/{fileId}/confirm-upload</code></td><td>Upload step 3. Only after its 200 is the <code>fileId</code> used in a callback.</td><td>none</td></tr>
+   <tr><td>7</td><td class="wrap"><code>PATCH /api/jobs/{jobId}/metadata</code></td><td>Job A only, once, before any page upload. Page work waits for it.</td><td><code>{"pagesCount": 30}</code></td></tr>
+   <tr><td>8</td><td class="wrap"><code>PATCH /api/jobs/{jobId}/{page}/completed</code></td><td>After both of the page's uploads are confirmed</td><td class="wrap"><code>{"artifacts":[{"fileId":"…","artifactType":"Image"},{"fileId":"…","artifactType":"Text"}]}</code></td></tr>
+   <tr><td>8</td><td class="wrap"><code>PATCH /api/jobs/{jobId}/{page}/failed</code></td><td>The page can't be produced</td><td class="wrap"><code>{"reason":"AI_INFERENCE_ERROR: …"}</code></td></tr>
+   <tr><td>8</td><td class="wrap"><code>PATCH /api/jobs/{jobId}/failed</code></td><td>The job can't go on: bad source, no page count, metadata undeliverable, or deadline passed</td><td class="wrap"><code>{"reason":"SOURCE_INVALID: …"}</code></td></tr>
+  </tbody></table></div>
+ <p><code>artifactType</code> is exactly <code>Image</code>, <code>Text</code>, <code>Audio</code> or <code>JSON</code>, and <code>contentType</code> exactly <code>image/jpeg</code>, <code>text/plain</code>, <code>audio/wav</code> or <code>application/json</code>. Artifacts are listed in the order produced: image then text, audio then JSON. File names are <code>p{page:03d}.jpg</code>, <code>.txt</code>, <code>.wav</code>, <code>.json</code>.</p>
+ <h3>One retry policy for every outbound call</h3>
+ <div class="tw"><table class="stack">
+  <thead><tr><th>Response</th><th>What the engine does</th></tr></thead>
+  <tbody>
+   <tr><td><code>2xx</code></td><td>Success.</td></tr>
+   <tr><td><code>401</code> from you</td><td>Forces a token refresh and retries once, then stops with <code>AUTHENTICATION_ERROR</code>. A 401 from Keycloak itself is never retried: it means the secret is wrong.</td></tr>
+   <tr><td><code>403</code> from storage</td><td>Treated as an expired presigned URL: asks for a fresh download URL or upload ticket, once.</td></tr>
+   <tr><td><code>408</code>, <code>429</code>, <code>5xx</code>, timeouts, dropped connections</td><td>Exponential backoff with full jitter (base 0.5 s, cap 60 s), up to 5 attempts and 120 s per call. <code>Retry-After</code> is honoured.</td></tr>
+   <tr><td><code>400</code>, <code>403</code>, <code>404</code>, <code>409</code>, <code>415</code>, <code>422</code></td><td>Never retried.</td></tr>
+  </tbody></table></div>
+ <div class="note bad">Because we retry, you may receive <b>the same confirm-upload or the same callback twice</b>, and a retried <code>initialize-upload</code> may mint a second <code>fileId</code>. Whether that is safe on your side is Q-02 and Q-03, the two most important questions below.</div>
+</section>
+
+<section id="inside">
+ <h2>Inside one page of Job A</h2>
+ <p class="lead">Each page is one task, run in parallel with up to three others from the same book, under a 900 s deadline. Whatever happens inside, it ends in exactly one report, or it is parked.</p>
+ <ol class="rail">
+  <li><b>Charge the provider budget</b>Paid engines only, before any work, so a quota wall costs one database round trip instead of a render and a refused call. Refused means the page is parked.</li>
+  <li><b>Render the page</b>PyMuPDF to JPEG at quality 82, in a thread so the deadline can still fire.</li>
+  <li><b>Read the words</b>With the OCR engine chosen for this document (below). Every word gets its id here: <code>p001w000</code>, <code>p001w001</code> and so on.</li>
+  <li class="opt"><b>Verify suspect words (verified tier only)</b>Skipped for the PDF text layer, which is exact.</li>
+  <li class="opt"><b>Add diacritics (if <code>DIACRITIZER=local</code>)</b>After correction, never before: diacritizing a misread word produces fluent, wrong audio.</li>
+  <li><b>Build the Text file</b>Tokens joined by spaces, UTF-8, one trailing newline.</li>
+  <li><b>Upload image, then text</b>Three steps each. A retried page skips files already confirmed, so nothing is uploaded or confirmed twice.</li>
+  <li><b>Save the <code>completed</code> intent, then deliver it</b>The outbox sends it; the page becomes REPORTED_COMPLETED.</li>
+ </ol>
+ <h3>How each failure ends</h3>
+ <div class="tw"><table class="stack">
+  <thead><tr><th>What went wrong</th><th>Page outcome</th><th>Log event</th></tr></thead>
+  <tbody>
+   <tr><td>Provider allowance used up</td><td>Parked: no report, stays PENDING, resumes when the window resets</td><td><code>page.parked</code></td></tr>
+   <tr><td>Past the 900 s deadline</td><td><code>failed</code> with <code>PROCESSING_TIMEOUT</code></td><td><code>page.timed_out</code></td></tr>
+   <tr><td>A provider or source error after retries</td><td><code>failed</code> with its own code, e.g. <code>AI_INFERENCE_ERROR</code>, <code>MODEL_UNAVAILABLE</code></td><td><code>page.failed</code></td></tr>
+   <tr><td>A bug in the engine's own code</td><td><code>failed</code> with <code>INTERNAL_ERROR</code>, naming the exception type</td><td><code>page.programming_error</code></td></tr>
+   <tr><td>Anything else at all</td><td><code>failed</code> with <code>INTERNAL_ERROR</code></td><td><code>page.unexpected_error</code></td></tr>
+  </tbody></table></div>
+ <h3>Which OCR engine reads a document</h3>
+ <p>Decided once per document, after download and before any page starts. With the default <code>OCR_ENGINE=auto</code>, a PDF that carries its own text layer is read from it: exact, free, and true for 25 of the 36 sample books. Otherwise Gemini Vision is used.</p>
+ <div class="tw"><table class="stack">
+  <thead><tr><th><code>OCR_ENGINE</code></th><th>Reads with</th><th>Word boxes</th><th>Cost</th></tr></thead>
+  <tbody>
+   <tr><td><code>auto</code></td><td>text layer if present, otherwise Gemini Vision</td><td>as below</td><td>free when possible</td></tr>
+   <tr><td><code>textlayer</code></td><td>the PDF's embedded text; fails per page on a scanned book</td><td>per word</td><td>free</td></tr>
+   <tr><td><code>gemini</code></td><td>Gemini Vision, line boxes split into words</td><td>per line</td><td>1 paid call a page</td></tr>
+   <tr><td><code>lighton</code></td><td>LightOn, Markdown output</td><td>none (left out, never invented)</td><td>1 paid call a page</td></tr>
+  </tbody></table></div>
+ <p class="small">A paid engine with no API key fails the job once with <code>MODEL_UNAVAILABLE</code> before any page is rendered, not once per page.</p>
+ <h3>Diacritics: two paths, never mixed</h3>
+ <p>Children's books are printed either fully diacritized (about 0.8 marks per letter) or with none (about 0.0). The engine measures each page. At 0.15 or above it keeps the printed marks; below that, the local CPU model adds them. The result is checked: if the model changed a word's letters or its ids, the page ships without diacritics rather than wrong. Outcomes are counted as <code>applied</code>, <code>review</code>, <code>kept</code> and <code>rejected</code>.</p>
+ <h3>The verified tier, for when OCR must be checked</h3>
+ <p>Off by default, and served as <code>fast</code> even when requested, because it costs 65 to 200 paid calls a page against 1 to 2. When on:</p>
+ <ol class="rail">
+  <li><b>A text reviewer lists suspect words</b>Each with its sentence and perhaps a candidate replacement.</li>
+  <li><b>Each suspect is pinned to one token id</b>Or left alone.</li>
+  <li><b>The word is cut from the page image and read twice, independently</b>LightOn on up to five image variants, stopping when two agree, and a blind vision read that never sees the OCR text.</li>
+  <li><b>Context and validation scores are added</b></li>
+  <li><b>The evidence is fused into ACCEPT, REVIEW or REJECT</b>Only ACCEPT changes the text. Every decision is stored and served by <code>/ops/verdicts</code>.</li>
+ </ol>
+ <h3>Job B in short</h3>
+ <p>Download the page's Text file, rebuild its token ids, charge the budget, synthesize speech (Gemini TTS, WAV 24 kHz mono 16-bit), align it (faster-whisper transcribes our own audio and each recognised word is matched to a token id; gaps are filled by letter count), build and validate the timing JSON, upload Audio then JSON, report. There is no metadata call for Job B.</p>
+</section>
+
+<section id="artifacts">
+ <h2>Artifacts: four files per page, tied together by token ids</h2>
+ <p class="lead">Job A stores an <b>Image</b> and a <b>Text</b> file per page. Job B takes one page's Text and stores <b>Audio</b> and a <b>JSON</b> timing file. Every word keeps the id it got at OCR time through correction, diacritization and speech.</p>
+ <div class="tok">
+  <div><b>id</b><code>p007w042</code><br><span class="small mute">the anchor, never renumbered</span></div>
+  <div><b>what OCR saw</b><span class="ar">الفضل</span></div>
+  <div><b>reading text</b><span class="ar">الْفَصْلِ</span><br><span class="small mute">corrected, then diacritized</span></div>
+  <div><b>ms into the audio</b><code>[1240, 1610]</code></div>
+ </div>
+ <div class="two">
+  <div>
+   <h3>Text file (<code>text/plain</code>)</h3>
+   <p>The page's reading text: tokens joined by single spaces, UTF-8 with no BOM, one trailing newline, one line per page. The same page always gives the same bytes. An illustration-only page is a file holding just a newline and is reported <b>completed</b>, not failed.</p>
+   <p class="ar" style="font-size:22px;line-height:1.9">الأَبُ فِي هَذِهِ الأَوِنَةِ كَانَ الْبَحَّارَةُ يَعْتَمِدُونَ عَلَى النُّجُومِ لِإِرْشَادِهِمْ</p>
+   <p class="small mute">Real output for page 3 of <span class="ar">النجوم</span>, read from the PDF's own text layer at no cost. The median Text file is 643 bytes.</p>
+   <h3>Why Job B needs nothing from Job A but this file</h3>
+   <p>A token can't contain whitespace, so splitting the Text file on spaces gives back the exact token list, and <code>tokenize(text, pageNumber)</code> rebuilds the ids Job A made. A test runs Job A on a real book, feeds the uploaded Text to Job B and checks the ids match.</p>
+  </div>
+  <div>
+   <h3>Timing file (<code>application/json</code>)</h3>
+   <div class="code"><pre>{
+  "schema_version": "1.0",
+  "page": 3,
+  "duration_ms": 27520,
+  "audio": {"codec": "pcm_s16le", "container": "wav",
+            "sample_rate_hz": 24000, "channels": 1, "bit_depth": 16},
+  "provenance": {"tts_model": "gemini-3.1-flash-tts-preview",
+                 "voice": "Kore", "align_method": "forced-whisper-small",
+                 "anchor_ratio": 0.8889, "tokens": 45, "anchored": 40,
+                 "interpolated": 5, "untimed": 0},
+  "tokens": [
+    {"id": "p003w000", "txt": "طَارُ", "t": [0, 560], "t_src": "anchor"},
+    {"id": "p003w001", "txt": "الْعُصْفُورُ", "t": [560, 1240], "t_src": "anchor"},
+    {"id": "p003w002", "txt": "صَوْصَوْ", "t": [1240, 1820], "t_src": "interpolated"}
+  ]
+}</pre></div>
+   <p class="small mute">Numbers from a real recorded page (45 tokens, 40 anchored).</p>
+  </div>
+ </div>
+ <h3>What a reader app can rely on</h3>
+ <div class="tw"><table class="stack">
+  <thead><tr><th>Guarantee</th><th>Detail</th></tr></thead>
+  <tbody>
+   <tr><td>Order</td><td><code>tokens</code> are in reading order and ids run from <code>w000</code> with no gaps.</td></tr>
+   <tr><td>Timing</td><td>Where <code>t</code> exists it never goes backwards or overlaps, and stays within <code>0</code> and <code>duration_ms</code>. The builder refuses to upload anything else.</td></tr>
+   <tr><td>Missing timing</td><td>No <code>t</code> means no timing: show the word without a highlight. About 0.2% of real tokens.</td></tr>
+   <tr><td><code>t_src</code></td><td><code>anchor</code>: matched a spoken word. <code>interpolated</code>: filled between anchors by letter count. Present exactly when <code>t</code> is.</td></tr>
+   <tr><td>Quality</td><td><code>anchor_ratio</code> is in every file. Our corpus averages 0.78; Gemini with Whisper runs lower than Hume's native timings.</td></tr>
+   <tr><td>Self-contained</td><td>Each token carries its <code>txt</code>, so the reader never needs the Text file to show it.</td></tr>
+   <tr><td>Versioning</td><td>Minor bump for new optional fields, major for breaking ones. Ignore fields you don't recognise.</td></tr>
+   <tr><td>Not included</td><td>Word boxes. Job A has them, but V1 has no artifact type to carry them (Q-10).</td></tr>
+  </tbody></table></div>
+</section>
+
+<section id="states">
+ <h2>States: COMPLETED means every page reported, not every page succeeded</h2>
+ <div class="two">
+  <div>
+   <h3>Job</h3>
+   <div class="flow"><span class="cell">QUEUED</span><i>to</i><span class="cell c-RUNNING">RUNNING</span><i>to</i><span class="cell c-REPORTED_COMPLETED">COMPLETED</span><i>or</i><span class="cell c-REPORTED_FAILED">FAILED</span></div>
+   <p class="small">A running job holds a 300 s lease. If its worker dies, the lease runs out and another worker takes it with the attempt counter raised, up to 3 attempts. <code>DEAD_LETTER</code> exists in the schema but no code sets it yet.</p>
+  </div>
+  <div>
+   <h3>Page</h3>
+   <div class="flow"><span class="cell">PENDING</span><i>to</i><span class="cell c-RUNNING">RUNNING</span><i>to</i><span class="cell c-ARTIFACTS_UPLOADED">ARTIFACTS_UPLOADED</span><i>to</i><span class="cell c-REPORTED_COMPLETED">REPORTED_COMPLETED</span></div>
+   <div class="flow"><span class="cell c-RUNNING">RUNNING</span><i>to</i><span class="cell c-REPORTED_FAILED">REPORTED_FAILED</span></div>
+   <p class="small">The two REPORTED states are final, and a page reaches exactly one of them, once. That sentence is INVARIANT-1. A parked page stays PENDING.</p>
+  </div>
+ </div>
+</section>
+
+<section id="reliability">
+ <h2>Five mechanisms so no book waits forever</h2>
+ <p class="lead">Your side waits for page 30 even when pages 1 to 29 are done, so one lost callback stalls a book permanently. The original pipeline scripts stop at the first error and leave later pages unknown. The engine closes each way a page could go unreported:</p>
+ <div class="tw"><table class="stack">
+  <thead><tr><th>Mechanism</th><th>Prevents</th><th>How</th></tr></thead>
+  <tbody>
+   <tr><td>Page ledger first</td><td>a page forgotten by omission</td><td>Rows 1 to N are written before any page runs; afterwards the only question is whether each is final.</td></tr>
+   <tr><td>Callback outbox</td><td>dying between the last upload and the PATCH</td><td>The intent to call is saved with the state change, then delivered at least once.</td></tr>
+   <tr><td>One final slot per page</td><td>a <code>failed</code> and a <code>completed</code> for one page</td><td>Refused in the domain code, in the store, and by a unique index in SQL.</td></tr>
+   <tr><td>Leases</td><td>a worker that stops silently</td><td>An expired lease frees the job; a resumed job skips reported pages and confirmed uploads.</td></tr>
+   <tr><td>Reconciler</td><td>retrying forever</td><td>After the 24 h deadline it reports leftover pages failed, once. Run exactly one.</td></tr>
+  </tbody></table></div>
+ <div class="note"><b>Parking is not failing.</b> When a paid provider's allowance runs out, pages that haven't started are parked: no callback, still PENDING, and the job resumes when the window resets. Reporting them failed would be false, since nothing was tried. If the allowance never returns, the deadline fails the job.</div>
+ <h3>Limits</h3>
+ <div class="tw"><table>
+  <thead><tr><th>Setting</th><th class="n">Default</th><th>Meaning</th></tr></thead>
+  <tbody>
+   <tr><td><code>PAGE_TASK_TIMEOUT_SECONDS</code></td><td class="n">900</td><td>a hung page becomes <code>PROCESSING_TIMEOUT</code></td></tr>
+   <tr><td><code>JOB_DEADLINE_SECONDS</code></td><td class="n">86400</td><td>what the reconciler enforces</td></tr>
+   <tr><td><code>WORKER_LEASE_SECONDS</code></td><td class="n">300</td><td>how long before a silent worker is presumed dead</td></tr>
+   <tr><td><code>JOB_PAGE_CONCURRENCY</code></td><td class="n">4</td><td>pages of one book at once, so one long book can't hog the fleet</td></tr>
+   <tr><td><code>WORKER_JOB_CONCURRENCY</code></td><td class="n">2</td><td>jobs per worker process</td></tr>
+   <tr><td><code>CALLBACK_MAX_ATTEMPTS</code></td><td class="n">10</td><td>then the callback is parked and alerted on; the row stays saved</td></tr>
+   <tr><td><code>MAX_SOURCE_BYTES</code></td><td class="n">200 MB</td><td>larger sources fail the job</td></tr>
+   <tr><td><code>MAX_SOURCE_PAGES</code></td><td class="n">500</td><td>bounds the page ledger</td></tr>
+  </tbody></table></div>
+</section>
+
+<section id="store">
+ <h2>The job store's tables</h2>
+ <p class="lead">One SQLite file (WAL mode, written in Postgres-compatible SQL) shared by the API, every worker and the reconciler. They coordinate only through it. Claims use <code>BEGIN IMMEDIATE</code> so two workers can't take the same job.</p>
+ <div class="tw"><table class="stack">
+  <thead><tr><th>Table</th><th>One row per</th><th>Key columns and rules</th></tr></thead>
+  <tbody>
+   <tr><td><code>jobs</code></td><td>job</td><td><code>job_id</code> primary key (this is the idempotency check), <code>state</code>, <code>pages_count</code>, <code>metadata_sent_at</code>, <code>payload_hash</code>, <code>attempt</code>, <code>claimed_by</code>, <code>lease_until</code></td></tr>
+   <tr><td><code>job_pages</code></td><td>page of a job</td><td>key <code>(job_id, page_number)</code>, <code>state</code>, <code>attempt</code>, <code>lease_until</code>, <code>failure_code</code>, <code>failure_reason</code>, <code>terminal_at</code>; page number at least 1</td></tr>
+   <tr><td><code>artifacts</code></td><td>confirmed upload</td><td>key <code>(job_id, page_number, artifact_type)</code>, your <code>backend_file_id</code>; written only after confirm-upload succeeds; content type limited to the four allowed</td></tr>
+   <tr><td><code>callback_outbox</code></td><td>callback to deliver</td><td><code>kind</code>, <code>payload</code>, <code>attempt</code>, <code>next_attempt_at</code>, <code>delivered_at</code>; unique per <code>(job, page, kind)</code>, plus one final callback per page</td></tr>
+   <tr><td><code>provider_budget</code></td><td>provider per time window</td><td><code>used</code> counter shared by all workers</td></tr>
+   <tr><td><code>provider_usage</code></td><td>paid call</td><td>tokens, characters, audio ms, for <code>/ops/cost</code></td></tr>
+   <tr><td><code>page_verdicts</code></td><td>checked word (verified tier)</td><td><code>status</code> ACCEPT, REVIEW or REJECT, the full evidence as JSON</td></tr>
+  </tbody></table></div>
+ <p class="small">More than one host needs the Postgres store (task T-4.1, not built). The four SQL differences are listed in <code>POSTGRES_DELTA</code> in <code>adapters/persistence/sql.py</code>. There is no migration path between schema versions yet: an older database file fails the version check.</p>
+</section>
+
+<section id="errors">
+ <h2>One list of error codes for responses, logs, metrics and reasons</h2>
+ <div class="two">
+  <div>
+   <p>Every non-2xx response has this shape. <code>message</code> is safe to show; <code>details</code> never holds a token, a presigned URL or a stack trace. Quote <code>requestId</code> when you report a problem.</p>
+   <div class="code"><pre>{"error": {
+  "code": "CONFLICT",
+  "message": "jobId 27bb5d64-… already exists with a different payload",
+  "details": {},
+  "requestId": "d88007f97d094173bbb01d54b5fae811"
+}}</pre></div>
+   <p class="small">Callback <code>reason</code> strings start with the same code, then a short description, 512 characters at most, cleaned of secrets when built: <code>AI_INFERENCE_ERROR: OCR provider returned 429 after 5 attempts</code>.</p>
+  </div>
+  <div class="tw" style="margin-top:0"><table>
+   <thead><tr><th>Code</th><th class="n">HTTP</th><th>Retryable</th></tr></thead>
+   <tbody>
+    <tr><td>VALIDATION_ERROR</td><td class="n">422</td><td>no</td></tr><tr><td>AUTHENTICATION_ERROR</td><td class="n">401</td><td>no</td></tr><tr><td>AUTHORIZATION_ERROR</td><td class="n">403</td><td>no</td></tr><tr><td>NOT_FOUND</td><td class="n">404</td><td>no</td></tr><tr><td>CONFLICT</td><td class="n">409</td><td>no</td></tr><tr><td>SOURCE_INVALID</td><td class="n">422</td><td>no</td></tr><tr><td>RATE_LIMITED</td><td class="n">429</td><td>yes</td></tr><tr><td>SOURCE_UNAVAILABLE</td><td class="n">503</td><td>yes</td></tr><tr><td>AI_INFERENCE_ERROR</td><td class="n">500</td><td>yes</td></tr><tr><td>MODEL_UNAVAILABLE</td><td class="n">503</td><td>yes</td></tr><tr><td>PROCESSING_TIMEOUT</td><td class="n">504</td><td>yes</td></tr><tr><td>UPLOAD_FAILED</td><td class="n">502</td><td>yes</td></tr><tr><td>CALLBACK_FAILED</td><td class="n">502</td><td>yes</td></tr><tr><td>EXTERNAL_SERVICE_ERROR</td><td class="n">503</td><td>yes</td></tr><tr><td>INTERNAL_ERROR</td><td class="n">500</td><td>yes</td></tr>
+   </tbody></table></div>
+ </div>
+</section>
+
+<section id="security">
+ <h2>Security: what the engine guards and how</h2>
+ <div class="tw"><table class="stack">
+  <thead><tr><th>Risk</th><th>Guard</th></tr></thead>
+  <tbody>
+   <tr><td>A source URL that points inside our network (SSRF)</td><td>Three checks. At accept time the API checks the scheme, a fixed blocklist (loopback, cloud metadata) and <code>SOURCE_URL_ALLOWED_HOSTS</code>. At fetch time the worker repeats them and also resolves the hostname, refusing private, loopback and link-local addresses. Only the worker can catch an allowed name whose DNS points inward.</td></tr>
+   <tr><td>A fake PDF or an oversized file</td><td>The first bytes must be <code>%PDF-</code>; downloads stream to disk under a 200 MB and 500-page cap.</td></tr>
+   <tr><td>Leaking credentials in logs</td><td>Tokens, secrets, API keys and every presigned URL are removed by key name and by pattern (URLs, Bearer headers, JWTs, file paths). Route names stay readable.</td></tr>
+   <tr><td>Our token reaching storage</td><td>Presigned calls are sent without an Authorization header.</td></tr>
+   <tr><td>A forged inbound token</td><td>RS256 only. HS256 is refused at startup, because accepting it beside a JWKS lets the public key act as an HMAC secret. Every verification error rejects the request.</td></tr>
+   <tr><td>A stale <code>.env</code> overriding injected secrets</td><td>The service refuses to start if a <code>.env</code> file exists.</td></tr>
+   <tr><td>Unsafe production config</td><td><code>ENVIRONMENT=production</code> refuses to start and lists every unsafe setting.</td></tr>
+   <tr><td>Damage from a compromised container</td><td>Runs as non-root user <code>engine</code> (uid 10001) and writes only to its two volumes.</td></tr>
+  </tbody></table></div>
+ <p class="small">Our own <code>client_secret</code> is for calling you only. It must never double as the secret you use to call us.</p>
+</section>
+
+<section id="config">
+ <h2>Configuration: environment variables only, checked at startup</h2>
+ <p class="lead">No config files. A missing or malformed required value stops startup and names the key. Full list: <code>service/docs/03-configuration.md</code>.</p>
+ <div class="tw"><table class="stack">
+  <thead><tr><th>Key</th><th>Default</th><th>What you need to know</th></tr></thead>
+  <tbody>
+   <tr><td><code>BACKEND_BASE_URL</code></td><td><code>https://localhost:6060</code></td><td>your book API base URL</td></tr>
+   <tr><td><code>TOKEN_URL</code></td><td>Keycloak token endpoint</td><td>the JWKS URL and issuer are derived from it</td></tr>
+   <tr><td><code>AI_ENGINE_CLIENT_ID</code>, <code>AI_ENGINE_CLIENT_SECRET</code></td><td><code>reading-first-ocr-engine</code>, none</td><td>our identity when calling you; only workers need the secret</td></tr>
+   <tr><td><code>AUTH_ENFORCE</code>, <code>BACKEND_ALLOWED_CLIENT_IDS</code></td><td><code>false</code>, empty</td><td>inbound token checks; see Q-01</td></tr>
+   <tr><td><code>SOURCE_URL_ALLOWED_HOSTS</code></td><td>empty</td><td>your storage hostnames; set before exposing the service</td></tr>
+   <tr><td><code>JOB_STORE</code>, <code>JOB_STORE_PATH</code></td><td><code>sqlite</code>, <code>/var/lib/ai-engine/jobs.db</code></td><td>every role must share the same file, or jobs get 202 and never run</td></tr>
+   <tr><td><code>OCR_ENGINE</code></td><td><code>auto</code></td><td>see "Inside one page"</td></tr>
+   <tr><td><code>DIACRITIZER</code>, <code>DIAC_THRESHOLD</code></td><td><code>none</code>, <code>0.15</code></td><td><code>local</code> adds diacritics to pages printed without them</td></tr>
+   <tr><td><code>TTS_ENGINE</code>, <code>ALIGNMENT_ENGINE</code></td><td><code>gemini</code>, <code>whisper</code></td><td><code>synthetic</code> TTS is free and for development</td></tr>
+   <tr><td><code>PROVIDER_CALL_BUDGETS</code></td><td>empty</td><td>for example <code>gemini=10/86400</code>; shared by all workers</td></tr>
+   <tr><td><code>PROVIDER_CACHE_DIR</code></td><td>unset</td><td>caches paid OCR and TTS results so a retried page doesn't pay twice</td></tr>
+   <tr><td><code>ENABLE_VERIFIED_TIER</code></td><td><code>false</code></td><td>the verified tier's on switch</td></tr>
+   <tr><td><code>ENVIRONMENT</code></td><td><code>dev</code></td><td><code>production</code> refuses unsafe settings</td></tr>
+   <tr><td><code>GEMINI_API_KEY</code>, <code>LIGHTON_API_KEY</code></td><td>none</td><td>needed only when a document uses that engine</td></tr>
+   <tr><td><code>LEGACY_REPO_ROOT</code></td><td>unset</td><td>path to the repo's <code>src/</code>; <code>/app</code> in the image</td></tr>
+  </tbody></table></div>
+</section>
+
+<section id="ops">
+ <h2>Operations: if two alerts are zero, no book is stranded</h2>
+ <div class="two">
+  <div>
+   <div class="tw"><table class="stack">
+    <thead><tr><th>Alert</th><th>Means</th></tr></thead>
+    <tbody>
+     <tr><td><code>ai_engine_outbox_pending &gt; 0</code> for 5 min</td><td>a callback isn't reaching you; a book is waiting now</td></tr>
+     <tr><td><code>ai_engine_pages_total{outcome="force_failed"} &gt; 0</code></td><td>a worker died mid-page and the reconciler reported for it</td></tr>
+     <tr><td><code>ai_engine_token_refresh_total{outcome="failure"}</code></td><td>we can't get a token: no uploads, no callbacks</td></tr>
+     <tr><td><code>ai_engine_provider_budget_exhausted_total</code> rising</td><td>books are parked behind a quota</td></tr>
+     <tr><td><code>ai_engine_jobs_accepted_total{outcome="rejected"}</code> spike</td><td>contract drift or auth misconfiguration</td></tr>
+    </tbody></table></div>
+   <div class="note bad"><b>Known gap, found while writing this.</b> The worker records page, callback, outbox and token metrics but serves no HTTP endpoint, and the API's <code>/metrics</code> shows only its own counters. On the local run it showed only <code>jobs_accepted_total</code>. Until the worker exposes metrics, the first four alerts can't be collected. Use logs and <code>GET /api/jobs/{id}</code> meanwhile.</div>
+  </div>
+  <div>
+   <h3>"Book X is stuck"</h3>
+   <div class="code"><pre>curl -s $ENGINE/api/jobs/$JOB_ID   # pages.nonTerminal lists owed pages
+curl -s $ENGINE/ops/budget         # "remaining": 0 means parked until windowReset
+# then filter logs by job_id=$JOB_ID</pre></div>
+   <h3>Log events worth searching</h3>
+   <p class="small">JSON lines on stdout. <code>job_id</code> is your GUID, so it is the only id anyone needs.</p>
+   <div class="tw"><table class="stack">
+    <thead><tr><th>Event</th><th>Means</th></tr></thead>
+    <tbody>
+     <tr><td><code>job.metadata_delivered</code></td><td>page count sent; page work may start</td></tr>
+     <tr><td><code>page.completed</code>, <code>page.failed</code></td><td>a page got its final report</td></tr>
+     <tr><td><code>outbox.parked</code></td><td>a callback gave up; needs a person</td></tr>
+     <tr><td><code>page.force_failed</code></td><td>the reconciler stepped in</td></tr>
+     <tr><td><code>page.parked</code>, <code>job.deferred</code></td><td>waiting on a provider allowance</td></tr>
+     <tr><td><code>ocr.engine_selected</code></td><td>which OCR engine this document got</td></tr>
+     <tr><td><code>source.expired</code></td><td>a presigned URL was refreshed</td></tr>
+    </tbody></table></div>
+  </div>
+ </div>
+ <h3>Deployment</h3>
+ <div class="tw"><table class="stack">
+  <thead><tr><th>Role</th><th>Command</th><th>Replicas</th></tr></thead>
+  <tbody>
+   <tr><td>api</td><td><code>ai-engine-api</code></td><td>any number; one insert per request</td></tr>
+   <tr><td>worker</td><td><code>ai-engine-worker</code></td><td>scale this; leases make it safe</td></tr>
+   <tr><td>reconciler</td><td><code>ai-engine-reconciler</code></td><td>exactly one</td></tr>
+  </tbody></table></div>
+ <p class="small">One image for all three roles, with two volumes: <code>/var/lib/ai-engine</code> for the job store, shared by every role, and <code>/models</code> for the 464 MB Whisper model. No GPU is needed.</p>
+</section>
+
+<section id="tests">
+ <h2>Testing: what proves the contract</h2>
+ <p class="lead">The suite makes no network calls and no paid calls. Integration tests run against the contract fake in <code>tests/fakes/backend.py</code>, which plays your side strictly and can inject 16 kinds of fault.</p>
+ <div class="tw"><table class="stack">
+  <thead><tr><th>Suite</th><th class="n">Tests</th><th>Proves</th></tr></thead>
+  <tbody>
+   <tr><td><code>tests/unit</code></td><td class="n">730</td><td>pure logic: the retry decision table, both job stores against one shared contract, budgets, JWKS auth with real RSA keys, OCR providers, error redaction, property-based invariants</td></tr>
+   <tr><td><code>tests/api</code></td><td class="n">59</td><td>the HTTP contract, error shape, idempotency races, SSRF rejection, enforced auth</td></tr>
+   <tr><td><code>tests/behaviour</code></td><td class="n">34</td><td>V1 protocol sentences as scenarios, each quoting the line it enforces</td></tr>
+   <tr><td><code>tests/e2e</code></td><td class="n">104</td><td>both jobs end to end, a fault matrix across both job types, a worker killed mid-book, a provider quota wall</td></tr>
+  </tbody></table></div>
+ <div class="code"><pre>cd service
+pip install -e '.[dev,ai]'          # the OCR provider tests need google-genai from .[ai]
+python -m pytest -q                 # everything
+python -m pytest -q -m "not slow"   # skips the tests that render a real 16-page book
+python -m ruff check . &amp;&amp; python -m ruff format --check .</pre></div>
+ <div class="note bad"><b>Suite status on 6 Dec 2026.</b> <code>tests/unit/test_page_retry.py</code> (commit 3b75e6d) imports <code>ai_engine.domain.page_retry</code>, which doesn't exist, so a plain <code>pytest</code> run stops at collection. Skipping that file, a venv with <code>.[dev]</code> plus PyMuPDF gave 864 passed and 38 skipped (sample books are not in git). Another 25 failed only because <code>google-genai</code> wasn't installed.</div>
+ <p class="small">CI runs ruff, this suite, the pipeline's own tests, an image build and a container smoke test: <code>.github/workflows/service-ci.yml</code>.</p>
+</section>
+
+<section id="arch">
+ <h2>Code map: where to look</h2>
+ <div class="two">
+  <div>
+   <h3>Layers in <code>service/ai_engine/</code>, enforced by tests</h3>
+   <div class="tw"><table class="stack">
+    <thead><tr><th>Layer</th><th>Holds</th><th>May import</th></tr></thead>
+    <tbody>
+     <tr><td><code>api/</code></td><td>routers, request schemas, auth, error shape</td><td>application, domain; never an adapter</td></tr>
+     <tr><td><code>application/</code></td><td>accept, Job A, Job B, page task, outbox, reconcile, worker loop</td><td>domain, ports</td></tr>
+     <tr><td><code>domain/</code></td><td>entities, enums, errors, INVARIANT-1 checks</td><td>standard library only</td></tr>
+     <tr><td><code>ports/</code></td><td>12 interfaces: OCR, TTS, aligner, uploader, callbacks, job store and more</td><td>domain</td></tr>
+     <tr><td><code>adapters/</code></td><td>PyMuPDF, Gemini, LightOn, Whisper, your files and jobs APIs, Keycloak, SQLite</td><td>anything; the only layer that touches SDKs</td></tr>
+     <tr><td><code>artifacts/</code></td><td>tokenizer, Text and timing builders</td><td>domain</td></tr>
+    </tbody></table></div>
+   <p class="small">Start with <code>application/run_extraction_job.py</code> (Job A), <code>application/run_page_task.py</code> (one page), <code>application/run_audio_job.py</code> (Job B), <code>domain/callbacks.py</code> (exact callback paths and bodies) and <code>adapters/backend/files_client.py</code> (the upload cycle).</p>
+  </div>
+  <div>
+   <h3>The rest of the repository</h3>
+   <div class="tw"><table class="stack">
+    <thead><tr><th>Path</th><th>What it is</th></tr></thead>
+    <tbody>
+     <tr><td><code>src/pipeline/</code></td><td>the original book pipeline the engine wraps: extract or OCR, diacritize, speak, align, then build <code>reader.html</code>. Each stage is a resumable script.</td></tr>
+     <tr><td><code>tools/</code></td><td>review and correction tools: OCR check pages, ensemble and vision arbitration, cost reports, benchmarks</td></tr>
+     <tr><td><code>specs/</code></td><td>36 feature folders, each with spec, plan and tasks</td></tr>
+     <tr><td><code>docs/backend-v1/</code></td><td>the design record: requirements, decisions, traceability, open questions</td></tr>
+     <tr><td><code>service/docs/</code></td><td>implementation docs for the engine</td></tr>
+    </tbody></table></div>
+   <p class="small">Why the pipeline is shaped this way: Arabic text-to-speech reads the diacritics, so an OCR slip such as <span class="ar">الفضل</span> for <span class="ar">الفصل</span> ("merit" for "classroom") becomes a confidently wrong word in a child's ear. So text is corrected first, then diacritized, then spoken.</p>
+  </div>
+ </div>
+</section>
+
+<section id="questions">
+ <h2>Questions only the Backend team can answer</h2>
+ <p class="lead">None blocks development; each has a working default behind a setting. All need an answer before go-live. Full register: <code>docs/backend-v1/22-open-questions.md</code>.</p>
+ <div class="tw"><table class="stack">
+  <thead><tr><th>#</th><th>Question</th><th>Our assumption until then</th></tr></thead>
+  <tbody>
+   <tr><td>Q-01</td><td>Which Keycloak client calls us, and which <code>azp</code> or <code>aud</code> should we require?</td><td>checks built, off until we have the client id</td></tr>
+   <tr><td>Q-02</td><td>Is <code>confirm-upload</code> safe to call twice? Does a retried <code>initialize-upload</code> leave an orphan <code>fileId</code>?</td><td>we retry and record every <code>fileId</code> we get</td></tr>
+   <tr><td>Q-03</td><td>Is a repeated <code>completed</code> or <code>failed</code> PATCH safe?</td><td>delivery is at least once, so duplicates can happen</td></tr>
+   <tr><td>Q-04</td><td>Is the Text file raw OCR, or the final corrected, diacritized text?</td><td>final reading text, since Job B speaks it</td></tr>
+   <tr><td>Q-05</td><td>Is <code>pageNumber</code> 1-based and the physical PDF page?</td><td>yes, 1-based</td></tr>
+   <tr><td>Q-06</td><td>Is <code>pagesCount</code> always the whole PDF?</td><td>yes</td></tr>
+   <tr><td>Q-08</td><td>How long do presigned URLs live, and what is the largest <code>sizeInBytes</code> you accept?</td><td>our largest audio so far is 8.9 MB</td></tr>
+   <tr><td>Q-08b</td><td>One audio file per page, or could you take two narrators?</td><td>one</td></tr>
+   <tr><td>Q-09</td><td>Is <code>audio/wav</code> required, or could we send MP3?</td><td>WAV; MP3 would be about a third the size</td></tr>
+   <tr><td>Q-10</td><td>What does the reader need in the timing file? Word boxes?</td><td>the schema above, no boxes</td></tr>
+   <tr><td>Q-14</td><td>Do you parse <code>reason</code>, or only show it?</td><td>stable code prefix, free text after</td></tr>
+   <tr><td>Q-15</td><td>Is the token endpoint plain HTTP in production? Do you want mutual TLS?</td><td>HTTPS expected</td></tr>
+   <tr><td>Q-16</td><td>What happens if we report a page above <code>pagesCount</code>, or one twice?</td><td>we guard against both on our side</td></tr>
+  </tbody></table></div>
+</section>
+
+<section id="glossary">
+ <h2>Glossary</h2>
+ <dl class="gl">
+  <dt>Job A</dt><dd><code>PAGES_IMG_AND_TEXT_EXTRACTION</code>: a PDF in; an image and a text file per page out.</dd>
+  <dt>Job B</dt><dd><code>PAGE_AUDIO_AND_TEXT_TIMING_GENERATION</code>: one page's text in; audio and a timing file out.</dd>
+  <dt>Token</dt><dd>One word with a stable id such as <code>p007w042</code> (page 7, word 42).</dd>
+  <dt>Tashkeel</dt><dd>Arabic diacritic marks. Text-to-speech pronounces them, so they decide what the child hears.</dd>
+  <dt>Text layer</dt><dd>Text embedded in a born-digital PDF. Reading it is exact and free; scanned books don't have one.</dd>
+  <dt>Anchor</dt><dd>A word whose timing came from a recognised spoken word, not filled in between.</dd>
+  <dt>Outbox</dt><dd>Callbacks saved before they are sent, so none is lost if a worker dies.</dd>
+  <dt>Lease</dt><dd>A time-limited claim on a job. When it runs out, another worker may take the job.</dd>
+  <dt>Parked</dt><dd>A page held back by a used-up provider allowance: not tried, not reported, resumed later.</dd>
+  <dt>INVARIANT-1</dt><dd>Every page of a job gets exactly one final report, or the job fails.</dd>
+ </dl>
+</section>
+
+</main>
+</div>
+<footer>Sources: <code>service/README.md</code>, <code>service/docs/01</code> to <code>08</code>, <code>docs/backend-v1/07</code>, <code>10</code> and <code>22</code>, and the code in <code>service/ai_engine/</code>. Where this page and <code>/openapi.json</code> disagree, the OpenAPI document wins: it is generated from the code.</footer>
+
+<script>
+{
+const LANES=[["be","Backend"],["api","API"],["db","Job store"],["wk","Worker"],["s3","Storage"],["kc","Keycloak"],["ai","AI models"]];
+const J="3f2504e0-…";
+const S={
+ a:{name:"Job A: extract a book",steps:[
+  ["be","api","POST /api/jobs","Backend submits Job A","You send one request with a presigned link to the PDF. Nothing heavy happens here.",`POST /api/jobs
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{"jobId":"${J}","jobType":"PAGES_IMG_AND_TEXT_EXTRACTION",
+ "fileId":"b7d1e2c4-…","folderId":"books/reading-first/grade-1",
+ "pathPrefix":"s3-prefix/2026/09",
+ "sourceDownloadUrl":"https://storage.internal/…pdf?X-Amz-Signature=…"}`,{}],
+  ["api","db","insert if absent","One atomic insert","An insert-if-absent keyed by jobId. Twenty identical requests at once still create one job.","",{job:"QUEUED"}],
+  ["api","be","202 Accepted","You get 202 at once","Your request is done. From here on you only receive calls.",`HTTP/1.1 202 Accepted
+
+{"jobId":"${J}","status":"QUEUED","duplicate":false,
+ "acceptedAt":"2026-12-06T18:13:20.073Z"}`,{}],
+  ["wk","db","claim with lease","A worker claims the job","A worker polling the store claims it with a 300 s lease. If the worker dies, the lease runs out and another worker takes over.","",{job:"RUNNING"}],
+  ["wk","s3","GET source","Download the PDF","A plain GET on the presigned URL, with no Authorization header: our token never goes to storage. Streamed to disk under a 200 MB cap.",`GET https://storage.internal/…pdf?X-Amz-Signature=…
+→ 200  application/pdf`,{}],
+  ["wk","wk","check and count","Check the file and count pages","The first bytes must be %PDF-. This book has 3 pages. OCR_ENGINE=auto finds no text layer, so the engine for this book is Gemini Vision.","log: ocr.engine_selected engine=gemini",{}],
+  ["wk","kc","client_credentials","Get a token for your API","One token per process, cached and refreshed 30 s before it expires. In the local run one token covered all 24 calls.",`POST {TOKEN_URL}
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=client_credentials&client_id=reading-first-ocr-engine&client_secret=…
+→ 200 {"access_token":"eyJ…","expires_in":300}`,{token:"cached"}],
+  ["wk","db","outbox: metadata","Save the intent to report","The callback is written to the outbox first, so a crash before delivery can't lose it.","",{ob:1}],
+  ["wk","be","PATCH /metadata","Tell you the page count","A gate: no page work starts until you acknowledge it, so you never get a page callback for a job whose size you don't know.",`PATCH /api/jobs/${J}/metadata
+{"pagesCount":3}
+→ 200`,{ob:-1,pc:3}],
+  ["wk","db","ledger pages 1 to 3","Create the page ledger","One row per page, before any page runs. From now on the only question is whether each row has reported.","",{pages:["PENDING","PENDING","PENDING"]}],
+  ["wk","wk","render page 1","Render page 1","PyMuPDF renders it to JPEG at quality 82. Pages run in parallel, up to 4 per book; we follow page 1.","",{p:[[0,"RUNNING"]]}],
+  ["wk","ai","OCR page 1","Read the page","Charged to the shared budget first. Gemini Vision returns lines with boxes, split into words with stable ids.",`→ tokens with box_level "line"
+{"id":"p001w000","txt":"طَارَ","box":[8.1,61.9,14.2,5.9]}`,{}],
+  ["wk","wk","diacritize if needed","Route diacritics","With DIACRITIZER=local and a page measuring below 0.15 marks per letter, the local model adds them. Ids and letters are checked unchanged before the result is accepted.","log: page.diacritised",{}],
+  ["wk","be","initialize-upload","Upload step 1: ask for a ticket","One cycle per file. You return a fileId and a presigned PUT.",`POST /api/files/initialize-upload
+{"fileName":"p001.jpg","contentType":"image/jpeg","sizeInBytes":18993,
+ "folderId":"books/reading-first/grade-1","pathPrefix":"s3-prefix/2026/09"}
+→ 200 {"fileId":"778f8b96-…","upload":{"url":"https://…?X-Amz-Signature=…",
+       "requiredHeaders":{"Content-Type":"image/jpeg","Content-Length":"18993"}}}`,{}],
+  ["wk","s3","PUT image","Upload step 2: send the bytes","Your requiredHeaders are sent exactly as returned, since the signature covers them.",`PUT https://…?X-Amz-Signature=…
+Content-Type: image/jpeg
+Content-Length: 18993
+→ 200`,{}],
+  ["wk","be","confirm-upload","Upload step 3: confirm","Only after this 200 is the fileId recorded, and only recorded fileIds go into a callback. A retried page skips files already confirmed.",`POST /api/files/778f8b96-…/confirm-upload
+→ 200`,{up:1}],
+  ["wk","be","Text file: 3 steps","Same cycle for the Text file","Initialize (text/plain, p001.txt), PUT, confirm. The page is now ARTIFACTS_UPLOADED and its completed callback is saved.","",{up:1,ob:1,p:[[0,"ARTIFACTS_UPLOADED"]]}],
+  ["wk","be","PATCH /1/completed","Report page 1 done","Both fileIds, image first. This is page 1's one and only final report.",`PATCH /api/jobs/${J}/1/completed
+{"artifacts":[{"fileId":"778f8b96-…","artifactType":"Image"},
+              {"fileId":"30c7f3cc-…","artifactType":"Text"}]}
+→ 200`,{ob:-1,p:[[0,"REPORTED_COMPLETED"]]}],
+  ["wk","be","page 2: same cycle","Page 2, in parallel","The same render, OCR, two uploads and completed callback.","",{up:2,p:[[1,"REPORTED_COMPLETED"]]}],
+  ["wk","ai","OCR page 3: 503","Page 3's OCR keeps failing","The provider answers 503. The retry policy tries 5 times with jittered backoff inside 120 s, then gives up with AI_INFERENCE_ERROR.",`attempt 1 → 503   attempt 2 → 503   …   attempt 5 → 503
+→ AI_INFERENCE_ERROR`,{p:[[2,"RUNNING"]],ob:1}],
+  ["wk","be","PATCH /3/failed","Report page 3 failed","An error never escapes a page task; it always ends in a report. The reason starts with the error code and is cleaned of secrets.",`PATCH /api/jobs/${J}/3/failed
+{"reason":"AI_INFERENCE_ERROR: OCR provider returned 503 after 5 attempts"}
+→ 200`,{ob:-1,p:[[2,"REPORTED_FAILED"]]}],
+  ["wk","db","audit, then COMPLETED","Check INVARIANT-1 and close the job","3 of 3 pages have exactly one final report, so the job is COMPLETED. Completed means every page reported, not every page succeeded, as the V1 spec defines it.","",{job:"COMPLETED"}]
+ ]},
+ b:{name:"Job B: audio for one page",steps:[
+  ["be","api","POST /api/jobs","Backend submits Job B for page 7","The source is the page's Text file from Job A. pageNumber is required.",`{"jobId":"9c8b7a65-…","jobType":"PAGE_AUDIO_AND_TEXT_TIMING_GENERATION",
+ "fileId":"c1a2b3d4-…","folderId":"books/reading-first/grade-1",
+ "pathPrefix":"s3-prefix/2026/09","pageNumber":7,
+ "sourceDownloadUrl":"https://storage.internal/text/p007.txt?X-Amz-Signature=…"}`,{}],
+  ["api","be","202 Accepted","Saved and accepted","The same insert-if-absent as Job A.",`{"jobId":"9c8b7a65-…","status":"QUEUED","duplicate":false,…}`,{job:"QUEUED"}],
+  ["wk","db","claim with lease","Claim, with a one-row ledger","Job B covers one page, so its ledger has one row and there is no metadata callback.","",{job:"RUNNING",pages:["PENDING"]}],
+  ["wk","s3","GET text","Download the page text","The same presigned GET and expiry handling as Job A.",`→ 200 text/plain
+كَانَ الْبَحَّارَةُ يَعْتَمِدُونَ عَلَى النُّجُومِ …`,{p:[[0,"RUNNING"]]}],
+  ["wk","wk","tokenize(text, 7)","Rebuild Job A's token ids","Splitting on spaces gives back the exact tokens, so the ids are p007w000, p007w001 and on, with nothing shared between the jobs.","",{}],
+  ["wk","db","charge budget","Charge the provider budget","Each paid call takes one unit from the fleet-wide allowance. With none left the page is parked instead (see Quota wall).","",{}],
+  ["wk","ai","Gemini TTS","Synthesize speech","The diacritized text becomes WAV, 24 kHz mono 16-bit. Duration is measured from the bytes, never estimated.","→ 27,520 ms of audio",{}],
+  ["wk","ai","align with Whisper","Recover word timings","faster-whisper transcribes our own audio and each recognised word is matched to a token id. Unmatched words are filled in by letter count.","→ 45 tokens: 40 anchored, 5 interpolated (anchor_ratio 0.889)",{}],
+  ["wk","wk","build timing file","Build and validate the timing file","Times must never go backwards or overlap and must fit the duration; otherwise nothing is uploaded.","",{}],
+  ["wk","be","upload Audio","Upload the WAV","Initialize (audio/wav, p007.wav), PUT, confirm.","",{up:1}],
+  ["wk","be","upload JSON","Upload the timing file","Initialize (application/json, p007.json), PUT, confirm.","",{up:1,ob:1,p:[[0,"ARTIFACTS_UPLOADED"]]}],
+  ["wk","be","PATCH /7/completed","Report the page","Audio first, then JSON.",`PATCH /api/jobs/9c8b7a65-…/7/completed
+{"artifacts":[{"fileId":"…","artifactType":"Audio"},
+              {"fileId":"…","artifactType":"JSON"}]}`,{ob:-1,p:[[0,"REPORTED_COMPLETED"]]}],
+  ["wk","db","COMPLETED","Job done","","",{job:"COMPLETED"}]
+ ]},
+ x:{name:"Expired source URL",steps:[
+  ["wk","s3","GET source: 403","The presigned link has expired","For a presigned URL a 403 nearly always means expired, so it isn't treated as final.","GET https://storage.internal/…pdf?X-Amz-Signature=…\n→ 403",{job:"RUNNING"}],
+  ["wk","be","get-download-url","Ask you for a fresh link","At most once per download, so a bug can't turn into an endless loop.",`GET /api/files/b7d1e2c4-…/get-download-url
+→ 200 {"url":"https://storage.internal/…pdf?X-Amz-Signature=NEW…"}`,{}],
+  ["wk","s3","GET new URL: 200","Download succeeds","The job continues. Had this failed too, the job would fail with SOURCE_UNAVAILABLE via PATCH /api/jobs/{jobId}/failed.","→ 200 application/pdf",{}]
+ ]},
+ d:{name:"Duplicates and conflicts",steps:[
+  ["be","api","POST, same body","Your retry re-sends the job","Exactly what the local run returned.",`→ 202 {"jobId":"27bb5d64-…","status":"QUEUED","duplicate":true,…}`,{job:"QUEUED"}],
+  ["be","api","POST, new URL","Same job, refreshed presigned URL","sourceDownloadUrl isn't compared, so this is still a duplicate.","→ 202, duplicate: true",{}],
+  ["be","api","POST, other fileId","Same jobId, different payload","Accepting it quietly would drop your new instruction, so it is refused.",`→ 409 {"error":{"code":"CONFLICT","message":"jobId 27bb5d64-… already
+  exists with a different payload","details":{},"requestId":"d88007f9…"}}`,{}],
+  ["be","api","POST, host 127.0.0.1","Source on a blocked host","Loopback, link-local and cloud-metadata hosts are always refused.",`→ 422 {"error":{"code":"VALIDATION_ERROR",
+  "message":"sourceDownloadUrl host is not permitted",…}}`,{}],
+  ["be","api","POST, store down","The job store is unreachable","503 tells you to retry. A 202 here would be false, and the book would never run.","→ 503, retry with backoff",{}]
+ ]},
+ f:{name:"Upload and callback failures",steps:[
+  ["wk","s3","PUT: 500 three times","Storage fails three times","Retried with jittered backoff; the fourth attempt succeeds.","→ 500, 500, 500, 200",{job:"RUNNING",pages:["RUNNING","PENDING","PENDING"]}],
+  ["wk","be","confirm: 503 twice","Confirm fails twice","Retried, so you may receive the same confirm more than once (Q-02).","→ 503, 503, 200",{up:2}],
+  ["wk","be","PATCH: 503","A callback fails","The intent stays in the outbox and is re-sent with backoff. After 10 attempts it is parked and alerted on; the row is never lost.","→ 503, later 200",{ob:1,p:[[0,"ARTIFACTS_UPLOADED"]]}],
+  ["wk","be","PATCH: 401","Your API says our token is stale","One forced refresh, then one retry.","→ 401",{}],
+  ["wk","kc","refresh token","One shared refresh","All waiting page tasks share this single refresh.","→ 200, new access_token",{token:"refreshed"}],
+  ["wk","be","PATCH: 200","Delivered once","Local run with these faults: 3 of 3 pages completed, none reported twice, 30 calls against 24 clean.","→ 200",{ob:-1,p:[[0,"REPORTED_COMPLETED"]]}]
+ ]},
+ c:{name:"Worker crash",steps:[
+  ["wk","be","pages 1 and 2 done","Worker A reports two pages","","",{job:"RUNNING",pc:3,pages:["REPORTED_COMPLETED","REPORTED_COMPLETED","RUNNING"]}],
+  ["wk","wk","killed","Worker A dies during page 3","Out of memory, or a deploy. Nothing tells the store.","",{}],
+  ["db","db","lease runs out","300 s later the lease expires","The job can be claimed again, with its attempt counter raised.","",{p:[[2,"PENDING"]]}],
+  ["wk","db","worker B claims","Worker B resumes","Reported pages are skipped (log: job.resumed) and confirmed uploads aren't redone.","",{p:[[2,"RUNNING"]]}],
+  ["wk","be","PATCH /3/completed","Page 3 reported once","One final slot per page means it can never be reported twice, even across workers.","",{p:[[2,"REPORTED_COMPLETED"]],job:"COMPLETED"}],
+  ["db","be","reconciler, backstop","If nobody finishes it","After JOB_DEADLINE_SECONDS the single reconciler reports leftover pages failed, once, and alerts (page.force_failed).","",{}]
+ ]},
+ q:{name:"Quota wall",steps:[
+  ["wk","db","charge: refused","The provider allowance is used up","PROVIDER_CALL_BUDGETS=gemini=10/86400 and today's 10 calls are spent.","",{job:"RUNNING",pc:3,pages:["REPORTED_COMPLETED","PENDING","PENDING"]}],
+  ["wk","wk","park pages 2 and 3","Park, don't fail","No callback, rows stay PENDING, the job lease is held until the window resets. Logs: page.parked, job.deferred.","",{}],
+  ["be","api","GET /ops/budget","Someone asks why the book stopped","",`{"windows":[{"provider":"gemini","used":10,"remaining":0,"maxCalls":10,
+  "windowStart":"2026-12-06T00:00:00Z","windowReset":"2026-12-07T00:00:00Z"}]}`,{}],
+  ["wk","db","window resets","The allowance is back","Work resumes on its own. Raising the budget and restarting workers resumes it sooner.","",{p:[[1,"RUNNING"],[2,"RUNNING"]]}],
+  ["wk","be","pages 2 and 3 completed","Every page reported once","","",{p:[[1,"REPORTED_COMPLETED"],[2,"REPORTED_COMPLETED"]],job:"COMPLETED"}]
+ ]}
+};
+const ORDER=["a","b","x","d","f","c","q"];
+let cur="a",i=0,timer=null;
+const $=id=>document.getElementById(id);
+const seq=$("seq"),box=$("seqbox"),side=$("side"),tabs=$("tabs"),count=$("count");
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const lane=id=>LANES.find(l=>l[0]===id)[1];
+tabs.innerHTML=ORDER.map(k=>`<button type="button" data-k="${k}" aria-pressed="${k===cur}">${esc(S[k].name)}</button>`).join("");
+const state=()=>{const st={job:"none yet",pc:null,pages:[],ob:0,up:0,token:"none"};for(let n=0;n<=i;n++){const m=S[cur].steps[n][6]||{};if(m.job)st.job=m.job;if(m.pc)st.pc=m.pc;if(m.token)st.token=m.token;if(m.pages)st.pages=m.pages.slice();if(m.ob)st.ob+=m.ob;if(m.up)st.up+=m.up;if(m.p)for(const[k,v]of m.p)st.pages[k]=v}return st};
+const RH=46,TOP=52;
+const draw=()=>{const steps=S[cur].steps,W=Math.max(box.clientWidth-2,560),H=TOP+steps.length*RH+20,m=54,gap=(W-2*m)/(LANES.length-1),X=id=>m+LANES.findIndex(l=>l[0]===id)*gap;
+ seq.setAttribute("width",W);seq.setAttribute("height",H);seq.setAttribute("viewBox",`0 0 ${W} ${H}`);
+ let h=`<defs>${[["on","var(--hot)"],["past","var(--ink)"],["fut","var(--rule)"]].map(([k,c])=>`<marker id="sa-${k}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="${c}"/></marker>`).join("")}</defs>`;
+ const pw=Math.min(92,gap-6);LANES.forEach(([id,n],k)=>{const x=m+k*gap,me=id==="be";h+=`<line x1="${x}" y1="36" x2="${x}" y2="${H}" stroke="var(--rule)" stroke-width="1.5"/><rect x="${x-pw/2}" y="6" width="${pw}" height="28" rx="14" fill="${me?"var(--mark)":"var(--code)"}"/><text x="${x}" y="25" text-anchor="middle" font-size="12.5" font-weight="700" style="fill:${me?"#1a1d4e":"var(--ink)"}">${n}</text>`});
+ steps.forEach((s,n)=>{const y=TOP+n*RH+22,x1=X(s[0]),x2=X(s[1]),on=n===i,past=n<i,col=on?"var(--hot)":past?"var(--ink)":"var(--rule)",sw=on?3:1.5,tcol=on||past?"var(--ink)":"var(--mute)",mk=`url(#sa-${on?"on":past?"past":"fut"})`,lbl=`${n+1}. ${esc(s[2])}`,fw=on?700:400;
+  h+=`<g class="row${on?" on":""}" data-n="${n}"><rect x="0" y="${y-22}" width="${W}" height="${RH}" fill="${on?"color-mix(in srgb,var(--mark) 38%,transparent)":"transparent"}"/>`;
+  if(x1===x2){const right=x1+150<W;const dx=right?34:-34;h+=`<path d="M${x1},${y-4}h${dx}v14h${-dx+(right?2:-2)}" fill="none" stroke="${col}" stroke-width="${sw}" marker-end="${mk}"/><text class="t" x="${x1+(right?40:-40)}" y="${y+6}" text-anchor="${right?"start":"end"}" style="fill:${tcol}" font-weight="${fw}">${lbl}</text>`}
+  else{const d=x2>x1?-6:6,mid=(x1+x2)/2;h+=`<line x1="${x1}" y1="${y+4}" x2="${x2+d}" y2="${y+4}" stroke="${col}" stroke-width="${sw}" ${s[0]==="api"&&s[1]==="be"?'stroke-dasharray="5 4"':""} marker-end="${mk}"/><text class="t" x="${mid}" y="${y-4}" text-anchor="middle" style="fill:${tcol}" font-weight="${fw}">${lbl}</text>`}
+  h+=`</g>`});
+ seq.innerHTML=h};
+const short=p=>p==="REPORTED_COMPLETED"?"done":p==="REPORTED_FAILED"?"failed":p==="ARTIFACTS_UPLOADED"?"uploaded":p.toLowerCase();
+const panel=()=>{const s=S[cur].steps[i],st=state();
+ side.innerHTML=`<div><span class="who">${esc(lane(s[0]))} to ${esc(lane(s[1]))}</span><h3>${i+1}. ${esc(s[3])}</h3>${s[4]?`<p style="margin:0">${esc(s[4])}</p>`:""}</div>${s[5]?`<pre>${esc(s[5])}</pre>`:""}
+ <div class="st"><span class="mute">job</span><b>${esc(st.job)}</b><span class="mute">pagesCount</span><span>${st.pc??"not sent"}</span><span class="mute">pages</span><div class="cells">${st.pages.length?st.pages.map((p,k)=>`<span class="cell c-${p}">page ${k+1} ${esc(short(p))}</span>`).join(""):"<span class='mute'>no ledger yet</span>"}</div><span class="mute">outbox</span><span>${st.ob} waiting</span><span class="mute">uploads</span><span>${st.up} confirmed</span><span class="mute">token</span><span>${esc(st.token)}</span></div>`;
+ count.textContent=`Step ${i+1} of ${S[cur].steps.length}`;
+ $("prev").disabled=i===0;$("next").disabled=i===S[cur].steps.length-1};
+const reduce=matchMedia("(prefers-reduced-motion: reduce)");
+const show=(scroll=true)=>{draw();panel();if(scroll){box.scrollTo({top:Math.max(0,TOP+i*RH-box.clientHeight/2+RH),behavior:reduce.matches?"auto":"smooth"})}};
+const stop=()=>{clearInterval(timer);timer=null;$("play").textContent="Play"};
+const go=n=>{i=Math.max(0,Math.min(S[cur].steps.length-1,n));show()};
+$("next").onclick=()=>{stop();go(i+1)};
+$("prev").onclick=()=>{stop();go(i-1)};
+$("reset").onclick=()=>{stop();go(0)};
+$("play").onclick=()=>{if(timer){stop();return}if(i>=S[cur].steps.length-1)i=-1;$("play").textContent="Pause";timer=setInterval(()=>{if(i>=S[cur].steps.length-1){stop();return}go(i+1)},1800)};
+tabs.onclick=e=>{const b=e.target.closest("button");if(!b)return;stop();cur=b.dataset.k;i=0;for(const t of tabs.children)t.setAttribute("aria-pressed",String(t===b));show()};
+seq.addEventListener("click",e=>{const g=e.target.closest(".row");if(g){stop();go(+g.dataset.n)}});
+document.addEventListener("keydown",e=>{const r=$("demo").getBoundingClientRect();if(r.bottom<0||r.top>innerHeight)return;if(e.key==="ArrowRight"){e.preventDefault();stop();go(i+1)}else if(e.key==="ArrowLeft"){e.preventDefault();stop();go(i-1)}else if(e.key===" "&&!e.target.closest("button,a")){e.preventDefault();$("play").click()}});
+const seqObserver=new ResizeObserver(()=>draw());seqObserver.observe(box);
+show(false);
+
+/* copy buttons */
+for(const c of document.querySelectorAll(".code")){const b=document.createElement("button");b.type="button";b.textContent="Copy";b.onclick=()=>{navigator.clipboard.writeText(c.querySelector("pre").textContent).then(()=>{b.textContent="Copied";setTimeout(()=>{b.textContent="Copy"},1500)}).catch(()=>{b.textContent="Select and copy"})};c.appendChild(b)}
+
+/* contents rail follows the reader */
+const links=[...document.querySelectorAll("#toc a")];
+const tocObserver=new IntersectionObserver(es=>{for(const en of es){if(en.isIntersecting){for(const a of links)a.classList.toggle("on",a.getAttribute("href")==="#"+en.target.id)}}},{rootMargin:"-30% 0px -60% 0px"});
+for(const s of document.querySelectorAll("main>section"))tocObserver.observe(s);
+
+/* read-along line in the hero: the one moving thing on the page */
+const words=[...document.querySelectorAll("#readline span")],T=[[0,420],[420,1180],[1180,1900],[1900,2240],[2240,2960],[2960,3800]];
+let w=0;const light=()=>{words.forEach((el,k)=>el.classList.toggle("on",k===w));$("rid").textContent=`p003w${String(w).padStart(3,"0")}`;$("rt").textContent=`${T[w][0]} to ${T[w][1]} ms`};
+light();
+if(!reduce.matches)setInterval(()=>{w=(w+1)%words.length;light()},900);
+}
+</script>
+</body>
+</html>

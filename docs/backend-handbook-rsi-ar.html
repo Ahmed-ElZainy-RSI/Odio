@@ -1,0 +1,948 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RSI | دليل محرك الذكاء الاصطناعي لفريق الواجهة الخلفية</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Alexandria:wght@300;400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* RSI edition: brand from researchscienceinvestment.com. Alexandria for Latin and Arabic, crimson #bf0031 as the one accent,
+   a night-sky hero like the site's, white reading area, pill buttons. Content and simulator identical to backend-handbook.html */
+:root{color-scheme:light;--bg:#ffffff;--panel:#f6f6f8;--ink:#1d1d27;--mute:#767676;--rule:#e3e3e9;--code:#f1f1f4;--mark:#bf0031;--hot:#bf0031;--ok:#1f7a4d;--bad:#7a1020;--hero:#10111c}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:20px;scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.7 Alexandria,Arial,Helvetica,sans-serif;overflow-x:clip}
+a{color:inherit;text-decoration-color:var(--hot);text-underline-offset:3px}
+h1{font-size:clamp(32px,4vw,50px);line-height:1.08;letter-spacing:-.01em;margin:0 0 18px;font-weight:700;text-wrap:balance}
+h2{font-size:clamp(26px,2.8vw,34px);line-height:1.2;font-weight:600;margin:0 0 12px;text-wrap:balance}
+h3{font-size:19px;line-height:1.3;margin:28px 0 8px}
+p{margin:0 0 12px;max-width:74ch}
+.mute{color:var(--mute)}
+.small{font-size:14px}
+code{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.86em;overflow-wrap:anywhere;background:var(--code);padding:1px 4px;border-radius:4px}
+.ar{font-family:Alexandria,sans-serif;direction:rtl;unicode-bidi:isolate}
+/* hero */
+.hero{--ink:#ffffff;--mute:#c3c5d6;--panel:#262839;--rule:#4a4c66;--code:#2a2c42;--hot:#ff4d6d;background:radial-gradient(ellipse at 70% -10%,#2a2c4a 0,transparent 60%),linear-gradient(#0b0c16,#171829);color:var(--ink);padding:clamp(32px,5vw,64px) max(4vw,16px) clamp(28px,4vw,48px)}
+.hero .bar{max-width:1320px;margin:0 auto clamp(28px,5vw,64px);display:flex;align-items:center;justify-content:space-between;gap:16px}.hero .bar .lang{text-decoration:none;color:#fff;white-space:nowrap;font-size:13px;font-weight:500;border:1px solid #ffffff55;border-radius:999px;padding:8px 16px}.logo{width:clamp(180px,20vw,240px);height:auto;display:block}
+.hero .in{max-width:1320px;margin:0 auto;display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(24px,4vw,56px);align-items:center}
+.hero .lede{font-size:18px;color:var(--ink)}
+.hero code{background:#33354f;color:#fff}
+.read{margin-top:22px;background:#1f2034;border-radius:12px;padding:16px 18px}
+.read .ar{font-size:26px;line-height:2;display:block}
+.read .ar span{border-radius:4px;padding:0 3px;transition:background .25s}
+.read .ar span.on{background:var(--mark);color:#fff}
+.read dl{display:grid;grid-template-columns:auto 1fr;gap:2px 14px;margin:8px 0 0;font-size:14px}
+.read dt{color:var(--mute)}
+.read dd{margin:0}
+.map{width:100%;height:auto;display:block}
+svg text{fill:currentColor;font-family:Alexandria,sans-serif}
+.map .lbl{font-size:12.5px;paint-order:stroke;stroke:var(--hero);stroke-width:5px}
+figcaption{font-size:14px;color:var(--mute);margin-top:8px}
+/* document grid */
+.doc{max-width:1320px;margin:0 auto;padding:0 max(4vw,16px);display:grid;grid-template-columns:210px minmax(0,1fr);gap:48px}
+.toc{position:sticky;top:0;align-self:start;max-height:100vh;overflow:auto;padding:36px 0}
+.toc ol{list-style:none;margin:0;padding:0;counter-reset:t}
+.toc li{counter-increment:t}
+.toc a{display:flex;gap:10px;padding:7px 12px;border-radius:999px;text-decoration:none;font-size:15px;color:var(--mute)}
+.toc a::before{content:counter(t);font-variant-numeric:tabular-nums;min-width:1.4em;text-align:right;color:var(--mute)}
+.toc a:hover{color:var(--ink);background:var(--panel)}
+.toc a.on{color:#fff;background:var(--mark);font-weight:500}
+.toc a.on::before{color:#fff}
+.toc a:focus-visible{outline:3px solid var(--hot)}
+main>section{padding:48px 0 32px;border-bottom:1px solid var(--rule)}
+main>section:last-child{border-bottom:0}
+.lead{font-size:17px}
+/* simulator */
+.sim{background:var(--panel);border:1px solid var(--rule);border-radius:12px;overflow:hidden;margin-top:16px}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;padding:12px;border-bottom:1px solid var(--rule)}
+button{font:inherit;font-weight:500;font-size:15px;min-height:44px;padding:0 20px;border-radius:999px;border:1px solid var(--rule);background:var(--panel);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--ink)}
+button:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.pri{background:var(--mark);border-color:var(--mark);color:#fff;font-weight:700}
+button:disabled{opacity:.45;cursor:default}
+.simbody{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr)}
+.seqbox{height:580px;overflow:auto;border-right:1px solid var(--rule)}
+.seqbox svg{display:block}
+.seq .row{cursor:pointer}
+.seq .t{font-size:12.5px;paint-order:stroke;stroke:var(--panel);stroke-width:4px}
+.seq .row.on .t{stroke:color-mix(in srgb,var(--mark) 10%,var(--panel))}
+.side{padding:18px;display:flex;flex-direction:column;gap:12px;max-height:580px;overflow:auto}
+.side h3{margin:4px 0 6px}
+.who{font-size:13px;color:var(--mute)}
+.ctrl{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:10px 12px;border-top:1px solid var(--rule)}
+.ctrl .count{margin-left:auto;font-size:14px;color:var(--mute);white-space:nowrap}
+.st{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:14px;align-items:center;background:var(--code);border-radius:8px;padding:12px}
+.cells{display:flex;flex-wrap:wrap;gap:4px}
+.cell{font-size:12.5px;padding:2px 8px;border-radius:999px;border:1px solid var(--rule);white-space:nowrap}
+.c-RUNNING{background:var(--mark);border-color:var(--mark);color:#fff}
+.c-ARTIFACTS_UPLOADED{background:color-mix(in srgb,var(--mark) 12%,transparent);border-color:var(--hot)}
+.c-REPORTED_COMPLETED{background:var(--ok);border-color:var(--ok);color:#fff}
+.c-REPORTED_FAILED{background:var(--bad);border-color:var(--bad);color:#fff}
+/* code, tables, notes */
+.code{position:relative;margin:8px 0 14px}
+.code button{position:absolute;top:6px;right:6px;min-height:34px;font-size:13px;padding:0 10px}
+pre{margin:0;background:var(--code);border-radius:8px;padding:14px 16px;overflow-x:auto;font:13px/1.55 "IBM Plex Mono",ui-monospace,monospace;white-space:pre}
+.tw{overflow-x:auto;margin:10px 0 18px;border:1px solid var(--rule);border-radius:10px;background:var(--panel)}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:10px 12px;vertical-align:top}
+th{font-size:14px;font-weight:600;background:var(--code)}
+tr+tr td{border-top:1px solid var(--rule)}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+td code,th code{white-space:nowrap}
+td.wrap code{white-space:normal}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px}
+.note{background:var(--panel);border:1px solid var(--rule);border-left:5px solid var(--mark);padding:12px 16px;border-radius:8px;margin:14px 0;max-width:80ch}
+.note.bad{border-left-color:var(--bad)}
+.rail{list-style:none;margin:12px 0 18px;padding:0;counter-reset:r}
+.rail li{counter-increment:r;position:relative;padding:0 0 16px 48px}
+.rail li::before{content:counter(r);position:absolute;left:0;top:0;width:32px;height:32px;border-radius:50%;background:var(--ink);color:var(--bg);display:grid;place-items:center;font-weight:700;font-size:14px}
+.rail li::after{content:"";position:absolute;left:15px;top:34px;bottom:2px;width:2px;background:var(--rule)}
+.rail li:last-child::after{display:none}
+.rail b{display:block}
+.rail .opt::before{background:var(--panel);color:var(--ink);border:2px dashed var(--ink)}
+.flow{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:8px 0 12px}
+.flow i{font-style:normal;color:var(--mute)}
+.tok{display:grid;grid-template-columns:repeat(auto-fit,minmax(10em,1fr));gap:10px;margin:12px 0}
+.tok div{background:var(--panel);border:1px solid var(--rule);border-radius:10px;padding:10px 12px}
+.tok b{display:block;font-size:13px;color:var(--mute);font-weight:500}
+.tok .ar{font-size:22px}
+dl.gl{display:grid;grid-template-columns:minmax(9em,auto) 1fr;gap:8px 20px;margin:12px 0}
+dl.gl dt{font-weight:700}
+dl.gl dd{margin:0;max-width:70ch}
+footer{max-width:1320px;margin:0 auto;padding:24px max(4vw,16px) 48px;font-size:14px;color:var(--mute)}
+@media(max-width:1099px){.doc{grid-template-columns:minmax(0,1fr);gap:0}.toc{position:static;max-height:none;padding:16px 0 0;overflow-x:auto}.toc ol{display:flex;gap:4px}.toc li{flex:none}}
+@media(max-width:900px){.hero .in,.simbody,.two{grid-template-columns:minmax(0,1fr)}.seqbox{height:440px;border-right:0;border-bottom:1px solid var(--rule)}.side{max-height:none}}
+@media(max-width:600px){table{font-size:13.5px}th,td{padding:7px 8px}.stack thead{display:none}.stack tr{display:grid;padding:10px 0}.stack td{display:flow-root;padding:3px 10px 3px 8em;border:0}.stack tr+tr td{border-top:0}.stack tr+tr{border-top:1px solid var(--rule)}.stack td::before{content:attr(data-l);float:left;width:7.4em;margin-left:-7.6em;font-weight:700;font-size:12.5px;color:var(--mute)}.stack td:empty{display:none}.stack td.n{text-align:left}.code pre{padding-top:42px}dl.gl{grid-template-columns:minmax(0,1fr)}dl.gl dd{margin-bottom:8px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.read .ar span{transition:none}}
+
+/* right-to-left: logical sides; code, diagrams and numbers stay left-to-right */
+pre,code,svg,.seqbox{direction:ltr}
+code{unicode-bidi:isolate}
+pre{text-align:left}
+.code button{right:auto;left:6px}
+th,td{text-align:start}
+td.n,th.n{text-align:end}
+.ctrl .count{margin-left:0;margin-right:auto}
+.seqbox{border-right:0;border-left:1px solid var(--rule)}
+.note{border-left:1px solid var(--rule);border-right:5px solid var(--mark)}
+.note.bad{border-right-color:var(--bad)}
+.rail li{padding:0 48px 16px 0}
+.rail li::before{left:auto;right:0}
+.rail li::after{left:auto;right:15px}
+.toc a::before{text-align:left}
+h1,h2{letter-spacing:0;line-height:1.35}
+body{line-height:1.85}
+@media(max-width:900px){.seqbox{border-left:0}}
+@media(max-width:600px){.stack td{padding:3px 8em 3px 10px}.stack td::before{float:right;margin-left:0;margin-right:-7.6em}.stack td.n{text-align:right}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="hero">
+<div class="bar"><a href="https://researchscienceinvestment.com/" aria-label="الصفحة الرئيسية لشركة البحث العلمي للاستثمار"><svg class="logo" role="img" aria-label="Research Science Investment" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 648.99 88.44"><g><path d="M208.52,2.76c4.96,0,8.79,1.15,11.49,3.44,2.7,2.3,4.05,5.52,4.05,9.67s-1.35,7.7-4.05,10.11-6.53,3.61-11.49,3.61h-9.15v11.74h-6.5V2.76h15.65ZM208.52,24.02c2.97,0,5.28-.65,6.91-1.96,1.63-1.3,2.45-3.31,2.45-6.03s-.82-4.55-2.45-5.81c-1.63-1.27-3.94-1.9-6.91-1.9h-9.15v15.7h9.15ZM208.75,27.05h6.39l9.59,14.27h-7.38l-8.59-14.27h0Z" fill="#fff"/><path d="M251.5,24.57c-.07-1.65-.45-3.06-1.13-4.21-.68-1.16-1.63-2.06-2.84-2.7-1.21-.64-2.61-.96-4.19-.96-1.76,0-3.3.4-4.6,1.21s-2.32,1.94-3.06,3.39c-.74,1.45-1.1,3.15-1.1,5.1,0,2.09.39,3.91,1.18,5.45.79,1.54,1.89,2.74,3.31,3.58,1.41.85,3.04,1.27,4.88,1.27,3.27,0,6.02-1.16,8.26-3.47l3.36,3.36c-1.43,1.58-3.18,2.8-5.23,3.66-2.06.86-4.35,1.29-6.89,1.29-3.01,0-5.64-.62-7.88-1.87s-3.99-2.98-5.23-5.21c-1.25-2.22-1.87-4.8-1.87-7.74s.62-5.52,1.87-7.74,2.99-3.96,5.23-5.21c2.24-1.25,4.81-1.89,7.71-1.93,3.45,0,6.23.71,8.32,2.12s3.58,3.41,4.46,5.98c.88,2.57,1.19,5.62.94,9.15h-23.42v-4.52h17.92Z" fill="#fff"/><path d="M279.21,19.17c-1.29-.77-2.69-1.39-4.21-1.85-1.52-.46-2.93-.69-4.21-.69s-2.28.24-3.09.72-1.21,1.27-1.21,2.37c0,.92.38,1.64,1.13,2.18.75.53,1.72.98,2.89,1.35,1.18.37,2.42.75,3.75,1.16,1.32.4,2.58.93,3.77,1.57s2.16,1.52,2.89,2.62,1.1,2.55,1.1,4.35c0,1.98-.52,3.61-1.57,4.88-1.05,1.27-2.42,2.2-4.13,2.81s-3.55.91-5.54.91c-2.13,0-4.26-.35-6.39-1.05s-3.93-1.71-5.4-3.03l2.26-4.3c1.29,1.14,2.85,2.03,4.68,2.67,1.84.64,3.54.96,5.12.96.92,0,1.74-.12,2.45-.36.72-.24,1.29-.6,1.71-1.07.42-.48.63-1.1.63-1.87,0-1.03-.37-1.84-1.1-2.42-.74-.59-1.69-1.07-2.86-1.46-1.18-.39-2.42-.77-3.75-1.16-1.32-.39-2.56-.89-3.72-1.52-1.16-.62-2.1-1.47-2.84-2.53-.74-1.06-1.1-2.48-1.1-4.24,0-1.98.51-3.59,1.54-4.82s2.36-2.13,3.99-2.7,3.39-.85,5.26-.85,3.67.26,5.51.77c1.84.51,3.42,1.23,4.74,2.15l-2.31,4.46h0Z" fill="#fff"/><path d="M307.59,24.57c-.07-1.65-.45-3.06-1.13-4.21-.68-1.16-1.63-2.06-2.84-2.7-1.21-.64-2.61-.96-4.19-.96-1.76,0-3.3.4-4.6,1.21-1.3.81-2.32,1.94-3.06,3.39-.74,1.45-1.1,3.15-1.1,5.1,0,2.09.39,3.91,1.18,5.45.79,1.54,1.89,2.74,3.31,3.58,1.41.85,3.04,1.27,4.88,1.27,3.27,0,6.02-1.16,8.26-3.47l3.36,3.36c-1.43,1.58-3.18,2.8-5.23,3.66-2.06.86-4.35,1.29-6.89,1.29-3.01,0-5.64-.62-7.88-1.87s-3.99-2.98-5.23-5.21c-1.25-2.22-1.87-4.8-1.87-7.74s.62-5.52,1.87-7.74,2.99-3.96,5.23-5.21c2.24-1.25,4.81-1.89,7.71-1.93,3.45,0,6.23.71,8.32,2.12s3.58,3.41,4.46,5.98,1.19,5.62.94,9.15h-23.42v-4.52h17.92Z" fill="#fff"/><path d="M328.19,28.26c-2.06,0-3.58.31-4.57.94-.99.62-1.49,1.65-1.49,3.09s.5,2.44,1.52,3.25c1.01.81,2.4,1.21,4.16,1.21,1.58,0,2.99-.28,4.24-.83,1.25-.55,2.24-1.29,2.98-2.23.73-.94,1.12-1.99,1.16-3.17l1.21,5.34c-.92,1.91-2.31,3.34-4.19,4.3-1.87.96-4.11,1.43-6.72,1.43-2.09,0-3.91-.4-5.45-1.21-1.54-.81-2.74-1.9-3.58-3.28-.85-1.38-1.27-2.91-1.27-4.6,0-2.64.96-4.76,2.89-6.34,1.93-1.58,4.66-2.39,8.18-2.42h9.7v4.52h-8.77ZM336.13,22.75c0-1.91-.59-3.4-1.76-4.46-1.18-1.06-2.92-1.6-5.23-1.6-1.4,0-2.82.26-4.27.77-1.45.51-2.91,1.27-4.38,2.26l-2.59-4.08c1.36-.84,2.64-1.54,3.86-2.09,1.21-.55,2.51-.97,3.88-1.27,1.38-.29,3-.44,4.88-.44,3.78,0,6.69.91,8.73,2.73,2.04,1.82,3.08,4.33,3.11,7.52l.05,19.23h-6.23l-.05-18.57h0Z" fill="#fff"/><path d="M349.79,12.07h6.34v29.26h-6.34V12.07ZM366.27,17.58c-2.09-.11-3.9.25-5.43,1.07-1.52.83-2.7,1.97-3.53,3.44-.83,1.47-1.24,3.16-1.24,5.07l-1.76-.22c0-3.27.48-6.02,1.43-8.26.95-2.24,2.33-3.94,4.13-5.1,1.8-1.16,3.93-1.74,6.39-1.74v5.73h0Z" fill="#fff"/><path d="M391.06,20.44c-1.03-1.07-2.24-1.89-3.64-2.48-1.4-.59-2.98-.88-4.74-.88s-3.2.4-4.52,1.21c-1.32.81-2.35,1.94-3.09,3.39-.74,1.45-1.1,3.13-1.1,5.04s.37,3.59,1.1,5.04,1.76,2.59,3.09,3.42c1.32.83,2.83,1.24,4.52,1.24,1.84,0,3.49-.3,4.96-.91s2.7-1.5,3.69-2.67l3.53,3.47c-1.32,1.65-3.04,2.94-5.15,3.86-2.11.92-4.55,1.38-7.3,1.38-2.9,0-5.46-.62-7.69-1.87-2.22-1.25-3.96-2.98-5.21-5.21-1.25-2.22-1.87-4.8-1.87-7.74s.62-5.52,1.87-7.74,2.98-3.97,5.21-5.23c2.22-1.27,4.78-1.9,7.69-1.9,2.64,0,4.99.4,7.02,1.18,2.04.79,3.74,1.9,5.1,3.33l-3.47,4.08h0Z" fill="#fff"/><path d="M400.65.44h6.34v40.88h-6.34V.44ZM422.4,24.79c0-2.28-.63-4.07-1.87-5.37-1.25-1.3-2.98-1.96-5.18-1.96-2.61.04-4.66.96-6.14,2.75-1.49,1.8-2.23,4.04-2.23,6.72h-1.76c0-3.64.51-6.56,1.54-8.76,1.03-2.2,2.49-3.81,4.38-4.82s4.12-1.52,6.69-1.52c2.28,0,4.23.46,5.87,1.38,1.63.92,2.88,2.21,3.75,3.88.86,1.67,1.29,3.68,1.29,6.03v18.18h-6.34v-16.53s0,.02,0,.02Z" fill="#fff"/><path d="M473.75,11.68c-1.4-.88-2.77-1.58-4.13-2.09-1.36-.51-2.64-.88-3.86-1.1-1.21-.22-2.31-.33-3.31-.33-1.91,0-3.44.37-4.57,1.1-1.14.74-1.71,1.8-1.71,3.2,0,1.25.38,2.27,1.13,3.06s1.74,1.43,2.97,1.93,2.59.96,4.08,1.41c1.49.44,2.97.93,4.44,1.46,1.47.53,2.83,1.22,4.08,2.07s2.24,1.92,2.97,3.22,1.1,2.95,1.1,4.93c0,2.28-.63,4.25-1.87,5.92-1.25,1.67-2.97,2.97-5.15,3.88-2.19.92-4.69,1.38-7.52,1.38-2.02,0-3.99-.27-5.9-.8s-3.7-1.26-5.37-2.18c-1.67-.92-3.17-1.98-4.49-3.2l2.81-5.34c1.32,1.21,2.73,2.24,4.21,3.09,1.49.84,2.99,1.49,4.52,1.93,1.52.44,2.97.66,4.33.66,2.28,0,4.05-.44,5.32-1.32,1.27-.88,1.9-2.11,1.9-3.69,0-1.29-.38-2.32-1.13-3.11s-1.74-1.44-2.97-1.96c-1.23-.51-2.59-.97-4.08-1.38-1.49-.4-2.98-.87-4.46-1.4-1.49-.53-2.85-1.2-4.08-2.01-1.23-.81-2.22-1.85-2.98-3.14-.75-1.29-1.13-2.92-1.13-4.9,0-2.17.59-4.05,1.76-5.65,1.18-1.6,2.82-2.84,4.93-3.72,2.11-.88,4.56-1.32,7.36-1.32,2.5,0,4.92.37,7.27,1.1,2.35.74,4.43,1.69,6.23,2.86l-2.7,5.45h0Z" fill="#fff"/><path d="M503.72,20.44c-1.03-1.07-2.24-1.89-3.64-2.48-1.4-.59-2.98-.88-4.74-.88s-3.2.4-4.52,1.21c-1.32.81-2.35,1.94-3.09,3.39-.74,1.45-1.1,3.13-1.1,5.04s.37,3.59,1.1,5.04,1.76,2.59,3.09,3.42c1.32.83,2.83,1.24,4.52,1.24,1.84,0,3.49-.3,4.96-.91s2.7-1.5,3.69-2.67l3.53,3.47c-1.32,1.65-3.04,2.94-5.15,3.86-2.11.92-4.55,1.38-7.3,1.38-2.9,0-5.46-.62-7.69-1.87-2.22-1.25-3.96-2.98-5.21-5.21-1.25-2.22-1.87-4.8-1.87-7.74s.62-5.52,1.87-7.74,2.98-3.97,5.21-5.23c2.22-1.27,4.78-1.9,7.69-1.9,2.64,0,4.99.4,7.02,1.18,2.04.79,3.74,1.9,5.1,3.33l-3.47,4.08h0Z" fill="#fff"/><path d="M516.17,0c1.07,0,1.95.35,2.64,1.05.7.7,1.05,1.58,1.05,2.64s-.35,1.9-1.05,2.62-1.58,1.07-2.64,1.07-1.9-.36-2.62-1.07c-.72-.72-1.07-1.59-1.07-2.62s.36-1.95,1.07-2.64c.72-.7,1.59-1.05,2.62-1.05ZM513.03,12.07h6.28v29.26h-6.28V12.07Z" fill="#fff"/><path d="M547.85,24.57c-.07-1.65-.45-3.06-1.13-4.21-.68-1.16-1.63-2.06-2.84-2.7-1.21-.64-2.61-.96-4.19-.96-1.76,0-3.3.4-4.6,1.21s-2.32,1.94-3.06,3.39c-.74,1.45-1.1,3.15-1.1,5.1,0,2.09.39,3.91,1.18,5.45.79,1.54,1.89,2.74,3.31,3.58,1.41.85,3.04,1.27,4.88,1.27,3.27,0,6.02-1.16,8.26-3.47l3.36,3.36c-1.43,1.58-3.18,2.8-5.23,3.66-2.06.86-4.35,1.29-6.89,1.29-3.01,0-5.64-.62-7.88-1.87s-3.99-2.98-5.23-5.21c-1.25-2.22-1.87-4.8-1.87-7.74s.62-5.52,1.87-7.74,2.99-3.96,5.23-5.21,4.81-1.89,7.71-1.93c3.45,0,6.23.71,8.32,2.12s3.58,3.41,4.46,5.98,1.19,5.62.94,9.15h-23.42v-4.52h17.92,0Z" fill="#fff"/><path d="M558.87,12.07h6.34v29.26h-6.34V12.07ZM580.58,24.79c0-2.28-.62-4.07-1.87-5.37s-2.97-1.96-5.18-1.96c-2.61.04-4.66.96-6.14,2.75-1.49,1.8-2.23,4.04-2.23,6.72h-1.76c0-3.64.51-6.56,1.54-8.76,1.03-2.2,2.49-3.81,4.38-4.82s4.12-1.52,6.69-1.52c2.28,0,4.23.46,5.87,1.38,1.63.92,2.88,2.21,3.75,3.88.86,1.67,1.29,3.68,1.29,6.03v18.18h-6.34v-16.53.02h0Z" fill="#fff"/><path d="M614.96,20.44c-1.03-1.07-2.24-1.89-3.64-2.48s-2.98-.88-4.74-.88-3.2.4-4.52,1.21-2.35,1.94-3.09,3.39c-.74,1.45-1.1,3.13-1.1,5.04s.37,3.59,1.1,5.04,1.76,2.59,3.09,3.42c1.32.83,2.83,1.24,4.52,1.24,1.84,0,3.49-.3,4.96-.91,1.47-.61,2.7-1.5,3.69-2.67l3.53,3.47c-1.32,1.65-3.04,2.94-5.15,3.86-2.11.92-4.55,1.38-7.3,1.38-2.9,0-5.46-.62-7.69-1.87-2.22-1.25-3.96-2.98-5.21-5.21-1.25-2.22-1.87-4.8-1.87-7.74s.62-5.52,1.87-7.74,2.98-3.97,5.21-5.23c2.22-1.27,4.78-1.9,7.69-1.9,2.64,0,4.99.4,7.02,1.18,2.04.79,3.74,1.9,5.1,3.33l-3.47,4.08h0Z" fill="#fff"/><path d="M643.39,24.57c-.07-1.65-.45-3.06-1.13-4.21-.68-1.16-1.63-2.06-2.84-2.7-1.21-.64-2.61-.96-4.19-.96-1.76,0-3.3.4-4.6,1.21s-2.32,1.94-3.06,3.39c-.74,1.45-1.1,3.15-1.1,5.1,0,2.09.39,3.91,1.18,5.45.79,1.54,1.89,2.74,3.31,3.58,1.41.85,3.04,1.27,4.88,1.27,3.27,0,6.02-1.16,8.26-3.47l3.36,3.36c-1.43,1.58-3.18,2.8-5.23,3.66-2.06.86-4.35,1.29-6.89,1.29-3.01,0-5.64-.62-7.88-1.87s-3.99-2.98-5.23-5.21c-1.25-2.22-1.87-4.8-1.87-7.74s.62-5.52,1.87-7.74,2.99-3.96,5.23-5.21,4.81-1.89,7.71-1.93c3.45,0,6.23.71,8.32,2.12s3.58,3.41,4.46,5.98,1.19,5.62.94,9.15h-23.42v-4.52h17.92,0Z" fill="#fff"/><path d="M192.88,49.59h6.5v38.57h-6.5v-38.57Z" fill="#fff"/><path d="M205.5,58.9h6.34v29.26h-6.34v-29.26ZM227.21,71.63c0-2.28-.62-4.07-1.87-5.37s-2.97-1.96-5.18-1.96c-2.61.04-4.66.96-6.14,2.75-1.49,1.8-2.23,4.04-2.23,6.72h-1.76c0-3.64.51-6.56,1.54-8.76,1.03-2.2,2.49-3.81,4.38-4.82s4.12-1.52,6.69-1.52c2.28,0,4.23.46,5.87,1.38,1.63.92,2.88,2.21,3.75,3.88.86,1.67,1.29,3.68,1.29,6.03v18.18h-6.34v-16.53.02h0Z" fill="#fff"/><path d="M235.42,58.9h6.61l8.15,23.42,8.04-23.42h6.34l-11.24,29.26h-6.56l-11.35-29.26h.01Z" fill="#fff"/><path d="M287.04,71.41c-.07-1.65-.45-3.06-1.13-4.21-.68-1.16-1.63-2.06-2.84-2.7s-2.61-.96-4.19-.96c-1.76,0-3.3.4-4.6,1.21-1.3.81-2.32,1.94-3.06,3.39s-1.1,3.15-1.1,5.1c0,2.09.39,3.91,1.18,5.45.79,1.54,1.89,2.74,3.31,3.58,1.41.85,3.04,1.27,4.88,1.27,3.27,0,6.02-1.16,8.26-3.47l3.36,3.36c-1.43,1.58-3.18,2.8-5.23,3.66-2.06.86-4.35,1.29-6.89,1.29-3.01,0-5.64-.62-7.88-1.87s-3.99-2.98-5.23-5.21c-1.25-2.22-1.87-4.8-1.87-7.74s.62-5.52,1.87-7.74,2.99-3.96,5.23-5.21c2.24-1.25,4.81-1.89,7.71-1.93,3.45,0,6.23.71,8.32,2.12s3.58,3.41,4.46,5.98,1.19,5.62.94,9.15h-23.42v-4.52h17.92Z" fill="#fff"/><path d="M314.76,66.01c-1.29-.77-2.69-1.39-4.21-1.85s-2.93-.69-4.21-.69-2.28.24-3.09.72c-.81.48-1.21,1.27-1.21,2.37,0,.92.38,1.64,1.13,2.18.75.53,1.72.98,2.89,1.35,1.18.37,2.42.75,3.75,1.16,1.32.4,2.58.93,3.77,1.57s2.16,1.52,2.89,2.62c.73,1.1,1.1,2.55,1.1,4.35,0,1.98-.52,3.61-1.57,4.88-1.05,1.27-2.42,2.2-4.13,2.81s-3.55.91-5.54.91c-2.13,0-4.26-.35-6.39-1.05-2.13-.7-3.93-1.71-5.4-3.03l2.26-4.3c1.29,1.14,2.85,2.03,4.68,2.67,1.84.64,3.54.96,5.12.96.92,0,1.74-.12,2.45-.36.72-.24,1.29-.6,1.71-1.07.42-.48.63-1.1.63-1.87,0-1.03-.37-1.84-1.1-2.42-.74-.59-1.69-1.07-2.86-1.46-1.18-.39-2.42-.77-3.75-1.16-1.32-.39-2.56-.89-3.72-1.52-1.16-.62-2.1-1.47-2.84-2.53s-1.1-2.48-1.1-4.24c0-1.98.51-3.59,1.54-4.82s2.36-2.13,3.99-2.7,3.39-.85,5.26-.85,3.67.26,5.51.77c1.84.51,3.42,1.23,4.74,2.15l-2.31,4.46h0Z" fill="#fff"/><path d="M319.88,59.95h19.06v4.52h-19.06v-4.52ZM330.29,78.9c0,1.58.28,2.65.83,3.22s1.32.85,2.31.85c.66,0,1.35-.11,2.07-.33s1.5-.55,2.34-.99l1.6,4.57c-1.14.7-2.31,1.24-3.53,1.63-1.21.39-2.44.58-3.69.58-1.47,0-2.83-.28-4.08-.85s-2.25-1.48-3-2.73-1.13-2.86-1.13-4.85v-28.04h6.28v26.94Z" fill="#fff"/><path d="M344.18,58.9h6.28v29.26h-6.28v-29.26ZM365.5,71.63c0-2.31-.61-4.12-1.82-5.43-1.21-1.3-2.9-1.96-5.07-1.96-2.53.07-4.53,1.01-5.98,2.81-1.45,1.8-2.18,4.02-2.18,6.67h-1.76c0-3.6.5-6.5,1.52-8.71,1.01-2.2,2.44-3.81,4.3-4.82,1.85-1.01,4.05-1.52,6.58-1.52,2.24,0,4.16.46,5.76,1.38,1.6.92,2.83,2.21,3.69,3.88.86,1.67,1.29,3.68,1.29,6.03v18.18h-6.34v-16.53.02h.01ZM386.82,71.63c0-2.31-.62-4.12-1.85-5.43-1.23-1.3-2.93-1.96-5.1-1.96-2.5.07-4.46,1.01-5.9,2.81-1.43,1.8-2.15,4.02-2.15,6.67h-1.82c0-3.6.5-6.5,1.52-8.71,1.01-2.2,2.44-3.81,4.3-4.82,1.85-1.01,4.05-1.52,6.58-1.52,2.24,0,4.16.46,5.76,1.38,1.6.92,2.83,2.21,3.69,3.88.86,1.67,1.29,3.68,1.29,6.03v18.18h-6.34v-16.53l.02.02h0Z" fill="#fff"/><path d="M420.81,71.41c-.07-1.65-.45-3.06-1.13-4.21-.68-1.16-1.63-2.06-2.84-2.7s-2.61-.96-4.19-.96c-1.76,0-3.3.4-4.6,1.21-1.3.81-2.32,1.94-3.06,3.39s-1.1,3.15-1.1,5.1c0,2.09.39,3.91,1.18,5.45.79,1.54,1.89,2.74,3.31,3.58,1.41.85,3.04,1.27,4.88,1.27,3.27,0,6.02-1.16,8.26-3.47l3.36,3.36c-1.43,1.58-3.18,2.8-5.23,3.66-2.06.86-4.35,1.29-6.89,1.29-3.01,0-5.64-.62-7.88-1.87s-3.99-2.98-5.23-5.21c-1.25-2.22-1.87-4.8-1.87-7.74s.62-5.52,1.87-7.74,2.99-3.96,5.23-5.21c2.24-1.25,4.81-1.89,7.71-1.93,3.45,0,6.23.71,8.32,2.12s3.58,3.41,4.46,5.98,1.19,5.62.94,9.15h-23.42v-4.52h17.92Z" fill="#fff"/><path d="M431.83,58.9h6.34v29.26h-6.34v-29.26ZM453.54,71.63c0-2.28-.62-4.07-1.87-5.37s-2.97-1.96-5.18-1.96c-2.61.04-4.66.96-6.14,2.75-1.49,1.8-2.23,4.04-2.23,6.72h-1.76c0-3.64.51-6.56,1.54-8.76,1.03-2.2,2.49-3.81,4.38-4.82s4.12-1.52,6.69-1.52c2.28,0,4.23.46,5.87,1.38,1.63.92,2.88,2.21,3.75,3.88.86,1.67,1.29,3.68,1.29,6.03v18.18h-6.34v-16.53.02Z" fill="#fff"/><path d="M464.28,59.95h19.06v4.52h-19.06v-4.52ZM474.69,78.9c0,1.58.28,2.65.83,3.22s1.32.85,2.31.85c.66,0,1.35-.11,2.07-.33s1.5-.55,2.34-.99l1.6,4.57c-1.14.7-2.31,1.24-3.53,1.63-1.21.39-2.44.58-3.69.58-1.47,0-2.83-.28-4.08-.85s-2.25-1.48-3-2.73-1.13-2.86-1.13-4.85v-28.04h6.28v26.94Z" fill="#fff"/><rect x="148.98" y="2.88" width="17.64" height="85.36" fill="#ca002c"/><path d="M28.03,20.53c-5.73,0-10.38,4.65-10.38,10.38v57.33H0v-53.38C0,17.17,14.34,2.83,32.03,2.83h27.11v17.7s-31.11,0-31.11,0Z" fill="#ca002c" fill-rule="evenodd"/><path d="M139.96,2.89v17.65h-22.93c-8.83,0-17.77-.41-26.6.02-1.81.09-3.46.59-4.71,1.99s-1.73,3.27-1.4,5.05c.34,1.77,1.47,3.31,2.89,4.42,2.18,1.7,4.93,2.48,7.58,3.1,18.14,4.29,49.33,4.2,48.27,29.97-.47,11.42-10.61,23.17-22.19,23.17h-52.75v-17.65c12.88,0,47.42.57,51.37-.36,4.58-1.08,7.12-6.49,4.58-10.59-2.63-4.24-9.03-4.26-13.37-5.1-4.77-.92-9.57-1.7-14.33-2.67-8.82-1.81-18.98-4.12-25.57-10.73-.98-.99-1.87-2.07-2.61-3.24-9.29-14.72,3.13-35.01,19.84-35.01h51.93v-.02h0Z" fill="#ca002c"/></g></svg></a><a class="lang" href="backend-handbook-rsi.html" lang="en" hreflang="en">English</a></div>
+<div class="in">
+ <div>
+  <h1>دليل محرك الذكاء الاصطناعي لفريق الواجهة الخلفية</h1>
+  <p class="lede">تستدعون نقطة نهاية واحدة. يردّ المحرك فورًا بـ <code>202</code>، وينفّذ العمل في عامل (worker)، ثم يرفع النتائج عبر واجهة الملفات ذات الخطوات الثلاث لديكم، ويُبلغكم باستدعاءات <code>PATCH</code> راجعة. كل صفحة تحصل على إبلاغ واحد فقط، <code>completed</code> أو <code>failed</code>، وإلا تفشل المهمة كاملة.</p>
+  <p class="small mute">يغطي <code>service/</code> على الفرع <code>dev</code>، وقد طوبق مع الشيفرة ومع تشغيل محلي فعلي في 6 ديسمبر 2026. العقد الذي ينفّذه هو <i lang="en" dir="ltr">Backend &amp; AI integration V1.pdf</i>.</p>
+  <div class="read" aria-label="مثال: تُضاء كل كلمة منطوقة بحسب معرّفها">
+   <span class="ar" id="readline" lang="ar"><span>كَانَ</span> <span>الْبَحَّارَةُ</span> <span>يَعْتَمِدُونَ</span> <span>عَلَى</span> <span>النُّجُومِ</span> <span>لِإِرْشَادِهِمْ</span></span>
+   <dl><dt>معرّف الكلمة</dt><dd><code id="rid">p003w000</code></dd><dt>وقت النطق</dt><dd id="rt">من 0 إلى 420 ملّي ثانية</dd></dl>
+   <p class="small mute" style="margin:6px 0 0">هذا ما يفعله تطبيق القراءة بالملفات التي تخزّنونها. تحتفظ كل كلمة بمعرّف واحد من التعرّف الضوئي حتى الصوت؛ الأوقات المعروضة أمثلة.</p>
+  </div>
+ </div>
+ <figure>
+  <svg class="map" viewBox="0 0 960 450" role="img" aria-label="خريطة النظام: ترسل الواجهة الخلفية مهمة إلى الواجهة البرمجية، فتحفظها في مخزن المهام، ثم يحجزها عامل يستدعي التخزين وKeycloak ومزوّدي الذكاء الاصطناعي، ثم يرفع الملفات ويُبلغ الواجهة الخلفية. ويفرض المُسوِّي المهل.">
+   <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="#c3c5d6"/></marker>
+    <marker id="ahy" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="#ff4d6d"/></marker>
+   </defs>
+   <rect x="250" y="16" width="470" height="424" rx="14" fill="#1c1d2e" stroke="#4a4c66" stroke-dasharray="6 5"/>
+   <text x="268" y="42" font-size="14" font-weight="700">محرك الذكاء الاصطناعي (service/)</text>
+   <g fill="#262839" stroke="#8c8fa8" stroke-width="1.3">
+    <rect x="20" y="170" width="150" height="110" rx="10" fill="#bf0031" stroke="#bf0031"/>
+    <rect x="270" y="64" width="170" height="70" rx="10"/>
+    <rect x="270" y="210" width="160" height="80" rx="10"/>
+    <rect x="520" y="200" width="170" height="80" rx="10"/>
+    <rect x="520" y="350" width="170" height="60" rx="10"/>
+    <rect x="780" y="30" width="165" height="60" rx="10"/>
+    <rect x="780" y="150" width="165" height="64" rx="10"/>
+    <rect x="780" y="250" width="165" height="90" rx="10"/>
+   </g>
+   <g font-size="15" font-weight="700" text-anchor="middle">
+    <text x="95" y="212" style="fill:#fff">الواجهة الخلفية</text><text x="355" y="94">api</text><text x="350" y="240">مخزن المهام</text><text x="605" y="230">العامل (متعدد)</text><text x="605" y="375">المُسوِّي (واحد)</text><text x="862" y="56">Keycloak</text><text x="862" y="176">تخزين الملفات</text><text x="862" y="276">مزوّدو النماذج</text>
+   </g>
+   <g font-size="12.5" text-anchor="middle">
+    <text x="95" y="232" style="fill:#fff">واجهات الكتب</text><text x="95" y="250" style="fill:#fff">(خدمتكم)</text>
+    <text x="355" y="114" style="fill:#c3c5d6">FastAPI، المنفذ 9099</text>
+    <text x="350" y="260" style="fill:#c3c5d6">المهام، سجل الصفحات،</text><text x="350" y="276" style="fill:#c3c5d6">الصادر، الميزانية</text>
+    <text x="605" y="250" style="fill:#c3c5d6">عرض، OCR، TTS،</text><text x="605" y="266" style="fill:#c3c5d6">رفع، إبلاغ</text>
+    <text x="605" y="395" style="fill:#c3c5d6">منفّذ المهلة</text>
+    <text x="862" y="76" style="fill:#c3c5d6">client_credentials</text>
+    <text x="862" y="196" style="fill:#c3c5d6">روابط موقّعة مسبقًا</text>
+    <text x="862" y="298" style="fill:#c3c5d6">طبقة نص PDF، Gemini،</text><text x="862" y="316" style="fill:#c3c5d6">LightOn, faster-whisper</text>
+   </g>
+   <g fill="none" stroke-width="1.6" stroke="#c3c5d6">
+    <path d="M95,170V92H268" stroke="#ff4d6d" stroke-width="3" marker-end="url(#ahy)"/>
+    <path d="M270,118H122V168" stroke-dasharray="5 4" marker-end="url(#ah)"/>
+    <path d="M355,134V208" marker-end="url(#ah)"/>
+    <path d="M430,250H518" marker-end="url(#ah)"/>
+    <path d="M600,200V60H778" marker-end="url(#ah)"/>
+    <path d="M690,222L778,192" marker-end="url(#ah)"/>
+    <path d="M690,262L778,286" marker-end="url(#ah)"/>
+    <path d="M560,280V322H70V282" stroke="#ff4d6d" stroke-width="3" marker-end="url(#ahy)"/>
+    <path d="M520,378H350V292" marker-end="url(#ah)"/>
+    <path d="M520,398H40V282" stroke-dasharray="5 4" marker-end="url(#ah)"/>
+   </g>
+   <g class="lbl">
+    <text x="106" y="84" font-weight="700">POST /api/jobs</text>
+    <text x="130" y="146">202 Accepted</text>
+    <text x="363" y="178">إدراج إن لم يوجد</text>
+    <text x="474" y="242" text-anchor="middle">حجز</text>
+    <text x="612" y="52">رمز الوصول</text>
+    <text x="736" y="196" text-anchor="middle">GET, PUT</text>
+    <text x="738" y="262" text-anchor="middle">استدعاءات</text>
+    <text x="110" y="314" font-weight="700">رفع من 3 خطوات، واستدعاءات PATCH</text>
+    <text x="512" y="370" text-anchor="end">فحص المهلة</text>
+    <text x="512" y="416" text-anchor="end">إفشال المتبقي</text>
+   </g>
+  </svg>
+  <figcaption>المساران الأحمران هما العقد كله بين فريقينا: طلب <code>POST</code> منكم، ثم عمليات الرفع والاستدعاءات الراجعة منّا. كل ما داخل الإطار المتقطع يخص المحرك.</figcaption>
+ </figure>
+</div>
+</header>
+
+<div class="doc">
+<nav class="toc" aria-label="المحتويات"><ol id="toc">
+ <li><a href="#demo">عرض خطوة بخطوة</a></li><li><a href="#run">التشغيل محليًا</a></li><li><a href="#inbound">الطلب الذي ترسلونه</a></li><li><a href="#outbound">الاستدعاءات التي نرسلها إليكم</a></li><li><a href="#inside">داخل صفحة واحدة</a></li><li><a href="#artifacts">الملفات الناتجة</a></li><li><a href="#states">الحالات</a></li><li><a href="#reliability">الموثوقية</a></li><li><a href="#store">جداول مخزن المهام</a></li><li><a href="#errors">الأخطاء</a></li><li><a href="#security">الأمان</a></li><li><a href="#config">الإعدادات</a></li><li><a href="#ops">التشغيل والمراقبة</a></li><li><a href="#tests">الاختبارات</a></li><li><a href="#arch">خريطة الشيفرة</a></li><li><a href="#questions">أسئلة مفتوحة</a></li><li><a href="#glossary">المصطلحات</a></li>
+</ol></nav>
+<main>
+
+<section id="demo">
+ <h2>تابِع مهمة استدعاءً تلو الآخر</h2>
+ <p class="lead">اختر سيناريو وتنقّل بين خطواته. كل سهم استدعاء حقيقي بالترتيب الذي ينفّذه المحرك، وتعرض اللوحة الحمولة وحالة المحرك بعد ذلك الاستدعاء. انقر على أي سهم للانتقال إليه. المفاتيح: السهم الأيسر للتالي، والأيمن للسابق، والمسافة للتشغيل.</p>
+ <div class="sim">
+  <div class="tabs" id="tabs" role="group" aria-label="السيناريو"></div>
+  <div class="simbody">
+   <div class="seqbox" id="seqbox"><svg class="seq" id="seq" role="img" aria-label="مخطط تسلسلي للسيناريو المختار"></svg></div>
+   <div class="side" id="side" aria-live="polite"></div>
+  </div>
+  <div class="ctrl">
+   <button id="prev" type="button">السابق</button>
+   <button id="next" type="button" class="pri">الخطوة التالية</button>
+   <button id="play" type="button">تشغيل</button>
+   <button id="reset" type="button">من البداية</button>
+   <span class="count" id="count"></span>
+  </div>
+ </div>
+ <p class="small mute" style="margin-top:10px">تتبّع المهمة A كتابًا ممسوحًا ضوئيًا من 3 صفحات يفشل التعرّف الضوئي على صفحته الثالثة، فتظهر النتيجتان معًا. المسارات والأجسام والترويسات والردود مطابقة للشيفرة وللتشغيل المحلي؛ المعرّفات مختصرة، وأحجام الملفات وأعداد الكلمات أمثلة.</p>
+</section>
+
+<section id="run">
+ <h2>شغّل البروتوكول كاملًا على جهازك</h2>
+ <p class="lead">يشغّل <code>devtools/local_stack.sh</code> ثلاث عمليات حقيقية: الواجهة البرمجية، وعاملًا، وواجهة خلفية وهمية تؤدي دور Keycloak ونقاط نهاية الكتب الخمس لديكم والتخزين الموقّع مسبقًا. لا حاجة لبيانات اعتماد ولا لاستدعاءات مدفوعة. الواجهة الوهمية هي نفسها التي تستخدمها الاختبارات، فترفض كل ما يرفضه العقد الحقيقي.</p>
+ <div class="two">
+  <div>
+   <h3>1. التثبيت</h3>
+   <div class="code"><pre>cd service
+python -m venv .venv &amp;&amp; source .venv/bin/activate
+pip install -e '.[dev]'
+pip install pymupdf pillow     # rendering and the PDF text layer</pre></div>
+   <h3>2. تشغيل المنظومة</h3>
+   <div class="code"><pre># any Arabic PDF; the default sample is not in git
+PDF="/path/to/book.pdf" ./devtools/local_stack.sh
+./devtools/local_stack.sh logs worker    # follow the worker
+./devtools/local_stack.sh stop</pre></div>
+   <div class="tw"><table class="stack"><thead><tr><th>العملية</th><th>العنوان</th><th>مسارات مفيدة</th></tr></thead><tbody>
+    <tr><td>الواجهة البرمجية</td><td><code>127.0.0.1:9099</code></td><td class="wrap"><code>/api/jobs</code> <code>/health</code> <code>/ready</code> <code>/docs</code> <code>/ops/budget</code></td></tr>
+    <tr><td>العامل</td><td>بلا منفذ</td><td>يحجز المهام من ملف SQLite نفسه</td></tr>
+    <tr><td>الواجهة الخلفية الوهمية</td><td><code>127.0.0.1:9100</code></td><td class="wrap"><code>/_state</code> <code>/_artifact/{fileId}</code> <code>/_faults</code> <code>/_reset</code></td></tr>
+   </tbody></table></div>
+  </div>
+  <div>
+   <h3>3. إرسال كتاب</h3>
+   <div class="code"><pre>JOB=$(uuidgen | tr 'A-Z' 'a-z')
+curl -s -X POST http://127.0.0.1:9099/api/jobs \
+  -H 'content-type: application/json' -d '{
+  "jobId": "'$JOB'",
+  "jobType": "PAGES_IMG_AND_TEXT_EXTRACTION",
+  "fileId": "book-1",
+  "folderId": "books/reading-first/grade-1",
+  "pathPrefix": "s3-prefix/2026/09",
+  "sourceDownloadUrl": "http://fake.localhost:9100/_source/book-1"
+}'</pre></div>
+   <h3>4. انظر إلى الطرفين</h3>
+   <div class="code"><pre>curl -s http://127.0.0.1:9099/api/jobs/$JOB    # the engine's view
+curl -s http://127.0.0.1:9100/_state           # what "the Backend" received
+curl -s http://127.0.0.1:9100/_artifact/&lt;fileId&gt; # the exact bytes uploaded</pre></div>
+   <h3>5. أدخِل أعطالًا ثم أرسِل مجددًا</h3>
+   <div class="code"><pre>curl -s -X POST http://127.0.0.1:9100/_faults -H 'content-type: application/json' \
+  -d '{"put_failures":3,"confirm_failures":2,"callback_failures":2,"source_expired_times":1}'</pre></div>
+  </div>
+ </div>
+ <h3>ما رأيناه في 6 ديسمبر 2026 مع ملف PDF عربي من 3 صفحات</h3>
+ <div class="tw"><table class="stack">
+  <thead><tr><th>التشغيل</th><th>النتيجة</th><th class="n">الاستدعاءات</th><th class="n">الرموز</th></tr></thead>
+  <tbody>
+   <tr><td>بلا أعطال</td><td>COMPLETED: أُبلغ عن 3 من 3 صفحات، وتأكّدت 6 عمليات رفع، بالترتيب: المصدر، الرمز، البيانات الوصفية، ثم لكل صفحة: تهيئة، PUT، تأكيد، completed</td><td class="n">24</td><td class="n">1</td></tr>
+   <tr><td>مع الأعطال أعلاه</td><td>COMPLETED: 3 من 3 صفحات، ولم يُبلَغ عن أي صفحة مرتين؛ أُعيد استخدام الرمز المخزّن</td><td class="n">30</td><td class="n">0 جديد</td></tr>
+   <tr><td>الجسم نفسه مرة أخرى</td><td><code>202</code> مع <code>"duplicate": true</code>، بلا عمل جديد</td><td class="n">0</td><td class="n">0</td></tr>
+   <tr><td><code>jobId</code> نفسه و<code>fileId</code> مختلف</td><td><code>409 CONFLICT</code></td><td class="n">0</td><td class="n">0</td></tr>
+   <tr><td>مضيف المصدر <code>127.0.0.1</code></td><td><code>422</code>، "sourceDownloadUrl host is not permitted" (حماية من SSRF)</td><td class="n">0</td><td class="n">0</td></tr>
+  </tbody></table></div>
+ <div class="note"><b>لماذا <code>fake.localhost</code>؟</b> ترفض الواجهة البرمجية روابط المصدر على <code>localhost</code> و<code>127.0.0.1</code> و<code>::1</code> و<code>0.0.0.0</code>. أما <code>fake.localhost</code> فيشير إلى جهازك دون أن يكون في تلك القائمة، فتبقى الحماية مفعّلة أثناء العرض. تعمل المهمة B محليًا أيضًا مع <code>TTS_ENGINE=synthetic</code>، لكن أول تشغيل لها ينزّل نموذج faster-whisper بحجم 464 ميغابايت.</div>
+ <h3>أو شغّلها في حاويات</h3>
+ <div class="code"><pre>docker build -f service/Dockerfile -t ai-engine:dev .     # from the repo root
+docker compose -f service/docker-compose.yml up --scale worker=3</pre></div>
+</section>
+
+<section id="inbound">
+ <h2><code>POST /api/jobs</code> هو الاستدعاء الوحيد الذي ترسلونه</h2>
+ <p class="lead">يضع مهمة واحدة في الطابور ويعود. لا يعمل أي ذكاء اصطناعي داخل الطلب، فلا يفشل أبدًا بسبب تعطّل نموذج. يتحدد الجسم بحسب <code>jobType</code>، وتُرفض الحقول غير المعروفة كي يظهر أي اختلاف في العقد فورًا.</p>
+ <div class="tw"><table class="stack">
+  <thead><tr><th>الحقل</th><th>النوع</th><th>المهمة A</th><th>المهمة B</th><th>القواعد</th></tr></thead>
+  <tbody>
+   <tr><td><code>jobId</code></td><td>GUID</td><td>مطلوب</td><td>مطلوب</td><td>وفق RFC 4122، ويُخزَّن بأحرف صغيرة. هو مفتاح منع التكرار، والمعرّف الموجود في كل سطر سجل.</td></tr>
+   <tr><td><code>jobType</code></td><td>تعداد</td><td class="wrap"><code>PAGES_IMG_AND_TEXT_EXTRACTION</code></td><td class="wrap"><code>PAGE_AUDIO_AND_TEXT_TIMING_GENERATION</code></td><td>مطابقة تامة</td></tr>
+   <tr><td><code>fileId</code></td><td>نص</td><td>ملف PDF</td><td>ملف نص الصفحة</td><td>من 1 إلى 128 حرفًا؛ يُستخدم مع <code>get-download-url</code></td></tr>
+   <tr><td><code>folderId</code></td><td>نص</td><td>مطلوب</td><td>مطلوب</td><td>من 1 إلى 256 حرفًا، بلا <code>..</code> ولا شرطة مائلة في البداية ولا NUL؛ يُعاد إليكم عند الرفع</td></tr>
+   <tr><td><code>pathPrefix</code></td><td>نص</td><td>مطلوب</td><td>مطلوب</td><td>من 1 إلى 512 حرفًا، بالقواعد نفسها</td></tr>
+   <tr><td><code>sourceDownloadUrl</code></td><td>رابط</td><td>مطلوب</td><td>مطلوب</td><td>رابط مطلق، <code>https</code>، ومضيفه مدرج في <code>SOURCE_URL_ALLOWED_HOSTS</code></td></tr>
+   <tr><td><code>pageNumber</code></td><td>عدد صحيح</td><td>مرفوض</td><td>مطلوب</td><td>1 فأكثر، والترقيم يبدأ من 1</td></tr>
+   <tr><td><code>qualityTier</code></td><td>تعداد</td><td>اختياري</td><td>اختياري</td><td><code>fast</code> أو <code>verified</code>. اقتراح منّا، وليس في V1. يُنفَّذ كـ <code>fast</code> ما لم يكن <code>ENABLE_VERIFIED_TIER=true</code>.</td></tr>
+  </tbody></table></div>
+ <div class="two">
+  <div><h3>طلب المهمة A</h3><div class="code"><pre>{
+  "jobId": "3f2504e0-4f89-11d3-9a0c-0305e82c3301",
+  "jobType": "PAGES_IMG_AND_TEXT_EXTRACTION",
+  "fileId": "b7d1e2c4-0a11-4c3e-9f2b-77c1a9e4d001",
+  "folderId": "books/reading-first/grade-1",
+  "pathPrefix": "s3-prefix/2026/09",
+  "sourceDownloadUrl": "https://storage.internal/uploads/b7d1.pdf?X-Amz-Signature=..."
+}</pre></div></div>
+  <div><h3>طلب المهمة B</h3><div class="code"><pre>{
+  "jobId": "9c8b7a65-1234-4def-8abc-0011223344ff",
+  "jobType": "PAGE_AUDIO_AND_TEXT_TIMING_GENERATION",
+  "fileId": "c1a2b3d4-5566-4778-99aa-bbccddeeff00",
+  "folderId": "books/reading-first/grade-1",
+  "pathPrefix": "s3-prefix/2026/09",
+  "sourceDownloadUrl": "https://storage.internal/text/p007.txt?X-Amz-Signature=...",
+  "pageNumber": 7
+}</pre></div></div>
+ </div>
+ <h3>الردود، وهل تُعاد المحاولة</h3>
+ <div class="tw"><table class="stack">
+  <thead><tr><th class="n">الرمز</th><th>متى</th><th>إعادة المحاولة؟</th></tr></thead>
+  <tbody>
+   <tr><td class="n">202</td><td>قُبلت. وكذلك عند تكرار <code>jobId</code> بالحمولة نفسها (<code>"duplicate": true</code>).</td><td>لا</td></tr>
+   <tr><td class="n">400</td><td>الجسم ليس JSON صالحًا</td><td>لا</td></tr>
+   <tr><td class="n">401</td><td>رمز مفقود أو لا يمكن التحقق منه (فقط عند <code>AUTH_ENFORCE=true</code>)</td><td>جدّدوا الرمز وأعيدوا مرة واحدة</td></tr>
+   <tr><td class="n">403</td><td>رمز صالح، لكن المستدعي ليس في قائمة السماح</td><td>لا، المشكلة في الإعدادات</td></tr>
+   <tr><td class="n">409</td><td><code>jobId</code> نفسه مع اختلاف في <code>jobType</code> أو <code>fileId</code> أو <code>folderId</code> أو <code>pathPrefix</code> أو <code>pageNumber</code></td><td>لا، خطأ لدى المستدعي</td></tr>
+   <tr><td class="n">415</td><td><code>Content-Type</code> ليس <code>application/json</code></td><td>لا</td></tr>
+   <tr><td class="n">422</td><td>فشل حقل في التحقق، ومنه مضيف مصدر غير مسموح</td><td>لا</td></tr>
+   <tr><td class="n">503</td><td>تعذّر حفظ المهمة</td><td>نعم، مع تأخير متزايد</td></tr>
+  </tbody></table></div>
+ <div class="note"><b>الرابط الموقّع المجدَّد ليس تعارضًا.</b> لا يدخل <code>sourceDownloadUrl</code> في فحص التكرار لأن الروابط الموقّعة تتغير بين محاولاتكم. إعادة إرسال مهمة برابط جديد تعيد <code>202</code> كتكرار.</div>
+ <h3>نقاط النهاية الأخرى لدينا، واستخدامها اختياري لكم</h3>
+ <div class="tw"><table class="stack">
+  <thead><tr><th>نقطة النهاية</th><th>الاستخدام</th></tr></thead>
+  <tbody>
+   <tr><td><code>GET /api/jobs/{jobId}</code></td><td>لحالة "الكتاب X متوقف": <code>state</code> و<code>pagesCount</code> و<code>pages.nonTerminal</code>، أي أرقام الصفحات التي ما زال إبلاغها مستحقًا. لا تعيد رابط المصدر أبدًا.</td></tr>
+   <tr><td><code>GET /health</code></td><td>فحص الحياة. تعيد 200 دائمًا ما دامت العملية تعمل، ولا تفحص شيئًا آخر.</td></tr>
+   <tr><td><code>GET /ready</code></td><td>الجاهزية: مخزن المهام وإعدادات المصادقة. لا تُفحص مزوّدات الذكاء الاصطناعي عمدًا، لأن قبول المهام أثناء تعطّل مزوّد هو السلوك الصحيح.</td></tr>
+   <tr><td><code>GET /metrics</code></td><td>نص Prometheus.</td></tr>
+   <tr><td><code>GET /ops/budget</code></td><td>المتبقي من حصة المزوّدات المدفوعة في كل نافذة زمنية. <code>"remaining": 0</code> يفسّر كتابًا توقف في منتصفه بلا أخطاء.</td></tr>
+   <tr><td><code>GET /ops/cost?jobId=</code></td><td>الاستدعاءات المدفوعة المسجّلة وسعرها بالدولار (حدّ أدنى إن كان لبعضها سعر غير معروف).</td></tr>
+   <tr><td><code>GET /ops/verdicts?jobId=</code></td><td>للمستوى المُتحقَّق فقط: كل قرار على كلمة مع أدلته.</td></tr>
+   <tr><td><code>GET /openapi.json</code>، <code>/docs</code></td><td>العقد الآلي، مولَّد من النماذج نفسها التي تتحقق من الطلبات.</td></tr>
+  </tbody></table></div>
+ <h3>المصادقة</h3>
+ <p>فحص الرموز الواردة مبنيّ ومختبَر: RS256 مقابل JWKS الخاص بـ Keycloak لديكم، مع فحص <code>iss</code> و<code>exp</code> و<code>nbf</code>، ومطابقة المستدعي عبر <code>azp</code> (أو <code>aud</code>) مع قائمة سماح. وهو معطّل افتراضيًا فقط لأننا لا نعرف بعد معرّف العميل الذي تقدّمونه (Q-01). تفعيله يتطلب متغيرين:</p>
+ <div class="code"><pre>AUTH_ENFORCE=true
+BACKEND_ALLOWED_CLIENT_IDS=reading-first-backend   # the value we need from you</pre></div>
+ <p class="small mute">أثناء التعطيل، يسجّل كل طلب <code>auth.absent</code> أو <code>auth.observed</code> مع معرّف العميل الذي حمله، فيكفي استدعاء واحد في بيئة الاختبار لمعرفة القيمة. ويرفض <code>ENVIRONMENT=production</code> الإقلاع والفحص معطّل.</p>
+</section>
+
+<section id="outbound">
+ <h2>الاستدعاءات الثمانية التي يجريها المحرك</h2>
+ <p class="lead">لا يُستدعى أي شيء خارج هذه القائمة. تتلقى نقاط النهاية لديكم رمز Keycloak الخاص بنا. أما روابط التخزين فموقّعة مسبقًا ولا تحمل رمزًا، فلا يصل الرمز إلى مضيف التخزين أبدًا.</p>
+ <div class="tw"><table class="stack">
+  <thead><tr><th>#</th><th>الاستدعاء</th><th>متى</th><th>الجسم</th></tr></thead>
+  <tbody>
+   <tr><td>1</td><td><code>POST {TOKEN_URL}</code></td><td>حين يبقى للرمز المخزّن 30 ثانية أو أقل. تجديد واحد تتشاركه كل مهام الصفحات.</td><td class="wrap">نموذج: <code>grant_type=client_credentials</code>، ومعرّف العميل، والسر</td></tr>
+   <tr><td>2</td><td><code>GET {sourceDownloadUrl}</code></td><td>أول ما يفعله العامل. بلا ترويسة مصادقة.</td><td>لا يوجد؛ الرد هو ملف PDF أو النص</td></tr>
+   <tr><td>3</td><td class="wrap"><code>GET /api/files/{fileId}/get-download-url</code></td><td>فقط بعد أن يعيد الاستدعاء 2 الرمز 403 (منتهي الصلاحية). مرة واحدة على الأكثر لكل تنزيل.</td><td class="wrap">الرد <code>{"url": "..."}</code></td></tr>
+   <tr><td>4</td><td class="wrap"><code>POST /api/files/initialize-upload</code></td><td>خطوة الرفع 1، مرة لكل ملف</td><td class="wrap"><code>{"fileName":"p007.jpg","contentType":"image/jpeg","sizeInBytes":164231,"folderId":"…","pathPrefix":"…"}</code></td></tr>
+   <tr><td>5</td><td><code>PUT {upload.url}</code></td><td>خطوة الرفع 2. تُرسل <code>requiredHeaders</code> كما أعدتموها تمامًا.</td><td>البايتات</td></tr>
+   <tr><td>6</td><td class="wrap"><code>POST /api/files/{fileId}/confirm-upload</code></td><td>خطوة الرفع 3. لا يُستخدم <code>fileId</code> في أي استدعاء راجع إلا بعد ردّها 200.</td><td>لا يوجد</td></tr>
+   <tr><td>7</td><td class="wrap"><code>PATCH /api/jobs/{jobId}/metadata</code></td><td>للمهمة A فقط، مرة واحدة، قبل رفع أي صفحة. عمل الصفحات ينتظره.</td><td><code>{"pagesCount": 30}</code></td></tr>
+   <tr><td>8</td><td class="wrap"><code>PATCH /api/jobs/{jobId}/{page}/completed</code></td><td>بعد تأكيد رفع ملفّي الصفحة كليهما</td><td class="wrap"><code>{"artifacts":[{"fileId":"…","artifactType":"Image"},{"fileId":"…","artifactType":"Text"}]}</code></td></tr>
+   <tr><td>8</td><td class="wrap"><code>PATCH /api/jobs/{jobId}/{page}/failed</code></td><td>تعذّر إنتاج الصفحة</td><td class="wrap"><code>{"reason":"AI_INFERENCE_ERROR: …"}</code></td></tr>
+   <tr><td>8</td><td class="wrap"><code>PATCH /api/jobs/{jobId}/failed</code></td><td>لا يمكن متابعة المهمة: مصدر غير صالح، أو لا يوجد عدد صفحات، أو تعذّر تسليم البيانات الوصفية، أو انقضت المهلة</td><td class="wrap"><code>{"reason":"SOURCE_INVALID: …"}</code></td></tr>
+  </tbody></table></div>
+ <p>قيمة <code>artifactType</code> هي بالضبط <code>Image</code> أو <code>Text</code> أو <code>Audio</code> أو <code>JSON</code>، وقيمة <code>contentType</code> بالضبط <code>image/jpeg</code> أو <code>text/plain</code> أو <code>audio/wav</code> أو <code>application/json</code>. تُدرج الملفات بترتيب إنتاجها: الصورة ثم النص، والصوت ثم JSON. أسماء الملفات <code>p{page:03d}.jpg</code> و<code>.txt</code> و<code>.wav</code> و<code>.json</code>.</p>
+ <h3>سياسة إعادة محاولة واحدة لكل استدعاء صادر</h3>
+ <div class="tw"><table class="stack">
+  <thead><tr><th>الرد</th><th>ما يفعله المحرك</th></tr></thead>
+  <tbody>
+   <tr><td><code>2xx</code></td><td>نجاح.</td></tr>
+   <tr><td><code>401</code> منكم</td><td>يفرض تجديد الرمز ويعيد المحاولة مرة واحدة، ثم يتوقف بـ <code>AUTHENTICATION_ERROR</code>. أما 401 من Keycloak نفسه فلا يُعاد أبدًا: معناه أن السر خاطئ.</td></tr>
+   <tr><td><code>403</code> من التخزين</td><td>يُعامَل كرابط موقّع منتهي الصلاحية: يطلب رابط تنزيل أو تذكرة رفع جديدة، مرة واحدة.</td></tr>
+   <tr><td><code>408</code> و<code>429</code> و<code>5xx</code> وانتهاء المهلة وانقطاع الاتصال</td><td>تأخير أُسّي مع عشوائية كاملة (الأساس 0.5 ثانية، الحد الأقصى 60 ثانية)، حتى 5 محاولات و120 ثانية لكل استدعاء. تُحترم <code>Retry-After</code>.</td></tr>
+   <tr><td><code>400</code> و<code>403</code> و<code>404</code> و<code>409</code> و<code>415</code> و<code>422</code></td><td>لا تُعاد أبدًا.</td></tr>
+  </tbody></table></div>
+ <div class="note bad">لأننا نعيد المحاولة، قد يصلكم <b>طلب confirm-upload نفسه أو الاستدعاء الراجع نفسه مرتين</b>، وقد تُنشئ إعادة <code>initialize-upload</code> معرّف <code>fileId</code> ثانيًا. أمان ذلك لديكم هو السؤالان Q-02 وQ-03، وهما أهم سؤالين أدناه.</div>
+</section>
+
+<section id="inside">
+ <h2>داخل صفحة واحدة من المهمة A</h2>
+ <p class="lead">كل صفحة مهمة مستقلة، تعمل بالتوازي مع ثلاث صفحات أخرى من الكتاب نفسه كحد أقصى، ضمن مهلة 900 ثانية. مهما حدث بداخلها، تنتهي بإبلاغ واحد بالضبط، أو تُركن.</p>
+ <ol class="rail">
+  <li><b>خصم من ميزانية المزوّد</b>للمحركات المدفوعة فقط، قبل أي عمل، حتى لا يكلّف بلوغ سقف الحصة أكثر من رحلة واحدة إلى قاعدة البيانات بدلًا من عرض الصفحة ثم استدعاء مرفوض. إن رُفض الخصم تُركن الصفحة.</li>
+  <li><b>عرض الصفحة</b>PyMuPDF إلى JPEG بجودة 82، في خيط منفصل كي تبقى المهلة قادرة على الانطلاق.</li>
+  <li><b>قراءة الكلمات</b>بمحرك التعرّف الضوئي المختار لهذا المستند (أدناه). هنا تحصل كل كلمة على معرّفها: <code>p001w000</code> ثم <code>p001w001</code> وهكذا.</li>
+  <li class="opt"><b>التحقق من الكلمات المشكوك فيها (المستوى المُتحقَّق فقط)</b>يُتخطّى لطبقة نص PDF لأنها دقيقة تمامًا.</li>
+  <li class="opt"><b>إضافة التشكيل (إن كان <code>DIACRITIZER=local</code>)</b>بعد التصحيح دائمًا، لا قبله: تشكيل كلمة مقروءة خطأً ينتج صوتًا سلسًا لكنه خاطئ.</li>
+  <li><b>بناء ملف النص</b>الكلمات مفصولة بمسافات، بترميز UTF-8، مع سطر جديد واحد في النهاية.</li>
+  <li><b>رفع الصورة ثم النص</b>ثلاث خطوات لكل منهما. الصفحة المعادة تتخطى الملفات المؤكدة سابقًا، فلا يُرفع شيء ولا يُؤكَّد مرتين.</li>
+  <li><b>حفظ نية <code>completed</code> ثم تسليمها</b>يرسلها صندوق الصادر، وتصبح الصفحة REPORTED_COMPLETED.</li>
+ </ol>
+ <h3>كيف تنتهي كل حالة فشل</h3>
+ <div class="tw"><table class="stack">
+  <thead><tr><th>ما الذي حدث</th><th>نتيجة الصفحة</th><th>حدث السجل</th></tr></thead>
+  <tbody>
+   <tr><td>نفدت حصة المزوّد</td><td>تُركن: بلا إبلاغ، تبقى PENDING، وتُستأنف عند تجدد النافذة</td><td><code>page.parked</code></td></tr>
+   <tr><td>تجاوز مهلة 900 ثانية</td><td><code>failed</code> مع <code>PROCESSING_TIMEOUT</code></td><td><code>page.timed_out</code></td></tr>
+   <tr><td>خطأ من مزوّد أو من المصدر بعد إعادة المحاولات</td><td><code>failed</code> برمزه الخاص، مثل <code>AI_INFERENCE_ERROR</code> و<code>MODEL_UNAVAILABLE</code></td><td><code>page.failed</code></td></tr>
+   <tr><td>خلل في شيفرة المحرك نفسه</td><td><code>failed</code> مع <code>INTERNAL_ERROR</code>، مع ذكر نوع الاستثناء</td><td><code>page.programming_error</code></td></tr>
+   <tr><td>أي شيء آخر على الإطلاق</td><td><code>failed</code> مع <code>INTERNAL_ERROR</code></td><td><code>page.unexpected_error</code></td></tr>
+  </tbody></table></div>
+ <h3>أي محرك تعرّف ضوئي يقرأ المستند</h3>
+ <p>يُحسم مرة واحدة لكل مستند، بعد التنزيل وقبل بدء أي صفحة. مع القيمة الافتراضية <code>OCR_ENGINE=auto</code>، يُقرأ ملف PDF الذي يحمل طبقة نص خاصة به منها: قراءة دقيقة ومجانية، وهذا حال 25 من كتب العينة الستة والثلاثين. وإلا فيُستخدم Gemini Vision.</p>
+ <div class="tw"><table class="stack">
+  <thead><tr><th><code>OCR_ENGINE</code></th><th>يقرأ بواسطة</th><th>مربعات الكلمات</th><th>التكلفة</th></tr></thead>
+  <tbody>
+   <tr><td><code>auto</code></td><td>طبقة النص إن وُجدت، وإلا Gemini Vision</td><td>كما أدناه</td><td>مجاني متى أمكن</td></tr>
+   <tr><td><code>textlayer</code></td><td>النص المضمّن في PDF؛ يفشل لكل صفحة في الكتاب الممسوح ضوئيًا</td><td>لكل كلمة</td><td>مجاني</td></tr>
+   <tr><td><code>gemini</code></td><td>Gemini Vision، ومربعات الأسطر تُقسم إلى كلمات</td><td>لكل سطر</td><td>استدعاء مدفوع واحد لكل صفحة</td></tr>
+   <tr><td><code>lighton</code></td><td>LightOn، بمخرجات Markdown</td><td>لا يوجد (تُحذف ولا تُختلق)</td><td>استدعاء مدفوع واحد لكل صفحة</td></tr>
+  </tbody></table></div>
+ <p class="small">المحرك المدفوع بلا مفتاح API يُفشل المهمة مرة واحدة بـ <code>MODEL_UNAVAILABLE</code> قبل عرض أي صفحة، لا مرة لكل صفحة.</p>
+ <h3>التشكيل: مساران لا يختلطان</h3>
+ <p>تُطبع كتب الأطفال إما مشكولة بالكامل (نحو 0.8 علامة لكل حرف) وإما بلا تشكيل (نحو 0.0). يقيس المحرك كل صفحة: عند 0.15 فأكثر يحتفظ بالتشكيل المطبوع، وما دون ذلك يضيفه النموذج المحلي على المعالج. ثم تُفحص النتيجة: إن غيّر النموذج حروف كلمة أو معرّفاتها، تُسلَّم الصفحة بلا تشكيل بدلًا من تسليمها خاطئة. تُعدّ النتائج تحت <code>applied</code> و<code>review</code> و<code>kept</code> و<code>rejected</code>.</p>
+ <h3>المستوى المُتحقَّق، حين يجب التحقق من التعرّف الضوئي</h3>
+ <p>معطّل افتراضيًا، ويُنفَّذ كـ <code>fast</code> حتى عند طلبه، لأنه يكلّف من 65 إلى 200 استدعاء مدفوع للصفحة مقابل 1 إلى 2. عند تفعيله:</p>
+ <ol class="rail">
+  <li><b>مراجع نصي يسرد الكلمات المشكوك فيها</b>كل كلمة مع جملتها، وربما مع بديل مقترح.</li>
+  <li><b>تُربط كل كلمة مشكوك فيها بمعرّف كلمة واحد</b>أو تُترك.</li>
+  <li><b>تُقصّ الكلمة من صورة الصفحة وتُقرأ مرتين باستقلال</b>LightOn على ما يصل إلى خمس نسخ معدّلة من الصورة، ويتوقف حين تتفق قراءتان، وقراءة بصرية عمياء لا ترى نص التعرّف الضوئي أبدًا.</li>
+  <li><b>تُضاف درجات السياق والتحقق</b></li>
+  <li><b>تُدمج الأدلة في ACCEPT أو REVIEW أو REJECT</b>وحده ACCEPT يغيّر النص. كل قرار يُخزَّن وتعرضه <code>/ops/verdicts</code>.</li>
+ </ol>
+ <h3>المهمة B باختصار</h3>
+ <p>تنزيل ملف نص الصفحة، وإعادة بناء معرّفات كلماته، والخصم من الميزانية، وتوليد الكلام (Gemini TTS، بصيغة WAV بتردد 24 كيلوهرتز، قناة واحدة، 16 بت)، ثم المحاذاة (يفرّغ faster-whisper صوتنا نحن، وتُطابق كل كلمة متعرَّف عليها مع معرّف كلمة؛ وتُملأ الفجوات بحسب عدد الحروف)، ثم بناء ملف التوقيت JSON والتحقق منه، ورفع الصوت ثم JSON، والإبلاغ. لا يوجد استدعاء بيانات وصفية في المهمة B.</p>
+</section>
+
+<section id="artifacts">
+ <h2>الملفات الناتجة: أربعة ملفات لكل صفحة، تربطها معرّفات الكلمات</h2>
+ <p class="lead">تخزّن المهمة A ملف <b>Image</b> وملف <b>Text</b> لكل صفحة. وتأخذ المهمة B نص صفحة واحدة وتخزّن ملف <b>Audio</b> وملف توقيت <b>JSON</b>. تحتفظ كل كلمة بالمعرّف الذي حصلت عليه عند التعرّف الضوئي، عبر التصحيح والتشكيل والنطق.</p>
+ <div class="tok">
+  <div><b>المعرّف</b><code>p007w042</code><br><span class="small mute">المرساة، ولا يُعاد ترقيمه أبدًا</span></div>
+  <div><b>ما رآه التعرّف الضوئي</b><span class="ar">الفضل</span></div>
+  <div><b>نص القراءة</b><span class="ar">الْفَصْلِ</span><br><span class="small mute">مصحَّح ثم مشكول</span></div>
+  <div><b>الملّي ثانية في الصوت</b><code>[1240, 1610]</code></div>
+ </div>
+ <div class="two">
+  <div>
+   <h3>ملف النص (<code>text/plain</code>)</h3>
+   <p>نص القراءة للصفحة: الكلمات مفصولة بمسافة واحدة، بترميز UTF-8 بلا BOM، مع سطر جديد واحد في النهاية، وسطر واحد لكل صفحة. الصفحة نفسها تعطي دائمًا البايتات نفسها. الصفحة المصوّرة فقط يكون ملفها سطرًا جديدًا وحسب، ويُبلغ عنها <b>completed</b> لا failed.</p>
+   <p class="ar" style="font-size:22px;line-height:1.9">الأَبُ فِي هَذِهِ الأَوِنَةِ كَانَ الْبَحَّارَةُ يَعْتَمِدُونَ عَلَى النُّجُومِ لِإِرْشَادِهِمْ</p>
+   <p class="small mute">مخرجات حقيقية للصفحة 3 من كتاب <span class="ar">النجوم</span>، مقروءة من طبقة النص في الملف نفسه بلا تكلفة. متوسط حجم ملف النص 643 بايت.</p>
+   <h3>لماذا لا تحتاج المهمة B من المهمة A إلا هذا الملف</h3>
+   <p>لا يمكن أن تحتوي الكلمة على مسافة، لذا فتقسيم ملف النص على المسافات يعيد قائمة الكلمات نفسها تمامًا، ويعيد <code>tokenize(text, pageNumber)</code> بناء المعرّفات التي أنشأتها المهمة A. يشغّل أحد الاختبارات المهمة A على كتاب حقيقي، ويمرّر النص المرفوع إلى المهمة B، ويتحقق من تطابق المعرّفات.</p>
+  </div>
+  <div>
+   <h3>ملف التوقيت (<code>application/json</code>)</h3>
+   <div class="code"><pre>{
+  "schema_version": "1.0",
+  "page": 3,
+  "duration_ms": 27520,
+  "audio": {"codec": "pcm_s16le", "container": "wav",
+            "sample_rate_hz": 24000, "channels": 1, "bit_depth": 16},
+  "provenance": {"tts_model": "gemini-3.1-flash-tts-preview",
+                 "voice": "Kore", "align_method": "forced-whisper-small",
+                 "anchor_ratio": 0.8889, "tokens": 45, "anchored": 40,
+                 "interpolated": 5, "untimed": 0},
+  "tokens": [
+    {"id": "p003w000", "txt": "طَارُ", "t": [0, 560], "t_src": "anchor"},
+    {"id": "p003w001", "txt": "الْعُصْفُورُ", "t": [560, 1240], "t_src": "anchor"},
+    {"id": "p003w002", "txt": "صَوْصَوْ", "t": [1240, 1820], "t_src": "interpolated"}
+  ]
+}</pre></div>
+   <p class="small mute">أرقام من صفحة مسجّلة فعليًا (45 كلمة، 40 منها مرساة).</p>
+  </div>
+ </div>
+ <h3>ما يمكن لتطبيق القراءة الاعتماد عليه</h3>
+ <div class="tw"><table class="stack">
+  <thead><tr><th>الضمان</th><th>التفاصيل</th></tr></thead>
+  <tbody>
+   <tr><td>الترتيب</td><td><code>tokens</code> بترتيب القراءة، والمعرّفات تبدأ من <code>w000</code> بلا فجوات.</td></tr>
+   <tr><td>التوقيت</td><td>حيث يوجد <code>t</code> فهو لا يعود إلى الوراء ولا يتداخل، ويبقى بين <code>0</code> و<code>duration_ms</code>. يرفض المُنشئ رفع غير ذلك.</td></tr>
+   <tr><td>التوقيت المفقود</td><td>غياب <code>t</code> يعني لا توقيت: اعرضوا الكلمة بلا إبراز. نحو 0.2% من الكلمات الفعلية.</td></tr>
+   <tr><td><code>t_src</code></td><td><code>anchor</code>: طابقت كلمة منطوقة. <code>interpolated</code>: مُلئت بين المراسي بحسب عدد الحروف. موجود تمامًا حين يوجد <code>t</code>.</td></tr>
+   <tr><td>الجودة</td><td><code>anchor_ratio</code> موجود في كل ملف. متوسطه في مدوّنتنا 0.78؛ ويكون Gemini مع Whisper أقل من التوقيتات الأصلية في Hume.</td></tr>
+   <tr><td>اكتفاء ذاتي</td><td>كل كلمة تحمل <code>txt</code> الخاص بها، فلا يحتاج القارئ إلى ملف النص لعرضها.</td></tr>
+   <tr><td>الإصدارات</td><td>رفع الإصدار الفرعي للحقول الاختيارية الجديدة، والرئيسي للتغييرات الكاسرة. تجاهلوا الحقول غير المعروفة.</td></tr>
+   <tr><td>غير مشمول</td><td>مربعات الكلمات. تملكها المهمة A، لكن V1 لا يحوي نوع ملف يحملها (Q-10).</td></tr>
+  </tbody></table></div>
+</section>
+
+<section id="states">
+ <h2>الحالات: COMPLETED تعني أن كل صفحة أُبلغ عنها، لا أن كل صفحة نجحت</h2>
+ <div class="two">
+  <div>
+   <h3>المهمة</h3>
+   <div class="flow"><span class="cell">QUEUED</span><i>ثم</i><span class="cell c-RUNNING">RUNNING</span><i>ثم</i><span class="cell c-REPORTED_COMPLETED">COMPLETED</span><i>أو</i><span class="cell c-REPORTED_FAILED">FAILED</span></div>
+   <p class="small">المهمة الجارية تحمل حجزًا مؤقتًا (lease) لمدة 300 ثانية. إن توقف عاملها، ينتهي الحجز ويأخذها عامل آخر مع زيادة عدّاد المحاولات، حتى 3 محاولات. الحالة <code>DEAD_LETTER</code> موجودة في المخطط لكن لا توجد شيفرة تضبطها بعد.</p>
+  </div>
+  <div>
+   <h3>الصفحة</h3>
+   <div class="flow"><span class="cell">PENDING</span><i>ثم</i><span class="cell c-RUNNING">RUNNING</span><i>ثم</i><span class="cell c-ARTIFACTS_UPLOADED">ARTIFACTS_UPLOADED</span><i>ثم</i><span class="cell c-REPORTED_COMPLETED">REPORTED_COMPLETED</span></div>
+   <div class="flow"><span class="cell c-RUNNING">RUNNING</span><i>ثم</i><span class="cell c-REPORTED_FAILED">REPORTED_FAILED</span></div>
+   <p class="small">حالتا REPORTED نهائيتان، وتصل الصفحة إلى إحداهما فقط، مرة واحدة. هذه الجملة هي INVARIANT-1. الصفحة المركونة تبقى PENDING.</p>
+  </div>
+ </div>
+</section>
+
+<section id="reliability">
+ <h2>خمس آليات كي لا ينتظر أي كتاب إلى الأبد</h2>
+ <p class="lead">جانبكم ينتظر الصفحة 30 حتى لو انتهت الصفحات من 1 إلى 29، فاستدعاء راجع واحد مفقود يوقف كتابًا إلى الأبد. نصوص خط المعالجة الأصلية تتوقف عند أول خطأ وتترك الصفحات اللاحقة مجهولة. يسدّ المحرك كل طريق قد تبقى فيه صفحة بلا إبلاغ:</p>
+ <div class="tw"><table class="stack">
+  <thead><tr><th>الآلية</th><th>تمنع</th><th>كيف</th></tr></thead>
+  <tbody>
+   <tr><td>سجل الصفحات أولًا</td><td>نسيان صفحة سهوًا</td><td>تُكتب الصفوف من 1 إلى N قبل تشغيل أي صفحة؛ بعدها يبقى سؤال واحد: هل كل صف نهائي؟</td></tr>
+   <tr><td>صندوق صادر الاستدعاءات</td><td>التوقف بين آخر رفع وطلب PATCH</td><td>تُحفظ نية الاستدعاء مع تغيير الحالة، ثم تُسلَّم مرة واحدة على الأقل.</td></tr>
+   <tr><td>خانة نهائية واحدة لكل صفحة</td><td><code>failed</code> و<code>completed</code> للصفحة نفسها</td><td>مرفوض في شيفرة النطاق، وفي المخزن، وبفهرس فريد في SQL.</td></tr>
+   <tr><td>الحجوزات المؤقتة</td><td>عامل يتوقف بصمت</td><td>انتهاء الحجز يحرّر المهمة؛ والمهمة المستأنفة تتخطى الصفحات المُبلغ عنها والرفع المؤكد.</td></tr>
+   <tr><td>المُسوِّي (reconciler)</td><td>إعادة المحاولة إلى الأبد</td><td>بعد مهلة 24 ساعة يُبلغ عن الصفحات المتبقية بالفشل، مرة واحدة. شغّلوا نسخة واحدة فقط.</td></tr>
+  </tbody></table></div>
+ <div class="note"><b>الركن ليس فشلًا.</b> حين تنفد حصة مزوّد مدفوع، تُركن الصفحات التي لم تبدأ: بلا استدعاء راجع، وتبقى PENDING، وتُستأنف المهمة عند تجدد النافذة. الإبلاغ عنها بالفشل سيكون كاذبًا، إذ لم يُجرَّب شيء. وإن لم تعد الحصة أبدًا، تُفشل المهلةُ المهمة.</div>
+ <h3>الحدود</h3>
+ <div class="tw"><table>
+  <thead><tr><th>الإعداد</th><th class="n">الافتراضي</th><th>المعنى</th></tr></thead>
+  <tbody>
+   <tr><td><code>PAGE_TASK_TIMEOUT_SECONDS</code></td><td class="n">900</td><td>الصفحة المعلّقة تصبح <code>PROCESSING_TIMEOUT</code></td></tr>
+   <tr><td><code>JOB_DEADLINE_SECONDS</code></td><td class="n">86400</td><td>ما يفرضه المُسوِّي</td></tr>
+   <tr><td><code>WORKER_LEASE_SECONDS</code></td><td class="n">300</td><td>المدة قبل افتراض موت العامل الصامت</td></tr>
+   <tr><td><code>JOB_PAGE_CONCURRENCY</code></td><td class="n">4</td><td>صفحات الكتاب الواحد في آن واحد، كي لا يستحوذ كتاب طويل على كل العمال</td></tr>
+   <tr><td><code>WORKER_JOB_CONCURRENCY</code></td><td class="n">2</td><td>عدد المهام لكل عملية عامل</td></tr>
+   <tr><td><code>CALLBACK_MAX_ATTEMPTS</code></td><td class="n">10</td><td>بعدها يُركن الاستدعاء الراجع ويُطلق تنبيه؛ ويبقى الصف محفوظًا</td></tr>
+   <tr><td><code>MAX_SOURCE_BYTES</code></td><td class="n">200 MB</td><td>المصادر الأكبر تُفشل المهمة</td></tr>
+   <tr><td><code>MAX_SOURCE_PAGES</code></td><td class="n">500</td><td>يحدّ حجم سجل الصفحات</td></tr>
+  </tbody></table></div>
+</section>
+
+<section id="store">
+ <h2>جداول مخزن المهام</h2>
+ <p class="lead">ملف SQLite واحد (بنمط WAL، ومكتوب بـ SQL متوافق مع Postgres) يتشاركه الواجهة البرمجية وكل العمال والمُسوِّي. لا يتنسقون إلا عبره. يستخدم الحجز <code>BEGIN IMMEDIATE</code> كي لا يأخذ عاملان المهمة نفسها.</p>
+ <div class="tw"><table class="stack">
+  <thead><tr><th>الجدول</th><th>صف واحد لكل</th><th>أهم الأعمدة والقواعد</th></tr></thead>
+  <tbody>
+   <tr><td><code>jobs</code></td><td>مهمة</td><td>المفتاح الأساسي <code>job_id</code> (وهو فحص منع التكرار)، <code>state</code>، <code>pages_count</code>، <code>metadata_sent_at</code>، <code>payload_hash</code>، <code>attempt</code>، <code>claimed_by</code>، <code>lease_until</code></td></tr>
+   <tr><td><code>job_pages</code></td><td>صفحة من مهمة</td><td>المفتاح <code>(job_id, page_number)</code>، <code>state</code>، <code>attempt</code>، <code>lease_until</code>، <code>failure_code</code>، <code>failure_reason</code>، <code>terminal_at</code>؛ رقم الصفحة 1 على الأقل</td></tr>
+   <tr><td><code>artifacts</code></td><td>رفع مؤكد</td><td>المفتاح <code>(job_id, page_number, artifact_type)</code>، و<code>backend_file_id</code> الخاص بكم؛ لا يُكتب إلا بعد نجاح confirm-upload؛ ونوع المحتوى محصور في الأربعة المسموحة</td></tr>
+   <tr><td><code>callback_outbox</code></td><td>استدعاء راجع للتسليم</td><td><code>kind</code>، <code>payload</code>، <code>attempt</code>، <code>next_attempt_at</code>، <code>delivered_at</code>؛ فريد لكل <code>(job, page, kind)</code>، مع استدعاء نهائي واحد لكل صفحة</td></tr>
+   <tr><td><code>provider_budget</code></td><td>مزوّد في كل نافذة زمنية</td><td>عدّاد <code>used</code> يتشاركه كل العمال</td></tr>
+   <tr><td><code>provider_usage</code></td><td>استدعاء مدفوع</td><td>الرموز والحروف وملّي ثواني الصوت، لـ <code>/ops/cost</code></td></tr>
+   <tr><td><code>page_verdicts</code></td><td>كلمة مفحوصة (المستوى المُتحقَّق)</td><td><code>status</code> بقيمة ACCEPT أو REVIEW أو REJECT، والأدلة كاملة بصيغة JSON</td></tr>
+  </tbody></table></div>
+ <p class="small">التشغيل على أكثر من مضيف يتطلب مخزن Postgres (المهمة T-4.1، لم تُبنَ). الفروقات الأربعة في SQL مدرجة في <code>POSTGRES_DELTA</code> داخل <code>adapters/persistence/sql.py</code>. لا يوجد مسار ترحيل بين إصدارات المخطط بعد: ملف قاعدة بيانات أقدم يفشل في فحص الإصدار.</p>
+</section>
+
+<section id="errors">
+ <h2>قائمة واحدة لرموز الأخطاء في الردود والسجلات والمقاييس والأسباب</h2>
+ <div class="two">
+  <div>
+   <p>كل رد خارج 2xx له هذا الشكل. <code>message</code> آمنة للعرض، و<code>details</code> لا تحوي أبدًا رمزًا ولا رابطًا موقّعًا ولا تتبّع مكدس. اذكروا <code>requestId</code> عند الإبلاغ عن مشكلة.</p>
+   <div class="code"><pre>{"error": {
+  "code": "CONFLICT",
+  "message": "jobId 27bb5d64-… already exists with a different payload",
+  "details": {},
+  "requestId": "d88007f97d094173bbb01d54b5fae811"
+}}</pre></div>
+   <p class="small">نصوص <code>reason</code> في الاستدعاءات الراجعة تبدأ بالرمز نفسه، ثم وصف قصير، بحد أقصى 512 حرفًا، وتُنظَّف من الأسرار عند بنائها: <code>AI_INFERENCE_ERROR: OCR provider returned 429 after 5 attempts</code>.</p>
+  </div>
+  <div class="tw" style="margin-top:0"><table>
+   <thead><tr><th>الرمز</th><th class="n">HTTP</th><th>قابل للإعادة</th></tr></thead>
+   <tbody>
+    <tr><td>VALIDATION_ERROR</td><td class="n">422</td><td>لا</td></tr><tr><td>AUTHENTICATION_ERROR</td><td class="n">401</td><td>لا</td></tr><tr><td>AUTHORIZATION_ERROR</td><td class="n">403</td><td>لا</td></tr><tr><td>NOT_FOUND</td><td class="n">404</td><td>لا</td></tr><tr><td>CONFLICT</td><td class="n">409</td><td>لا</td></tr><tr><td>SOURCE_INVALID</td><td class="n">422</td><td>لا</td></tr><tr><td>RATE_LIMITED</td><td class="n">429</td><td>نعم</td></tr><tr><td>SOURCE_UNAVAILABLE</td><td class="n">503</td><td>نعم</td></tr><tr><td>AI_INFERENCE_ERROR</td><td class="n">500</td><td>نعم</td></tr><tr><td>MODEL_UNAVAILABLE</td><td class="n">503</td><td>نعم</td></tr><tr><td>PROCESSING_TIMEOUT</td><td class="n">504</td><td>نعم</td></tr><tr><td>UPLOAD_FAILED</td><td class="n">502</td><td>نعم</td></tr><tr><td>CALLBACK_FAILED</td><td class="n">502</td><td>نعم</td></tr><tr><td>EXTERNAL_SERVICE_ERROR</td><td class="n">503</td><td>نعم</td></tr><tr><td>INTERNAL_ERROR</td><td class="n">500</td><td>نعم</td></tr>
+   </tbody></table></div>
+ </div>
+</section>
+
+<section id="security">
+ <h2>الأمان: ما يحميه المحرك وكيف</h2>
+ <div class="tw"><table class="stack">
+  <thead><tr><th>الخطر</th><th>الحماية</th></tr></thead>
+  <tbody>
+   <tr><td>رابط مصدر يشير إلى داخل شبكتنا (SSRF)</td><td>ثلاثة فحوص. عند القبول تفحص الواجهة البرمجية المخطط وقائمة حظر ثابتة (عناوين الحلقة المحلية وبيانات السحابة الوصفية) و<code>SOURCE_URL_ALLOWED_HOSTS</code>. وعند الجلب يكررها العامل ويحلّ اسم المضيف أيضًا، رافضًا العناوين الخاصة والمحلية وعناوين الرابط المحلي. وحده العامل يكتشف اسمًا مسموحًا يشير DNS الخاص به إلى الداخل.</td></tr>
+   <tr><td>ملف PDF مزيّف أو ملف ضخم</td><td>يجب أن تكون البايتات الأولى <code>%PDF-</code>؛ والتنزيل يُبث إلى القرص تحت سقف 200 ميغابايت و500 صفحة.</td></tr>
+   <tr><td>تسريب بيانات الاعتماد في السجلات</td><td>تُزال الرموز والأسرار ومفاتيح API وكل رابط موقّع، بحسب اسم المفتاح وبحسب النمط (الروابط، وترويسات Bearer، وJWT، ومسارات الملفات). وتبقى أسماء المسارات مقروءة.</td></tr>
+   <tr><td>وصول رمزنا إلى التخزين</td><td>تُرسل الاستدعاءات الموقّعة مسبقًا بلا ترويسة Authorization.</td></tr>
+   <tr><td>رمز وارد مزوَّر</td><td>RS256 فقط. يُرفض HS256 عند الإقلاع، لأن قبوله بجانب JWKS يتيح استخدام المفتاح العام سرًّا لـ HMAC. أي خطأ تحقق يرفض الطلب.</td></tr>
+   <tr><td>ملف <code>.env</code> قديم يطغى على الأسرار المحقونة</td><td>ترفض الخدمة الإقلاع إن وُجد ملف <code>.env</code>.</td></tr>
+   <tr><td>إعدادات إنتاج غير آمنة</td><td><code>ENVIRONMENT=production</code> يرفض الإقلاع ويسرد كل إعداد غير آمن.</td></tr>
+   <tr><td>ضرر حاوية مخترقة</td><td>تعمل بمستخدم غير جذري <code>engine</code> (uid 10001) ولا تكتب إلا في وحدتي التخزين الخاصتين بها.</td></tr>
+  </tbody></table></div>
+ <p class="small"><code>client_secret</code> الخاص بنا هو لاستدعائكم فقط، ولا يجوز أبدًا أن يكون هو نفسه السر الذي تستخدمونه لاستدعائنا.</p>
+</section>
+
+<section id="config">
+ <h2>الإعدادات: متغيرات بيئة فقط، تُفحص عند الإقلاع</h2>
+ <p class="lead">لا ملفات إعدادات. أي قيمة مطلوبة مفقودة أو مشوّهة توقف الإقلاع وتذكر اسم المفتاح. القائمة الكاملة: <code>service/docs/03-configuration.md</code>.</p>
+ <div class="tw"><table class="stack">
+  <thead><tr><th>المفتاح</th><th>الافتراضي</th><th>ما يلزمكم معرفته</th></tr></thead>
+  <tbody>
+   <tr><td><code>BACKEND_BASE_URL</code></td><td><code>https://localhost:6060</code></td><td>العنوان الأساسي لواجهة الكتب لديكم</td></tr>
+   <tr><td><code>TOKEN_URL</code></td><td>نقطة رموز Keycloak</td><td>يُشتق منه رابط JWKS والجهة المُصدِرة</td></tr>
+   <tr><td><code>AI_ENGINE_CLIENT_ID</code>، <code>AI_ENGINE_CLIENT_SECRET</code></td><td><code>reading-first-ocr-engine</code>، لا يوجد</td><td>هويتنا عند استدعائكم؛ وحدهم العمال يحتاجون السر</td></tr>
+   <tr><td><code>AUTH_ENFORCE</code>، <code>BACKEND_ALLOWED_CLIENT_IDS</code></td><td><code>false</code>، فارغ</td><td>فحص الرموز الواردة؛ انظر Q-01</td></tr>
+   <tr><td><code>SOURCE_URL_ALLOWED_HOSTS</code></td><td>فارغ</td><td>أسماء مضيفي التخزين لديكم؛ اضبطوها قبل كشف الخدمة</td></tr>
+   <tr><td><code>JOB_STORE</code>، <code>JOB_STORE_PATH</code></td><td><code>sqlite</code>، <code>/var/lib/ai-engine/jobs.db</code></td><td>يجب أن تتشارك كل الأدوار الملف نفسه، وإلا تحصل المهام على 202 ولا تعمل أبدًا</td></tr>
+   <tr><td><code>OCR_ENGINE</code></td><td><code>auto</code></td><td>انظر "داخل صفحة واحدة"</td></tr>
+   <tr><td><code>DIACRITIZER</code>، <code>DIAC_THRESHOLD</code></td><td><code>none</code>، <code>0.15</code></td><td><code>local</code> يضيف التشكيل للصفحات المطبوعة بدونه</td></tr>
+   <tr><td><code>TTS_ENGINE</code>، <code>ALIGNMENT_ENGINE</code></td><td><code>gemini</code>، <code>whisper</code></td><td>توليد الكلام <code>synthetic</code> مجاني وللتطوير</td></tr>
+   <tr><td><code>PROVIDER_CALL_BUDGETS</code></td><td>فارغ</td><td>مثلًا <code>gemini=10/86400</code>؛ يتشاركه كل العمال</td></tr>
+   <tr><td><code>PROVIDER_CACHE_DIR</code></td><td>غير مضبوط</td><td>يخزّن نتائج التعرّف الضوئي وتوليد الكلام المدفوعة كي لا تدفع الصفحة المعادة مرتين</td></tr>
+   <tr><td><code>ENABLE_VERIFIED_TIER</code></td><td><code>false</code></td><td>مفتاح تشغيل المستوى المُتحقَّق</td></tr>
+   <tr><td><code>ENVIRONMENT</code></td><td><code>dev</code></td><td><code>production</code> يرفض الإعدادات غير الآمنة</td></tr>
+   <tr><td><code>GEMINI_API_KEY</code>، <code>LIGHTON_API_KEY</code></td><td>لا يوجد</td><td>مطلوبة فقط حين يستخدم مستند ذلك المحرك</td></tr>
+   <tr><td><code>LEGACY_REPO_ROOT</code></td><td>غير مضبوط</td><td>مسار <code>src/</code> في المستودع؛ <code>/app</code> داخل الصورة</td></tr>
+  </tbody></table></div>
+</section>
+
+<section id="ops">
+ <h2>التشغيل والمراقبة: إن كان تنبيهان عند الصفر، فلا كتاب عالق</h2>
+ <div class="two">
+  <div>
+   <div class="tw"><table class="stack">
+    <thead><tr><th>التنبيه</th><th>المعنى</th></tr></thead>
+    <tbody>
+     <tr><td><code>ai_engine_outbox_pending &gt; 0</code> لمدة 5 دقائق</td><td>استدعاء راجع لا يصلكم؛ كتاب ينتظر الآن</td></tr>
+     <tr><td><code>ai_engine_pages_total{outcome="force_failed"} &gt; 0</code></td><td>توقف عامل في منتصف صفحة فأبلغ المُسوِّي عنها</td></tr>
+     <tr><td><code>ai_engine_token_refresh_total{outcome="failure"}</code></td><td>لا نستطيع الحصول على رمز: لا رفع ولا استدعاءات راجعة</td></tr>
+     <tr><td><code>ai_engine_provider_budget_exhausted_total</code> يرتفع</td><td>كتب مركونة خلف حصة</td></tr>
+     <tr><td>قفزة في <code>ai_engine_jobs_accepted_total{outcome="rejected"}</code></td><td>انحراف في العقد أو خطأ في إعداد المصادقة</td></tr>
+    </tbody></table></div>
+   <div class="note bad"><b>فجوة معروفة، اكتُشفت أثناء كتابة هذا الدليل.</b> يسجّل العامل مقاييس الصفحات والاستدعاءات الراجعة وصندوق الصادر والرموز، لكنه لا يقدّم نقطة HTTP، و<code>/metrics</code> في الواجهة البرمجية لا يعرض إلا عدّاداتها. في التشغيل المحلي لم يظهر إلا <code>jobs_accepted_total</code>. إلى أن يكشف العامل مقاييسه، لا يمكن جمع التنبيهات الأربعة الأولى. استخدموا السجلات و<code>GET /api/jobs/{id}</code> في هذه الأثناء.</div>
+  </div>
+  <div>
+   <h3>"الكتاب X متوقف"</h3>
+   <div class="code"><pre>curl -s $ENGINE/api/jobs/$JOB_ID   # pages.nonTerminal lists owed pages
+curl -s $ENGINE/ops/budget         # "remaining": 0 means parked until windowReset
+# then filter logs by job_id=$JOB_ID</pre></div>
+   <h3>أحداث سجل تستحق البحث</h3>
+   <p class="small">أسطر JSON على المخرج القياسي. <code>job_id</code> هو GUID الخاص بكم، فهو المعرّف الوحيد الذي يحتاجه أي أحد.</p>
+   <div class="tw"><table class="stack">
+    <thead><tr><th>الحدث</th><th>المعنى</th></tr></thead>
+    <tbody>
+     <tr><td><code>job.metadata_delivered</code></td><td>أُرسل عدد الصفحات؛ يمكن بدء عمل الصفحات</td></tr>
+     <tr><td><code>page.completed</code>، <code>page.failed</code></td><td>حصلت صفحة على إبلاغها النهائي</td></tr>
+     <tr><td><code>outbox.parked</code></td><td>استسلم استدعاء راجع؛ يحتاج تدخلًا بشريًا</td></tr>
+     <tr><td><code>page.force_failed</code></td><td>تدخّل المُسوِّي</td></tr>
+     <tr><td><code>page.parked</code>، <code>job.deferred</code></td><td>بانتظار حصة مزوّد</td></tr>
+     <tr><td><code>ocr.engine_selected</code></td><td>أي محرك تعرّف ضوئي اختير لهذا المستند</td></tr>
+     <tr><td><code>source.expired</code></td><td>جُدّد رابط موقّع</td></tr>
+    </tbody></table></div>
+  </div>
+ </div>
+ <h3>النشر</h3>
+ <div class="tw"><table class="stack">
+  <thead><tr><th>الدور</th><th>الأمر</th><th>النسخ</th></tr></thead>
+  <tbody>
+   <tr><td>api</td><td><code>ai-engine-api</code></td><td>أي عدد؛ إدراج واحد لكل طلب</td></tr>
+   <tr><td>worker</td><td><code>ai-engine-worker</code></td><td>وسّعوا هذا؛ الحجوزات المؤقتة تجعله آمنًا</td></tr>
+   <tr><td>reconciler</td><td><code>ai-engine-reconciler</code></td><td>نسخة واحدة بالضبط</td></tr>
+  </tbody></table></div>
+ <p class="small">صورة واحدة للأدوار الثلاثة، مع وحدتي تخزين: <code>/var/lib/ai-engine</code> لمخزن المهام، يتشاركه كل دور، و<code>/models</code> لنموذج Whisper بحجم 464 ميغابايت. لا حاجة لمعالج رسوميات.</p>
+</section>
+
+<section id="tests">
+ <h2>الاختبارات: ما الذي يثبت العقد</h2>
+ <p class="lead">لا تجري الاختبارات أي استدعاء شبكي ولا أي استدعاء مدفوع. تعمل اختبارات التكامل مقابل الواجهة الوهمية للعقد في <code>tests/fakes/backend.py</code>، التي تؤدي دور جانبكم بصرامة ويمكنها حقن 16 نوعًا من الأعطال.</p>
+ <div class="tw"><table class="stack">
+  <thead><tr><th>المجموعة</th><th class="n">الاختبارات</th><th>ما تثبته</th></tr></thead>
+  <tbody>
+   <tr><td><code>tests/unit</code></td><td class="n">730</td><td>المنطق الصرف: جدول قرارات إعادة المحاولة، ومخزنا المهام مقابل عقد مشترك واحد، والميزانيات، ومصادقة JWKS بمفاتيح RSA حقيقية، ومزوّدو التعرّف الضوئي، وتنقيح الأخطاء، وثوابت مبنية على الخصائص</td></tr>
+   <tr><td><code>tests/api</code></td><td class="n">59</td><td>عقد HTTP، وشكل الأخطاء، وسباقات منع التكرار، ورفض SSRF، والمصادقة المفعّلة</td></tr>
+   <tr><td><code>tests/behaviour</code></td><td class="n">34</td><td>جمل بروتوكول V1 على شكل سيناريوهات، كلٌّ يقتبس السطر الذي يفرضه</td></tr>
+   <tr><td><code>tests/e2e</code></td><td class="n">104</td><td>المهمتان من البداية إلى النهاية، ومصفوفة أعطال عبر نوعي المهام، وعامل يُقتل في منتصف كتاب، وسقف حصة مزوّد</td></tr>
+  </tbody></table></div>
+ <div class="code"><pre>cd service
+pip install -e '.[dev,ai]'          # the OCR provider tests need google-genai from .[ai]
+python -m pytest -q                 # everything
+python -m pytest -q -m "not slow"   # skips the tests that render a real 16-page book
+python -m ruff check . &amp;&amp; python -m ruff format --check .</pre></div>
+ <div class="note bad"><b>حالة الاختبارات في 6 ديسمبر 2026.</b> الملف <code>tests/unit/test_page_retry.py</code> (الإيداع 3b75e6d) يستورد <code>ai_engine.domain.page_retry</code> غير الموجود، فيتوقف تشغيل <code>pytest</code> العادي عند جمع الاختبارات. باستثناء ذلك الملف، أعطت بيئة فيها <code>.[dev]</code> مع PyMuPDF نجاح 864 وتخطّي 38 (كتب العينة ليست في git). وفشل 25 أخرى فقط لأن <code>google-genai</code> لم يكن مثبتًا.</div>
+ <p class="small">يشغّل التكامل المستمر ruff وهذه الاختبارات واختبارات خط المعالجة نفسه وبناء الصورة واختبار دخان للحاوية: <code>.github/workflows/service-ci.yml</code>.</p>
+</section>
+
+<section id="arch">
+ <h2>خريطة الشيفرة: أين تبحث</h2>
+ <div class="two">
+  <div>
+   <h3>الطبقات في <code>service/ai_engine/</code>، تفرضها الاختبارات</h3>
+   <div class="tw"><table class="stack">
+    <thead><tr><th>الطبقة</th><th>تحتوي</th><th>يجوز لها استيراد</th></tr></thead>
+    <tbody>
+     <tr><td><code>api/</code></td><td>الموجّهات، ومخططات الطلبات، والمصادقة، وشكل الأخطاء</td><td>application وdomain؛ ولا أي محوّل أبدًا</td></tr>
+     <tr><td><code>application/</code></td><td>القبول، والمهمة A، والمهمة B، ومهمة الصفحة، وصندوق الصادر، والتسوية، وحلقة العامل</td><td>domain وports</td></tr>
+     <tr><td><code>domain/</code></td><td>الكيانات، والتعدادات، والأخطاء، وفحوص INVARIANT-1</td><td>المكتبة القياسية فقط</td></tr>
+     <tr><td><code>ports/</code></td><td>12 واجهة: التعرّف الضوئي، وتوليد الكلام، والمحاذاة، والرافع، والاستدعاءات الراجعة، ومخزن المهام وغيرها</td><td>domain</td></tr>
+     <tr><td><code>adapters/</code></td><td>PyMuPDF وGemini وLightOn وWhisper وواجهتا الملفات والمهام لديكم وKeycloak وSQLite</td><td>أي شيء؛ الطبقة الوحيدة التي تلمس حزم SDK</td></tr>
+     <tr><td><code>artifacts/</code></td><td>المقسّم إلى كلمات، ومنشئا ملف النص وملف التوقيت</td><td>domain</td></tr>
+    </tbody></table></div>
+   <p class="small">ابدأ بـ <code>application/run_extraction_job.py</code> (المهمة A)، و<code>application/run_page_task.py</code> (صفحة واحدة)، و<code>application/run_audio_job.py</code> (المهمة B)، و<code>domain/callbacks.py</code> (مسارات الاستدعاءات الراجعة وأجسامها بدقة)، و<code>adapters/backend/files_client.py</code> (دورة الرفع).</p>
+  </div>
+  <div>
+   <h3>بقية المستودع</h3>
+   <div class="tw"><table class="stack">
+    <thead><tr><th>المسار</th><th>ما هو</th></tr></thead>
+    <tbody>
+     <tr><td><code>src/pipeline/</code></td><td>خط معالجة الكتب الأصلي الذي يغلّفه المحرك: الاستخراج أو التعرّف الضوئي، ثم التشكيل، ثم النطق، ثم المحاذاة، ثم بناء <code>reader.html</code>. كل مرحلة نص قابل للاستئناف.</td></tr>
+     <tr><td><code>tools/</code></td><td>أدوات المراجعة والتصحيح: صفحات فحص التعرّف الضوئي، والتجميع والتحكيم البصري، وتقارير التكلفة، وقياسات الأداء</td></tr>
+     <tr><td><code>specs/</code></td><td>36 مجلد ميزات، لكل منها مواصفة وخطة ومهام</td></tr>
+     <tr><td><code>docs/backend-v1/</code></td><td>سجل التصميم: المتطلبات والقرارات والتتبّع والأسئلة المفتوحة</td></tr>
+     <tr><td><code>service/docs/</code></td><td>وثائق تنفيذ المحرك</td></tr>
+    </tbody></table></div>
+   <p class="small">لماذا صُمّم خط المعالجة هكذا: توليد الكلام العربي يقرأ التشكيل، فخطأ تعرّف ضوئي مثل <span class="ar">الفضل</span> بدل <span class="ar">الفصل</span> يصبح كلمة خاطئة واثقة في أذن طفل. لذا يُصحَّح النص أولًا، ثم يُشكَّل، ثم يُنطق.</p>
+  </div>
+ </div>
+</section>
+
+<section id="questions">
+ <h2>أسئلة لا يجيب عنها إلا فريق الواجهة الخلفية</h2>
+ <p class="lead">لا يعطّل أيٌّ منها التطوير؛ لكلٍّ منها سلوك افتراضي يعمل خلف إعداد. وكلها تحتاج إجابة قبل الإطلاق. السجل الكامل: <code>docs/backend-v1/22-open-questions.md</code>.</p>
+ <div class="tw"><table class="stack">
+  <thead><tr><th>#</th><th>السؤال</th><th>افتراضنا حتى ذلك الحين</th></tr></thead>
+  <tbody>
+   <tr><td>Q-01</td><td>أي عميل Keycloak يستدعينا، وأي قيمة <code>azp</code> أو <code>aud</code> نشترط؟</td><td>الفحص مبنيّ، ومعطّل حتى نعرف معرّف العميل</td></tr>
+   <tr><td>Q-02</td><td>هل استدعاء <code>confirm-upload</code> مرتين آمن؟ وهل تترك إعادة <code>initialize-upload</code> معرّف <code>fileId</code> يتيمًا؟</td><td>نعيد المحاولة ونسجّل كل <code>fileId</code> نحصل عليه</td></tr>
+   <tr><td>Q-03</td><td>هل تكرار طلب PATCH بـ <code>completed</code> أو <code>failed</code> آمن؟</td><td>التسليم مرة واحدة على الأقل، فقد يحدث تكرار</td></tr>
+   <tr><td>Q-04</td><td>هل ملف النص هو مخرجات التعرّف الضوئي الخام، أم النص النهائي المصحّح والمشكول؟</td><td>نص القراءة النهائي، لأن المهمة B تنطقه</td></tr>
+   <tr><td>Q-05</td><td>هل يبدأ <code>pageNumber</code> من 1 ويمثّل صفحة PDF الفعلية؟</td><td>نعم، يبدأ من 1</td></tr>
+   <tr><td>Q-06</td><td>هل <code>pagesCount</code> دائمًا عدد صفحات ملف PDF كاملًا؟</td><td>نعم</td></tr>
+   <tr><td>Q-08</td><td>كم تعيش الروابط الموقّعة، وما أكبر <code>sizeInBytes</code> تقبلونه؟</td><td>أكبر ملف صوت لدينا حتى الآن 8.9 ميغابايت</td></tr>
+   <tr><td>Q-08b</td><td>ملف صوت واحد لكل صفحة، أم يمكنكم قبول راويين؟</td><td>واحد</td></tr>
+   <tr><td>Q-09</td><td>هل <code>audio/wav</code> إلزامي، أم يمكننا إرسال MP3؟</td><td>WAV؛ وMP3 سيكون نحو ثلث الحجم</td></tr>
+   <tr><td>Q-10</td><td>ماذا يحتاج القارئ في ملف التوقيت؟ مربعات الكلمات؟</td><td>المخطط أعلاه، بلا مربعات</td></tr>
+   <tr><td>Q-14</td><td>هل تحلّلون <code>reason</code> آليًا، أم تعرضونه فقط؟</td><td>بادئة رمز ثابتة، ثم نص حر</td></tr>
+   <tr><td>Q-15</td><td>هل نقطة الرموز HTTP عادي في الإنتاج؟ هل تريدون TLS متبادلًا؟</td><td>نتوقع HTTPS</td></tr>
+   <tr><td>Q-16</td><td>ماذا يحدث إن أبلغنا عن صفحة أكبر من <code>pagesCount</code>، أو عن صفحة مرتين؟</td><td>نحمي من الحالتين في جانبنا</td></tr>
+  </tbody></table></div>
+</section>
+
+<section id="glossary">
+ <h2>المصطلحات</h2>
+ <dl class="gl">
+  <dt>المهمة A</dt><dd><code>PAGES_IMG_AND_TEXT_EXTRACTION</code>: ملف PDF يدخل؛ وتخرج صورة وملف نص لكل صفحة.</dd>
+  <dt>المهمة B</dt><dd><code>PAGE_AUDIO_AND_TEXT_TIMING_GENERATION</code>: نص صفحة واحدة يدخل؛ ويخرج ملف صوت وملف توقيت.</dd>
+  <dt>الكلمة (token)</dt><dd>كلمة واحدة بمعرّف ثابت مثل <code>p007w042</code> (الصفحة 7، الكلمة 42).</dd>
+  <dt>التشكيل</dt><dd>علامات الحركات العربية. ينطقها توليد الكلام، فهي تحدد ما يسمعه الطفل.</dd>
+  <dt>طبقة النص</dt><dd>نص مضمّن في ملف PDF رقمي المنشأ. قراءتها دقيقة ومجانية؛ والكتب الممسوحة ضوئيًا لا تملكها.</dd>
+  <dt>المرساة (anchor)</dt><dd>كلمة جاء توقيتها من كلمة منطوقة متعرَّف عليها، لا من الملء بين كلمتين.</dd>
+  <dt>صندوق الصادر (outbox)</dt><dd>استدعاءات راجعة تُحفظ قبل إرسالها، فلا يضيع أيٌّ منها إن توقف عامل.</dd>
+  <dt>الحجز المؤقت (lease)</dt><dd>مطالبة محدودة المدة بمهمة. حين تنتهي، يجوز لعامل آخر أخذ المهمة.</dd>
+  <dt>مركونة (parked)</dt><dd>صفحة أوقفتها حصة مزوّد مستنفدة: لم تُجرَّب، ولم يُبلَغ عنها، وتُستأنف لاحقًا.</dd>
+  <dt>INVARIANT-1</dt><dd>كل صفحة في المهمة تحصل على إبلاغ نهائي واحد بالضبط، وإلا تفشل المهمة.</dd>
+ </dl>
+</section>
+
+</main>
+</div>
+<footer><div style="margin-bottom:10px"><svg class="logo" style="width:170px" role="img" aria-label="Research Science Investment" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 648.99 88.44"><g><path d="M208.52,2.76c4.96,0,8.79,1.15,11.49,3.44,2.7,2.3,4.05,5.52,4.05,9.67s-1.35,7.7-4.05,10.11-6.53,3.61-11.49,3.61h-9.15v11.74h-6.5V2.76h15.65ZM208.52,24.02c2.97,0,5.28-.65,6.91-1.96,1.63-1.3,2.45-3.31,2.45-6.03s-.82-4.55-2.45-5.81c-1.63-1.27-3.94-1.9-6.91-1.9h-9.15v15.7h9.15ZM208.75,27.05h6.39l9.59,14.27h-7.38l-8.59-14.27h0Z" fill="#1d1d27"/><path d="M251.5,24.57c-.07-1.65-.45-3.06-1.13-4.21-.68-1.16-1.63-2.06-2.84-2.7-1.21-.64-2.61-.96-4.19-.96-1.76,0-3.3.4-4.6,1.21s-2.32,1.94-3.06,3.39c-.74,1.45-1.1,3.15-1.1,5.1,0,2.09.39,3.91,1.18,5.45.79,1.54,1.89,2.74,3.31,3.58,1.41.85,3.04,1.27,4.88,1.27,3.27,0,6.02-1.16,8.26-3.47l3.36,3.36c-1.43,1.58-3.18,2.8-5.23,3.66-2.06.86-4.35,1.29-6.89,1.29-3.01,0-5.64-.62-7.88-1.87s-3.99-2.98-5.23-5.21c-1.25-2.22-1.87-4.8-1.87-7.74s.62-5.52,1.87-7.74,2.99-3.96,5.23-5.21c2.24-1.25,4.81-1.89,7.71-1.93,3.45,0,6.23.71,8.32,2.12s3.58,3.41,4.46,5.98c.88,2.57,1.19,5.62.94,9.15h-23.42v-4.52h17.92Z" fill="#1d1d27"/><path d="M279.21,19.17c-1.29-.77-2.69-1.39-4.21-1.85-1.52-.46-2.93-.69-4.21-.69s-2.28.24-3.09.72-1.21,1.27-1.21,2.37c0,.92.38,1.64,1.13,2.18.75.53,1.72.98,2.89,1.35,1.18.37,2.42.75,3.75,1.16,1.32.4,2.58.93,3.77,1.57s2.16,1.52,2.89,2.62,1.1,2.55,1.1,4.35c0,1.98-.52,3.61-1.57,4.88-1.05,1.27-2.42,2.2-4.13,2.81s-3.55.91-5.54.91c-2.13,0-4.26-.35-6.39-1.05s-3.93-1.71-5.4-3.03l2.26-4.3c1.29,1.14,2.85,2.03,4.68,2.67,1.84.64,3.54.96,5.12.96.92,0,1.74-.12,2.45-.36.72-.24,1.29-.6,1.71-1.07.42-.48.63-1.1.63-1.87,0-1.03-.37-1.84-1.1-2.42-.74-.59-1.69-1.07-2.86-1.46-1.18-.39-2.42-.77-3.75-1.16-1.32-.39-2.56-.89-3.72-1.52-1.16-.62-2.1-1.47-2.84-2.53-.74-1.06-1.1-2.48-1.1-4.24,0-1.98.51-3.59,1.54-4.82s2.36-2.13,3.99-2.7,3.39-.85,5.26-.85,3.67.26,5.51.77c1.84.51,3.42,1.23,4.74,2.15l-2.31,4.46h0Z" fill="#1d1d27"/><path d="M307.59,24.57c-.07-1.65-.45-3.06-1.13-4.21-.68-1.16-1.63-2.06-2.84-2.7-1.21-.64-2.61-.96-4.19-.96-1.76,0-3.3.4-4.6,1.21-1.3.81-2.32,1.94-3.06,3.39-.74,1.45-1.1,3.15-1.1,5.1,0,2.09.39,3.91,1.18,5.45.79,1.54,1.89,2.74,3.31,3.58,1.41.85,3.04,1.27,4.88,1.27,3.27,0,6.02-1.16,8.26-3.47l3.36,3.36c-1.43,1.58-3.18,2.8-5.23,3.66-2.06.86-4.35,1.29-6.89,1.29-3.01,0-5.64-.62-7.88-1.87s-3.99-2.98-5.23-5.21c-1.25-2.22-1.87-4.8-1.87-7.74s.62-5.52,1.87-7.74,2.99-3.96,5.23-5.21c2.24-1.25,4.81-1.89,7.71-1.93,3.45,0,6.23.71,8.32,2.12s3.58,3.41,4.46,5.98,1.19,5.62.94,9.15h-23.42v-4.52h17.92Z" fill="#1d1d27"/><path d="M328.19,28.26c-2.06,0-3.58.31-4.57.94-.99.62-1.49,1.65-1.49,3.09s.5,2.44,1.52,3.25c1.01.81,2.4,1.21,4.16,1.21,1.58,0,2.99-.28,4.24-.83,1.25-.55,2.24-1.29,2.98-2.23.73-.94,1.12-1.99,1.16-3.17l1.21,5.34c-.92,1.91-2.31,3.34-4.19,4.3-1.87.96-4.11,1.43-6.72,1.43-2.09,0-3.91-.4-5.45-1.21-1.54-.81-2.74-1.9-3.58-3.28-.85-1.38-1.27-2.91-1.27-4.6,0-2.64.96-4.76,2.89-6.34,1.93-1.58,4.66-2.39,8.18-2.42h9.7v4.52h-8.77ZM336.13,22.75c0-1.91-.59-3.4-1.76-4.46-1.18-1.06-2.92-1.6-5.23-1.6-1.4,0-2.82.26-4.27.77-1.45.51-2.91,1.27-4.38,2.26l-2.59-4.08c1.36-.84,2.64-1.54,3.86-2.09,1.21-.55,2.51-.97,3.88-1.27,1.38-.29,3-.44,4.88-.44,3.78,0,6.69.91,8.73,2.73,2.04,1.82,3.08,4.33,3.11,7.52l.05,19.23h-6.23l-.05-18.57h0Z" fill="#1d1d27"/><path d="M349.79,12.07h6.34v29.26h-6.34V12.07ZM366.27,17.58c-2.09-.11-3.9.25-5.43,1.07-1.52.83-2.7,1.97-3.53,3.44-.83,1.47-1.24,3.16-1.24,5.07l-1.76-.22c0-3.27.48-6.02,1.43-8.26.95-2.24,2.33-3.94,4.13-5.1,1.8-1.16,3.93-1.74,6.39-1.74v5.73h0Z" fill="#1d1d27"/><path d="M391.06,20.44c-1.03-1.07-2.24-1.89-3.64-2.48-1.4-.59-2.98-.88-4.74-.88s-3.2.4-4.52,1.21c-1.32.81-2.35,1.94-3.09,3.39-.74,1.45-1.1,3.13-1.1,5.04s.37,3.59,1.1,5.04,1.76,2.59,3.09,3.42c1.32.83,2.83,1.24,4.52,1.24,1.84,0,3.49-.3,4.96-.91s2.7-1.5,3.69-2.67l3.53,3.47c-1.32,1.65-3.04,2.94-5.15,3.86-2.11.92-4.55,1.38-7.3,1.38-2.9,0-5.46-.62-7.69-1.87-2.22-1.25-3.96-2.98-5.21-5.21-1.25-2.22-1.87-4.8-1.87-7.74s.62-5.52,1.87-7.74,2.98-3.97,5.21-5.23c2.22-1.27,4.78-1.9,7.69-1.9,2.64,0,4.99.4,7.02,1.18,2.04.79,3.74,1.9,5.1,3.33l-3.47,4.08h0Z" fill="#1d1d27"/><path d="M400.65.44h6.34v40.88h-6.34V.44ZM422.4,24.79c0-2.28-.63-4.07-1.87-5.37-1.25-1.3-2.98-1.96-5.18-1.96-2.61.04-4.66.96-6.14,2.75-1.49,1.8-2.23,4.04-2.23,6.72h-1.76c0-3.64.51-6.56,1.54-8.76,1.03-2.2,2.49-3.81,4.38-4.82s4.12-1.52,6.69-1.52c2.28,0,4.23.46,5.87,1.38,1.63.92,2.88,2.21,3.75,3.88.86,1.67,1.29,3.68,1.29,6.03v18.18h-6.34v-16.53s0,.02,0,.02Z" fill="#1d1d27"/><path d="M473.75,11.68c-1.4-.88-2.77-1.58-4.13-2.09-1.36-.51-2.64-.88-3.86-1.1-1.21-.22-2.31-.33-3.31-.33-1.91,0-3.44.37-4.57,1.1-1.14.74-1.71,1.8-1.71,3.2,0,1.25.38,2.27,1.13,3.06s1.74,1.43,2.97,1.93,2.59.96,4.08,1.41c1.49.44,2.97.93,4.44,1.46,1.47.53,2.83,1.22,4.08,2.07s2.24,1.92,2.97,3.22,1.1,2.95,1.1,4.93c0,2.28-.63,4.25-1.87,5.92-1.25,1.67-2.97,2.97-5.15,3.88-2.19.92-4.69,1.38-7.52,1.38-2.02,0-3.99-.27-5.9-.8s-3.7-1.26-5.37-2.18c-1.67-.92-3.17-1.98-4.49-3.2l2.81-5.34c1.32,1.21,2.73,2.24,4.21,3.09,1.49.84,2.99,1.49,4.52,1.93,1.52.44,2.97.66,4.33.66,2.28,0,4.05-.44,5.32-1.32,1.27-.88,1.9-2.11,1.9-3.69,0-1.29-.38-2.32-1.13-3.11s-1.74-1.44-2.97-1.96c-1.23-.51-2.59-.97-4.08-1.38-1.49-.4-2.98-.87-4.46-1.4-1.49-.53-2.85-1.2-4.08-2.01-1.23-.81-2.22-1.85-2.98-3.14-.75-1.29-1.13-2.92-1.13-4.9,0-2.17.59-4.05,1.76-5.65,1.18-1.6,2.82-2.84,4.93-3.72,2.11-.88,4.56-1.32,7.36-1.32,2.5,0,4.92.37,7.27,1.1,2.35.74,4.43,1.69,6.23,2.86l-2.7,5.45h0Z" fill="#1d1d27"/><path d="M503.72,20.44c-1.03-1.07-2.24-1.89-3.64-2.48-1.4-.59-2.98-.88-4.74-.88s-3.2.4-4.52,1.21c-1.32.81-2.35,1.94-3.09,3.39-.74,1.45-1.1,3.13-1.1,5.04s.37,3.59,1.1,5.04,1.76,2.59,3.09,3.42c1.32.83,2.83,1.24,4.52,1.24,1.84,0,3.49-.3,4.96-.91s2.7-1.5,3.69-2.67l3.53,3.47c-1.32,1.65-3.04,2.94-5.15,3.86-2.11.92-4.55,1.38-7.3,1.38-2.9,0-5.46-.62-7.69-1.87-2.22-1.25-3.96-2.98-5.21-5.21-1.25-2.22-1.87-4.8-1.87-7.74s.62-5.52,1.87-7.74,2.98-3.97,5.21-5.23c2.22-1.27,4.78-1.9,7.69-1.9,2.64,0,4.99.4,7.02,1.18,2.04.79,3.74,1.9,5.1,3.33l-3.47,4.08h0Z" fill="#1d1d27"/><path d="M516.17,0c1.07,0,1.95.35,2.64,1.05.7.7,1.05,1.58,1.05,2.64s-.35,1.9-1.05,2.62-1.58,1.07-2.64,1.07-1.9-.36-2.62-1.07c-.72-.72-1.07-1.59-1.07-2.62s.36-1.95,1.07-2.64c.72-.7,1.59-1.05,2.62-1.05ZM513.03,12.07h6.28v29.26h-6.28V12.07Z" fill="#1d1d27"/><path d="M547.85,24.57c-.07-1.65-.45-3.06-1.13-4.21-.68-1.16-1.63-2.06-2.84-2.7-1.21-.64-2.61-.96-4.19-.96-1.76,0-3.3.4-4.6,1.21s-2.32,1.94-3.06,3.39c-.74,1.45-1.1,3.15-1.1,5.1,0,2.09.39,3.91,1.18,5.45.79,1.54,1.89,2.74,3.31,3.58,1.41.85,3.04,1.27,4.88,1.27,3.27,0,6.02-1.16,8.26-3.47l3.36,3.36c-1.43,1.58-3.18,2.8-5.23,3.66-2.06.86-4.35,1.29-6.89,1.29-3.01,0-5.64-.62-7.88-1.87s-3.99-2.98-5.23-5.21c-1.25-2.22-1.87-4.8-1.87-7.74s.62-5.52,1.87-7.74,2.99-3.96,5.23-5.21,4.81-1.89,7.71-1.93c3.45,0,6.23.71,8.32,2.12s3.58,3.41,4.46,5.98,1.19,5.62.94,9.15h-23.42v-4.52h17.92,0Z" fill="#1d1d27"/><path d="M558.87,12.07h6.34v29.26h-6.34V12.07ZM580.58,24.79c0-2.28-.62-4.07-1.87-5.37s-2.97-1.96-5.18-1.96c-2.61.04-4.66.96-6.14,2.75-1.49,1.8-2.23,4.04-2.23,6.72h-1.76c0-3.64.51-6.56,1.54-8.76,1.03-2.2,2.49-3.81,4.38-4.82s4.12-1.52,6.69-1.52c2.28,0,4.23.46,5.87,1.38,1.63.92,2.88,2.21,3.75,3.88.86,1.67,1.29,3.68,1.29,6.03v18.18h-6.34v-16.53.02h0Z" fill="#1d1d27"/><path d="M614.96,20.44c-1.03-1.07-2.24-1.89-3.64-2.48s-2.98-.88-4.74-.88-3.2.4-4.52,1.21-2.35,1.94-3.09,3.39c-.74,1.45-1.1,3.13-1.1,5.04s.37,3.59,1.1,5.04,1.76,2.59,3.09,3.42c1.32.83,2.83,1.24,4.52,1.24,1.84,0,3.49-.3,4.96-.91,1.47-.61,2.7-1.5,3.69-2.67l3.53,3.47c-1.32,1.65-3.04,2.94-5.15,3.86-2.11.92-4.55,1.38-7.3,1.38-2.9,0-5.46-.62-7.69-1.87-2.22-1.25-3.96-2.98-5.21-5.21-1.25-2.22-1.87-4.8-1.87-7.74s.62-5.52,1.87-7.74,2.98-3.97,5.21-5.23c2.22-1.27,4.78-1.9,7.69-1.9,2.64,0,4.99.4,7.02,1.18,2.04.79,3.74,1.9,5.1,3.33l-3.47,4.08h0Z" fill="#1d1d27"/><path d="M643.39,24.57c-.07-1.65-.45-3.06-1.13-4.21-.68-1.16-1.63-2.06-2.84-2.7-1.21-.64-2.61-.96-4.19-.96-1.76,0-3.3.4-4.6,1.21s-2.32,1.94-3.06,3.39c-.74,1.45-1.1,3.15-1.1,5.1,0,2.09.39,3.91,1.18,5.45.79,1.54,1.89,2.74,3.31,3.58,1.41.85,3.04,1.27,4.88,1.27,3.27,0,6.02-1.16,8.26-3.47l3.36,3.36c-1.43,1.58-3.18,2.8-5.23,3.66-2.06.86-4.35,1.29-6.89,1.29-3.01,0-5.64-.62-7.88-1.87s-3.99-2.98-5.23-5.21c-1.25-2.22-1.87-4.8-1.87-7.74s.62-5.52,1.87-7.74,2.99-3.96,5.23-5.21,4.81-1.89,7.71-1.93c3.45,0,6.23.71,8.32,2.12s3.58,3.41,4.46,5.98,1.19,5.62.94,9.15h-23.42v-4.52h17.92,0Z" fill="#1d1d27"/><path d="M192.88,49.59h6.5v38.57h-6.5v-38.57Z" fill="#1d1d27"/><path d="M205.5,58.9h6.34v29.26h-6.34v-29.26ZM227.21,71.63c0-2.28-.62-4.07-1.87-5.37s-2.97-1.96-5.18-1.96c-2.61.04-4.66.96-6.14,2.75-1.49,1.8-2.23,4.04-2.23,6.72h-1.76c0-3.64.51-6.56,1.54-8.76,1.03-2.2,2.49-3.81,4.38-4.82s4.12-1.52,6.69-1.52c2.28,0,4.23.46,5.87,1.38,1.63.92,2.88,2.21,3.75,3.88.86,1.67,1.29,3.68,1.29,6.03v18.18h-6.34v-16.53.02h0Z" fill="#1d1d27"/><path d="M235.42,58.9h6.61l8.15,23.42,8.04-23.42h6.34l-11.24,29.26h-6.56l-11.35-29.26h.01Z" fill="#1d1d27"/><path d="M287.04,71.41c-.07-1.65-.45-3.06-1.13-4.21-.68-1.16-1.63-2.06-2.84-2.7s-2.61-.96-4.19-.96c-1.76,0-3.3.4-4.6,1.21-1.3.81-2.32,1.94-3.06,3.39s-1.1,3.15-1.1,5.1c0,2.09.39,3.91,1.18,5.45.79,1.54,1.89,2.74,3.31,3.58,1.41.85,3.04,1.27,4.88,1.27,3.27,0,6.02-1.16,8.26-3.47l3.36,3.36c-1.43,1.58-3.18,2.8-5.23,3.66-2.06.86-4.35,1.29-6.89,1.29-3.01,0-5.64-.62-7.88-1.87s-3.99-2.98-5.23-5.21c-1.25-2.22-1.87-4.8-1.87-7.74s.62-5.52,1.87-7.74,2.99-3.96,5.23-5.21c2.24-1.25,4.81-1.89,7.71-1.93,3.45,0,6.23.71,8.32,2.12s3.58,3.41,4.46,5.98,1.19,5.62.94,9.15h-23.42v-4.52h17.92Z" fill="#1d1d27"/><path d="M314.76,66.01c-1.29-.77-2.69-1.39-4.21-1.85s-2.93-.69-4.21-.69-2.28.24-3.09.72c-.81.48-1.21,1.27-1.21,2.37,0,.92.38,1.64,1.13,2.18.75.53,1.72.98,2.89,1.35,1.18.37,2.42.75,3.75,1.16,1.32.4,2.58.93,3.77,1.57s2.16,1.52,2.89,2.62c.73,1.1,1.1,2.55,1.1,4.35,0,1.98-.52,3.61-1.57,4.88-1.05,1.27-2.42,2.2-4.13,2.81s-3.55.91-5.54.91c-2.13,0-4.26-.35-6.39-1.05-2.13-.7-3.93-1.71-5.4-3.03l2.26-4.3c1.29,1.14,2.85,2.03,4.68,2.67,1.84.64,3.54.96,5.12.96.92,0,1.74-.12,2.45-.36.72-.24,1.29-.6,1.71-1.07.42-.48.63-1.1.63-1.87,0-1.03-.37-1.84-1.1-2.42-.74-.59-1.69-1.07-2.86-1.46-1.18-.39-2.42-.77-3.75-1.16-1.32-.39-2.56-.89-3.72-1.52-1.16-.62-2.1-1.47-2.84-2.53s-1.1-2.48-1.1-4.24c0-1.98.51-3.59,1.54-4.82s2.36-2.13,3.99-2.7,3.39-.85,5.26-.85,3.67.26,5.51.77c1.84.51,3.42,1.23,4.74,2.15l-2.31,4.46h0Z" fill="#1d1d27"/><path d="M319.88,59.95h19.06v4.52h-19.06v-4.52ZM330.29,78.9c0,1.58.28,2.65.83,3.22s1.32.85,2.31.85c.66,0,1.35-.11,2.07-.33s1.5-.55,2.34-.99l1.6,4.57c-1.14.7-2.31,1.24-3.53,1.63-1.21.39-2.44.58-3.69.58-1.47,0-2.83-.28-4.08-.85s-2.25-1.48-3-2.73-1.13-2.86-1.13-4.85v-28.04h6.28v26.94Z" fill="#1d1d27"/><path d="M344.18,58.9h6.28v29.26h-6.28v-29.26ZM365.5,71.63c0-2.31-.61-4.12-1.82-5.43-1.21-1.3-2.9-1.96-5.07-1.96-2.53.07-4.53,1.01-5.98,2.81-1.45,1.8-2.18,4.02-2.18,6.67h-1.76c0-3.6.5-6.5,1.52-8.71,1.01-2.2,2.44-3.81,4.3-4.82,1.85-1.01,4.05-1.52,6.58-1.52,2.24,0,4.16.46,5.76,1.38,1.6.92,2.83,2.21,3.69,3.88.86,1.67,1.29,3.68,1.29,6.03v18.18h-6.34v-16.53.02h.01ZM386.82,71.63c0-2.31-.62-4.12-1.85-5.43-1.23-1.3-2.93-1.96-5.1-1.96-2.5.07-4.46,1.01-5.9,2.81-1.43,1.8-2.15,4.02-2.15,6.67h-1.82c0-3.6.5-6.5,1.52-8.71,1.01-2.2,2.44-3.81,4.3-4.82,1.85-1.01,4.05-1.52,6.58-1.52,2.24,0,4.16.46,5.76,1.38,1.6.92,2.83,2.21,3.69,3.88.86,1.67,1.29,3.68,1.29,6.03v18.18h-6.34v-16.53l.02.02h0Z" fill="#1d1d27"/><path d="M420.81,71.41c-.07-1.65-.45-3.06-1.13-4.21-.68-1.16-1.63-2.06-2.84-2.7s-2.61-.96-4.19-.96c-1.76,0-3.3.4-4.6,1.21-1.3.81-2.32,1.94-3.06,3.39s-1.1,3.15-1.1,5.1c0,2.09.39,3.91,1.18,5.45.79,1.54,1.89,2.74,3.31,3.58,1.41.85,3.04,1.27,4.88,1.27,3.27,0,6.02-1.16,8.26-3.47l3.36,3.36c-1.43,1.58-3.18,2.8-5.23,3.66-2.06.86-4.35,1.29-6.89,1.29-3.01,0-5.64-.62-7.88-1.87s-3.99-2.98-5.23-5.21c-1.25-2.22-1.87-4.8-1.87-7.74s.62-5.52,1.87-7.74,2.99-3.96,5.23-5.21c2.24-1.25,4.81-1.89,7.71-1.93,3.45,0,6.23.71,8.32,2.12s3.58,3.41,4.46,5.98,1.19,5.62.94,9.15h-23.42v-4.52h17.92Z" fill="#1d1d27"/><path d="M431.83,58.9h6.34v29.26h-6.34v-29.26ZM453.54,71.63c0-2.28-.62-4.07-1.87-5.37s-2.97-1.96-5.18-1.96c-2.61.04-4.66.96-6.14,2.75-1.49,1.8-2.23,4.04-2.23,6.72h-1.76c0-3.64.51-6.56,1.54-8.76,1.03-2.2,2.49-3.81,4.38-4.82s4.12-1.52,6.69-1.52c2.28,0,4.23.46,5.87,1.38,1.63.92,2.88,2.21,3.75,3.88.86,1.67,1.29,3.68,1.29,6.03v18.18h-6.34v-16.53.02Z" fill="#1d1d27"/><path d="M464.28,59.95h19.06v4.52h-19.06v-4.52ZM474.69,78.9c0,1.58.28,2.65.83,3.22s1.32.85,2.31.85c.66,0,1.35-.11,2.07-.33s1.5-.55,2.34-.99l1.6,4.57c-1.14.7-2.31,1.24-3.53,1.63-1.21.39-2.44.58-3.69.58-1.47,0-2.83-.28-4.08-.85s-2.25-1.48-3-2.73-1.13-2.86-1.13-4.85v-28.04h6.28v26.94Z" fill="#1d1d27"/><rect x="148.98" y="2.88" width="17.64" height="85.36" fill="#ca002c"/><path d="M28.03,20.53c-5.73,0-10.38,4.65-10.38,10.38v57.33H0v-53.38C0,17.17,14.34,2.83,32.03,2.83h27.11v17.7s-31.11,0-31.11,0Z" fill="#ca002c" fill-rule="evenodd"/><path d="M139.96,2.89v17.65h-22.93c-8.83,0-17.77-.41-26.6.02-1.81.09-3.46.59-4.71,1.99s-1.73,3.27-1.4,5.05c.34,1.77,1.47,3.31,2.89,4.42,2.18,1.7,4.93,2.48,7.58,3.1,18.14,4.29,49.33,4.2,48.27,29.97-.47,11.42-10.61,23.17-22.19,23.17h-52.75v-17.65c12.88,0,47.42.57,51.37-.36,4.58-1.08,7.12-6.49,4.58-10.59-2.63-4.24-9.03-4.26-13.37-5.1-4.77-.92-9.57-1.7-14.33-2.67-8.82-1.81-18.98-4.12-25.57-10.73-.98-.99-1.87-2.07-2.61-3.24-9.29-14.72,3.13-35.01,19.84-35.01h51.93v-.02h0Z" fill="#ca002c"/></g></svg></div>المصادر: <code>service/README.md</code>، و<code>service/docs/01</code> إلى <code>08</code>، و<code>docs/backend-v1/07</code> و<code>10</code> و<code>22</code>، والشيفرة في <code>service/ai_engine/</code>. حيث تختلف هذه الصفحة عن <code>/openapi.json</code>، فالمرجع هو وثيقة OpenAPI لأنها مولَّدة من الشيفرة.</footer>
+
+
+<script>
+{
+const LANES=[["be","الخلفية"],["api","API"],["db","المخزن"],["wk","العامل"],["s3","التخزين"],["kc","Keycloak"],["ai","النماذج"]];
+const J="3f2504e0-…";
+const S={
+ a:{name:"المهمة A: استخراج كتاب",steps:[
+  ["be","api","POST /api/jobs","الواجهة الخلفية ترسل المهمة A","ترسلون طلبًا واحدًا فيه رابط موقّع مسبقًا لملف PDF. لا يحدث هنا أي عمل ثقيل.",`POST /api/jobs
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{"jobId":"${J}","jobType":"PAGES_IMG_AND_TEXT_EXTRACTION",
+ "fileId":"b7d1e2c4-…","folderId":"books/reading-first/grade-1",
+ "pathPrefix":"s3-prefix/2026/09",
+ "sourceDownloadUrl":"https://storage.internal/…pdf?X-Amz-Signature=…"}`,{}],
+  ["api","db","إدراج إن لم يوجد","إدراج ذرّي واحد","إدراج بشرط عدم الوجود، مفتاحه jobId. عشرون طلبًا متطابقًا في اللحظة نفسها تُنشئ مهمة واحدة.","",{job:"QUEUED"}],
+  ["api","be","202 Accepted","يصلكم 202 فورًا","انتهى طلبكم. من هنا فصاعدًا تستقبلون الاستدعاءات فقط.",`HTTP/1.1 202 Accepted
+
+{"jobId":"${J}","status":"QUEUED","duplicate":false,
+ "acceptedAt":"2026-12-06T18:13:20.073Z"}`,{}],
+  ["wk","db","حجز مؤقت","عامل يحجز المهمة","عامل يستطلع المخزن يحجزها لمدة 300 ثانية. إن توقف العامل ينتهي الحجز ويأخذها عامل آخر.","",{job:"RUNNING"}],
+  ["wk","s3","GET المصدر","تنزيل ملف PDF","طلب GET عادي على الرابط الموقّع، بلا ترويسة Authorization، فلا يذهب رمزنا إلى التخزين أبدًا. يُبث إلى القرص تحت سقف 200 ميغابايت.",`GET https://storage.internal/…pdf?X-Amz-Signature=…
+→ 200  application/pdf`,{}],
+  ["wk","wk","فحص وعدّ","فحص الملف وعدّ صفحاته","يجب أن تكون البايتات الأولى %PDF-. هذا الكتاب من 3 صفحات. لا يجد OCR_ENGINE=auto طبقة نص، فيكون محرك هذا الكتاب Gemini Vision.","log: ocr.engine_selected engine=gemini",{}],
+  ["wk","kc","client_credentials","الحصول على رمز لواجهتكم","رمز واحد لكل عملية، مخزَّن ويُجدَّد قبل انتهائه بـ 30 ثانية. في التشغيل المحلي غطّى رمز واحد الاستدعاءات الأربعة والعشرين كلها.",`POST {TOKEN_URL}
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=client_credentials&client_id=reading-first-ocr-engine&client_secret=…
+→ 200 {"access_token":"eyJ…","expires_in":300}`,{token:"مخزَّن"}],
+  ["wk","db","الصادر: metadata","حفظ نية الإبلاغ","يُكتب الاستدعاء الراجع في صندوق الصادر أولًا، فلا يضيع إن حدث توقف قبل التسليم.","",{ob:1}],
+  ["wk","be","PATCH /metadata","إبلاغكم بعدد الصفحات","بوّابة: لا يبدأ عمل أي صفحة قبل أن تؤكدوا استلامها، فلا يصلكم استدعاء صفحة لمهمة لا تعرفون حجمها.",`PATCH /api/jobs/${J}/metadata
+{"pagesCount":3}
+→ 200`,{ob:-1,pc:3}],
+  ["wk","db","سجل الصفحات 1 إلى 3","إنشاء سجل الصفحات","صف لكل صفحة، قبل تشغيل أي صفحة. من الآن يبقى سؤال واحد: هل أُبلغ عن كل صف؟","",{pages:["PENDING","PENDING","PENDING"]}],
+  ["wk","wk","عرض الصفحة 1","عرض الصفحة 1","يحوّلها PyMuPDF إلى JPEG بجودة 82. تعمل الصفحات بالتوازي، حتى 4 لكل كتاب؛ ونتابع هنا الصفحة 1.","",{p:[[0,"RUNNING"]]}],
+  ["wk","ai","OCR الصفحة 1","قراءة الصفحة","يُخصم أولًا من الميزانية المشتركة. يعيد Gemini Vision أسطرًا بمربعاتها، تُقسم إلى كلمات بمعرّفات ثابتة.",`→ tokens with box_level "line"
+{"id":"p001w000","txt":"طَارَ","box":[8.1,61.9,14.2,5.9]}`,{}],
+  ["wk","wk","التشكيل عند الحاجة","توجيه التشكيل","مع DIACRITIZER=local وصفحة قياسها أقل من 0.15 علامة لكل حرف، يضيف النموذج المحلي التشكيل. ويُتحقق من بقاء المعرّفات والحروف دون تغيير قبل قبول النتيجة.","log: page.diacritised",{}],
+  ["wk","be","initialize-upload","خطوة الرفع 1: طلب تذكرة","دورة واحدة لكل ملف. تعيدون fileId ورابط PUT موقّعًا.",`POST /api/files/initialize-upload
+{"fileName":"p001.jpg","contentType":"image/jpeg","sizeInBytes":18993,
+ "folderId":"books/reading-first/grade-1","pathPrefix":"s3-prefix/2026/09"}
+→ 200 {"fileId":"778f8b96-…","upload":{"url":"https://…?X-Amz-Signature=…",
+       "requiredHeaders":{"Content-Type":"image/jpeg","Content-Length":"18993"}}}`,{}],
+  ["wk","s3","PUT الصورة","خطوة الرفع 2: إرسال البايتات","تُرسل requiredHeaders كما أعدتموها تمامًا، لأن التوقيع يشملها.",`PUT https://…?X-Amz-Signature=…
+Content-Type: image/jpeg
+Content-Length: 18993
+→ 200`,{}],
+  ["wk","be","confirm-upload","خطوة الرفع 3: التأكيد","بعد هذا الرد 200 فقط يُسجَّل fileId، ولا يدخل الاستدعاء الراجع إلا ما سُجّل. الصفحة المعادة تتخطى الملفات المؤكدة سابقًا.",`POST /api/files/778f8b96-…/confirm-upload
+→ 200`,{up:1}],
+  ["wk","be","ملف النص: 3 خطوات","الدورة نفسها لملف النص","تهيئة (text/plain، p001.txt)، ثم PUT، ثم تأكيد. أصبحت الصفحة ARTIFACTS_UPLOADED وحُفظ استدعاؤها الراجع completed.","",{up:1,ob:1,p:[[0,"ARTIFACTS_UPLOADED"]]}],
+  ["wk","be","PATCH /1/completed","الإبلاغ عن انتهاء الصفحة 1","معرّفا الملفين، الصورة أولًا. هذا هو الإبلاغ النهائي الوحيد للصفحة 1.",`PATCH /api/jobs/${J}/1/completed
+{"artifacts":[{"fileId":"778f8b96-…","artifactType":"Image"},
+              {"fileId":"30c7f3cc-…","artifactType":"Text"}]}
+→ 200`,{ob:-1,p:[[0,"REPORTED_COMPLETED"]]}],
+  ["wk","be","الصفحة 2: الدورة نفسها","الصفحة 2، بالتوازي","العرض نفسه والتعرّف الضوئي وعمليتا الرفع والاستدعاء الراجع completed.","",{up:2,p:[[1,"REPORTED_COMPLETED"]]}],
+  ["wk","ai","OCR الصفحة 3: 503","التعرّف الضوئي على الصفحة 3 يفشل باستمرار","يرد المزوّد بـ 503. تحاول سياسة الإعادة 5 مرات بتأخير عشوائي ضمن 120 ثانية، ثم تستسلم بـ AI_INFERENCE_ERROR.",`attempt 1 → 503   attempt 2 → 503   …   attempt 5 → 503
+→ AI_INFERENCE_ERROR`,{p:[[2,"RUNNING"]],ob:1}],
+  ["wk","be","PATCH /3/failed","الإبلاغ عن فشل الصفحة 3","لا يفلت خطأ من مهمة صفحة أبدًا؛ تنتهي دائمًا بإبلاغ. يبدأ السبب برمز الخطأ ويُنظَّف من الأسرار.",`PATCH /api/jobs/${J}/3/failed
+{"reason":"AI_INFERENCE_ERROR: OCR provider returned 503 after 5 attempts"}
+→ 200`,{ob:-1,p:[[2,"REPORTED_FAILED"]]}],
+  ["wk","db","تدقيق ثم COMPLETED","فحص INVARIANT-1 وإغلاق المهمة","لكل صفحة من الثلاث إبلاغ نهائي واحد بالضبط، فتصبح المهمة COMPLETED. ومعنى COMPLETED أن كل صفحة أُبلغ عنها، لا أن كل صفحة نجحت، كما تعرّفه مواصفة V1.","",{job:"COMPLETED"}]
+ ]},
+ b:{name:"المهمة B: صوت لصفحة واحدة",steps:[
+  ["be","api","POST /api/jobs","الواجهة الخلفية ترسل المهمة B للصفحة 7","المصدر هو ملف نص الصفحة من المهمة A. وpageNumber مطلوب.",`{"jobId":"9c8b7a65-…","jobType":"PAGE_AUDIO_AND_TEXT_TIMING_GENERATION",
+ "fileId":"c1a2b3d4-…","folderId":"books/reading-first/grade-1",
+ "pathPrefix":"s3-prefix/2026/09","pageNumber":7,
+ "sourceDownloadUrl":"https://storage.internal/text/p007.txt?X-Amz-Signature=…"}`,{}],
+  ["api","be","202 Accepted","حُفظت وقُبلت","الإدراج بشرط عدم الوجود نفسه كما في المهمة A.",`{"jobId":"9c8b7a65-…","status":"QUEUED","duplicate":false,…}`,{job:"QUEUED"}],
+  ["wk","db","حجز مؤقت","الحجز، مع سجل من صف واحد","المهمة B تغطي صفحة واحدة، فسجلها صف واحد ولا يوجد استدعاء بيانات وصفية.","",{job:"RUNNING",pages:["PENDING"]}],
+  ["wk","s3","GET النص","تنزيل نص الصفحة","طلب GET الموقّع نفسه ومعالجة انتهاء الصلاحية نفسها كما في المهمة A.",`→ 200 text/plain
+كَانَ الْبَحَّارَةُ يَعْتَمِدُونَ عَلَى النُّجُومِ …`,{p:[[0,"RUNNING"]]}],
+  ["wk","wk","tokenize(text, 7)","إعادة بناء معرّفات المهمة A","التقسيم على المسافات يعيد الكلمات نفسها تمامًا، فتكون المعرّفات p007w000 ثم p007w001 وهكذا، دون أي شيء مشترك بين المهمتين.","",{}],
+  ["wk","db","خصم الميزانية","الخصم من ميزانية المزوّد","كل استدعاء مدفوع يأخذ وحدة من الحصة المشتركة بين كل العمال. إن لم يتبقَّ شيء تُركن الصفحة بدلًا من ذلك (انظر نفاد الحصة).","",{}],
+  ["wk","ai","Gemini TTS","توليد الكلام","يصبح النص المشكول ملف WAV بتردد 24 كيلوهرتز، قناة واحدة، 16 بت. تُقاس المدة من البايتات ولا تُقدَّر أبدًا.","→ 27,520 ms of audio",{}],
+  ["wk","ai","محاذاة بـ Whisper","استعادة توقيت الكلمات","يفرّغ faster-whisper صوتنا نحن، وتُطابق كل كلمة متعرَّف عليها مع معرّف كلمة. والكلمات غير المطابقة تُملأ بحسب عدد الحروف.","→ 45 tokens: 40 anchored, 5 interpolated (anchor_ratio 0.889)",{}],
+  ["wk","wk","بناء ملف التوقيت","بناء ملف التوقيت والتحقق منه","يجب ألا تعود الأوقات إلى الوراء ولا تتداخل، وأن تقع ضمن المدة؛ وإلا فلا يُرفع شيء.","",{}],
+  ["wk","be","رفع Audio","رفع ملف WAV","تهيئة (audio/wav، p007.wav)، ثم PUT، ثم تأكيد.","",{up:1}],
+  ["wk","be","رفع JSON","رفع ملف التوقيت","تهيئة (application/json، p007.json)، ثم PUT، ثم تأكيد.","",{up:1,ob:1,p:[[0,"ARTIFACTS_UPLOADED"]]}],
+  ["wk","be","PATCH /7/completed","الإبلاغ عن الصفحة","الصوت أولًا، ثم JSON.",`PATCH /api/jobs/9c8b7a65-…/7/completed
+{"artifacts":[{"fileId":"…","artifactType":"Audio"},
+              {"fileId":"…","artifactType":"JSON"}]}`,{ob:-1,p:[[0,"REPORTED_COMPLETED"]]}],
+  ["wk","db","COMPLETED","اكتملت المهمة","","",{job:"COMPLETED"}]
+ ]},
+ x:{name:"رابط مصدر منتهي الصلاحية",steps:[
+  ["wk","s3","GET المصدر: 403","انتهت صلاحية الرابط الموقّع","في الروابط الموقّعة يعني 403 غالبًا انتهاء الصلاحية، فلا يُعامَل كخطأ نهائي.","GET https://storage.internal/…pdf?X-Amz-Signature=…\n→ 403",{job:"RUNNING"}],
+  ["wk","be","get-download-url","طلب رابط جديد منكم","مرة واحدة على الأكثر لكل تنزيل، كي لا يتحول خلل إلى حلقة لا تنتهي.",`GET /api/files/b7d1e2c4-…/get-download-url
+→ 200 {"url":"https://storage.internal/…pdf?X-Amz-Signature=NEW…"}`,{}],
+  ["wk","s3","GET الرابط الجديد: 200","نجح التنزيل","تستمر المهمة. لو فشل هذا أيضًا لفشلت المهمة بـ SOURCE_UNAVAILABLE عبر PATCH /api/jobs/{jobId}/failed.","→ 200 application/pdf",{}]
+ ]},
+ d:{name:"التكرار والتعارض",steps:[
+  ["be","api","POST، الجسم نفسه","إعادة المحاولة لديكم ترسل المهمة مجددًا","هذا بالضبط ما أعاده التشغيل المحلي.",`→ 202 {"jobId":"27bb5d64-…","status":"QUEUED","duplicate":true,…}`,{job:"QUEUED"}],
+  ["be","api","POST، رابط جديد","المهمة نفسها برابط موقّع مجدَّد","لا يُقارن sourceDownloadUrl، فهذا ما يزال تكرارًا.","→ 202, duplicate: true",{}],
+  ["be","api","POST، fileId آخر","jobId نفسه بحمولة مختلفة","قبوله بصمت سيُسقط تعليمتكم الجديدة، لذا يُرفض.",`→ 409 {"error":{"code":"CONFLICT","message":"jobId 27bb5d64-… already
+  exists with a different payload","details":{},"requestId":"d88007f9…"}}`,{}],
+  ["be","api","POST، المضيف 127.0.0.1","مصدر على مضيف محظور","عناوين الحلقة المحلية والرابط المحلي وبيانات السحابة الوصفية مرفوضة دائمًا.",`→ 422 {"error":{"code":"VALIDATION_ERROR",
+  "message":"sourceDownloadUrl host is not permitted",…}}`,{}],
+  ["be","api","POST، المخزن معطّل","تعذّر الوصول إلى مخزن المهام","الرد 503 يطلب منكم الإعادة. الرد 202 هنا سيكون كاذبًا، ولن يعمل الكتاب أبدًا.","→ 503, retry with backoff",{}]
+ ]},
+ f:{name:"أعطال الرفع والاستدعاءات",steps:[
+  ["wk","s3","PUT: 500 ثلاث مرات","التخزين يفشل ثلاث مرات","يُعاد بتأخير عشوائي؛ وتنجح المحاولة الرابعة.","→ 500, 500, 500, 200",{job:"RUNNING",pages:["RUNNING","PENDING","PENDING"]}],
+  ["wk","be","التأكيد: 503 مرتين","التأكيد يفشل مرتين","يُعاد، لذا قد يصلكم التأكيد نفسه أكثر من مرة (Q-02).","→ 503, 503, 200",{up:2}],
+  ["wk","be","PATCH: 503","استدعاء راجع يفشل","تبقى النية في صندوق الصادر وتُرسل مجددًا بتأخير متزايد. بعد 10 محاولات تُركن ويُطلق تنبيه؛ ولا يضيع الصف أبدًا.","→ 503, later 200",{ob:1,p:[[0,"ARTIFACTS_UPLOADED"]]}],
+  ["wk","be","PATCH: 401","واجهتكم تقول إن رمزنا قديم","تجديد قسري واحد، ثم إعادة واحدة.","→ 401",{}],
+  ["wk","kc","تجديد الرمز","تجديد واحد مشترك","كل مهام الصفحات المنتظرة تتشارك هذا التجديد الوحيد.","→ 200, new access_token",{token:"مجدَّد"}],
+  ["wk","be","PATCH: 200","سُلّم مرة واحدة","التشغيل المحلي مع هذه الأعطال: اكتملت 3 من 3 صفحات، ولم يُبلَغ عن أي منها مرتين، بـ 30 استدعاءً مقابل 24 بلا أعطال.","→ 200",{ob:-1,p:[[0,"REPORTED_COMPLETED"]]}]
+ ]},
+ c:{name:"توقف عامل",steps:[
+  ["wk","be","انتهت الصفحتان 1 و2","العامل الأول يُبلغ عن صفحتين","","",{job:"RUNNING",pc:3,pages:["REPORTED_COMPLETED","REPORTED_COMPLETED","RUNNING"]}],
+  ["wk","wk","توقف","العامل الأول يتوقف أثناء الصفحة 3","نفاد الذاكرة، أو نشر جديد. لا شيء يُخبر المخزن.","",{}],
+  ["db","db","انتهاء الحجز","بعد 300 ثانية ينتهي الحجز","يمكن حجز المهمة مجددًا، مع زيادة عدّاد المحاولات.","",{p:[[2,"PENDING"]]}],
+  ["wk","db","العامل الثاني يحجز","العامل الثاني يستأنف","تُتخطى الصفحات المُبلغ عنها (السجل: job.resumed) ولا يُعاد الرفع المؤكد.","",{p:[[2,"RUNNING"]]}],
+  ["wk","be","PATCH /3/completed","أُبلغ عن الصفحة 3 مرة واحدة","خانة نهائية واحدة لكل صفحة تعني أنه لا يمكن الإبلاغ عنها مرتين أبدًا، حتى عبر عمال مختلفين.","",{p:[[2,"REPORTED_COMPLETED"]],job:"COMPLETED"}],
+  ["db","be","المُسوِّي، كخط دفاع أخير","إن لم يُكملها أحد","بعد JOB_DEADLINE_SECONDS يُبلغ المُسوِّي الوحيد عن الصفحات المتبقية بالفشل، مرة واحدة، ويطلق تنبيهًا (page.force_failed).","",{}]
+ ]},
+ q:{name:"نفاد الحصة",steps:[
+  ["wk","db","الخصم: مرفوض","نفدت حصة المزوّد","PROVIDER_CALL_BUDGETS=gemini=10/86400 واستُهلكت الاستدعاءات العشرة لليوم.","",{job:"RUNNING",pc:3,pages:["REPORTED_COMPLETED","PENDING","PENDING"]}],
+  ["wk","wk","ركن الصفحتين 2 و3","الركن لا الإفشال","بلا استدعاء راجع، وتبقى الصفوف PENDING، ويُحتفظ بحجز المهمة حتى تتجدد النافذة. السجلات: page.parked وjob.deferred.","",{}],
+  ["be","api","GET /ops/budget","أحدهم يسأل لماذا توقف الكتاب","",`{"windows":[{"provider":"gemini","used":10,"remaining":0,"maxCalls":10,
+  "windowStart":"2026-12-06T00:00:00Z","windowReset":"2026-12-07T00:00:00Z"}]}`,{}],
+  ["wk","db","تجدد النافذة","عادت الحصة","يُستأنف العمل تلقائيًا. رفع الميزانية وإعادة تشغيل العمال يستأنفه أسرع.","",{p:[[1,"RUNNING"],[2,"RUNNING"]]}],
+  ["wk","be","اكتمال الصفحتين 2 و3","أُبلغ عن كل صفحة مرة واحدة","","",{p:[[1,"REPORTED_COMPLETED"],[2,"REPORTED_COMPLETED"]],job:"COMPLETED"}]
+ ]}
+};
+const ORDER=["a","b","x","d","f","c","q"];
+let cur="a",i=0,timer=null;
+const $=id=>document.getElementById(id);
+const seq=$("seq"),box=$("seqbox"),side=$("side"),tabs=$("tabs"),count=$("count");
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const lane=id=>LANES.find(l=>l[0]===id)[1];
+tabs.innerHTML=ORDER.map(k=>`<button type="button" data-k="${k}" aria-pressed="${k===cur}">${esc(S[k].name)}</button>`).join("");
+const state=()=>{const st={job:"لم تبدأ",pc:null,pages:[],ob:0,up:0,token:"لا يوجد"};for(let n=0;n<=i;n++){const m=S[cur].steps[n][6]||{};if(m.job)st.job=m.job;if(m.pc)st.pc=m.pc;if(m.token)st.token=m.token;if(m.pages)st.pages=m.pages.slice();if(m.ob)st.ob+=m.ob;if(m.up)st.up+=m.up;if(m.p)for(const[k,v]of m.p)st.pages[k]=v}return st};
+const RH=46,TOP=52;
+const draw=()=>{const steps=S[cur].steps,W=Math.max(box.clientWidth-2,560),H=TOP+steps.length*RH+20,m=54,gap=(W-2*m)/(LANES.length-1),X=id=>m+LANES.findIndex(l=>l[0]===id)*gap;
+ seq.setAttribute("width",W);seq.setAttribute("height",H);seq.setAttribute("viewBox",`0 0 ${W} ${H}`);
+ let h=`<defs>${[["on","var(--hot)"],["past","var(--ink)"],["fut","#a9a9b6"]].map(([k,c])=>`<marker id="sa-${k}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="${c}"/></marker>`).join("")}</defs>`;
+ const pw=Math.min(92,gap-6);LANES.forEach(([id,n],k)=>{const x=m+k*gap,me=id==="be";h+=`<line x1="${x}" y1="36" x2="${x}" y2="${H}" stroke="var(--rule)" stroke-width="1.5"/><rect x="${x-pw/2}" y="6" width="${pw}" height="28" rx="14" fill="${me?"var(--mark)":"var(--code)"}"/><text x="${x}" y="25" text-anchor="middle" font-size="12.5" font-weight="700" style="fill:${me?"#fff":"var(--ink)"}">${n}</text>`});
+ steps.forEach((s,n)=>{const y=TOP+n*RH+22,x1=X(s[0]),x2=X(s[1]),on=n===i,past=n<i,col=on?"var(--hot)":past?"var(--ink)":"#a9a9b6",sw=on?3:1.5,tcol=on||past?"var(--ink)":"var(--mute)",mk=`url(#sa-${on?"on":past?"past":"fut"})`,lbl=`${n+1}. ${esc(s[2])}`,fw=on?700:400;
+  h+=`<g class="row${on?" on":""}" data-n="${n}"><rect x="0" y="${y-22}" width="${W}" height="${RH}" fill="${on?"color-mix(in srgb,var(--mark) 10%,transparent)":"transparent"}"/>`;
+  if(x1===x2){const right=x1+150<W;const dx=right?34:-34;h+=`<path d="M${x1},${y-4}h${dx}v14h${-dx+(right?2:-2)}" fill="none" stroke="${col}" stroke-width="${sw}" marker-end="${mk}"/><text class="t" x="${x1+(right?40:-40)}" y="${y+6}" text-anchor="${right?"start":"end"}" style="fill:${tcol}" font-weight="${fw}">${lbl}</text>`}
+  else{const d=x2>x1?-6:6,mid=(x1+x2)/2;h+=`<line x1="${x1}" y1="${y+4}" x2="${x2+d}" y2="${y+4}" stroke="${col}" stroke-width="${sw}" ${s[0]==="api"&&s[1]==="be"?'stroke-dasharray="5 4"':""} marker-end="${mk}"/><text class="t" x="${mid}" y="${y-4}" text-anchor="middle" style="fill:${tcol}" font-weight="${fw}">${lbl}</text>`}
+  h+=`</g>`});
+ seq.innerHTML=h};
+const short=p=>({REPORTED_COMPLETED:"تمت",REPORTED_FAILED:"فشلت",ARTIFACTS_UPLOADED:"رُفعت",RUNNING:"قيد التنفيذ",PENDING:"بالانتظار"})[p]||p;
+const panel=()=>{const s=S[cur].steps[i],st=state();
+ side.innerHTML=`<div><span class="who">من ${esc(lane(s[0]))} إلى ${esc(lane(s[1]))}</span><h3>${i+1}. ${esc(s[3])}</h3>${s[4]?`<p style="margin:0">${esc(s[4])}</p>`:""}</div>${s[5]?`<pre>${esc(s[5])}</pre>`:""}
+ <div class="st"><span class="mute">المهمة</span><b>${esc(st.job)}</b><span class="mute">pagesCount</span><span>${st.pc??"لم يُرسل"}</span><span class="mute">الصفحات</span><div class="cells">${st.pages.length?st.pages.map((p,k)=>`<span class="cell c-${p}">صفحة ${k+1}: ${esc(short(p))}</span>`).join(""):"<span class='mute'>لا سجل بعد</span>"}</div><span class="mute">الصادر</span><span>${st.ob} بالانتظار</span><span class="mute">الرفع</span><span>${st.up} مؤكدة</span><span class="mute">الرمز</span><span>${esc(st.token)}</span></div>`;
+ count.textContent=`الخطوة ${i+1} من ${S[cur].steps.length}`;
+ $("prev").disabled=i===0;$("next").disabled=i===S[cur].steps.length-1};
+const reduce=matchMedia("(prefers-reduced-motion: reduce)");
+const show=(scroll=true)=>{draw();panel();if(scroll){box.scrollTo({top:Math.max(0,TOP+i*RH-box.clientHeight/2+RH),behavior:reduce.matches?"auto":"smooth"})}};
+const stop=()=>{clearInterval(timer);timer=null;$("play").textContent="تشغيل"};
+const go=n=>{i=Math.max(0,Math.min(S[cur].steps.length-1,n));show()};
+$("next").onclick=()=>{stop();go(i+1)};
+$("prev").onclick=()=>{stop();go(i-1)};
+$("reset").onclick=()=>{stop();go(0)};
+$("play").onclick=()=>{if(timer){stop();return}if(i>=S[cur].steps.length-1)i=-1;$("play").textContent="إيقاف مؤقت";timer=setInterval(()=>{if(i>=S[cur].steps.length-1){stop();return}go(i+1)},1800)};
+tabs.onclick=e=>{const b=e.target.closest("button");if(!b)return;stop();cur=b.dataset.k;i=0;for(const t of tabs.children)t.setAttribute("aria-pressed",String(t===b));show()};
+seq.addEventListener("click",e=>{const g=e.target.closest(".row");if(g){stop();go(+g.dataset.n)}});
+document.addEventListener("keydown",e=>{const r=$("demo").getBoundingClientRect();if(r.bottom<0||r.top>innerHeight)return;if(e.key==="ArrowLeft"){e.preventDefault();stop();go(i+1)}else if(e.key==="ArrowRight"){e.preventDefault();stop();go(i-1)}else if(e.key===" "&&!e.target.closest("button,a")){e.preventDefault();$("play").click()}});
+const seqObserver=new ResizeObserver(()=>draw());seqObserver.observe(box);
+show(false);
+
+/* copy buttons */
+for(const c of document.querySelectorAll(".code")){const b=document.createElement("button");b.type="button";b.textContent="نسخ";b.onclick=()=>{navigator.clipboard.writeText(c.querySelector("pre").textContent).then(()=>{b.textContent="نُسخ";setTimeout(()=>{b.textContent="نسخ"},1500)}).catch(()=>{b.textContent="حدّد وانسخ"})};c.appendChild(b)}
+
+/* contents rail follows the reader */
+const links=[...document.querySelectorAll("#toc a")];
+const tocObserver=new IntersectionObserver(es=>{for(const en of es){if(en.isIntersecting){for(const a of links)a.classList.toggle("on",a.getAttribute("href")==="#"+en.target.id)}}},{rootMargin:"-30% 0px -60% 0px"});
+for(const s of document.querySelectorAll("main>section"))tocObserver.observe(s);
+
+/* read-along line in the hero: the one moving thing on the page */
+const words=[...document.querySelectorAll("#readline span")],T=[[0,420],[420,1180],[1180,1900],[1900,2240],[2240,2960],[2960,3800]];
+let w=0;const light=()=>{words.forEach((el,k)=>el.classList.toggle("on",k===w));$("rid").textContent=`p003w${String(w).padStart(3,"0")}`;$("rt").textContent=`من ${T[w][0]} إلى ${T[w][1]} ملّي ثانية`};
+light();
+if(!reduce.matches)setInterval(()=>{w=(w+1)%words.length;light()},900);
+}
+</script>
+</body>
+</html>
