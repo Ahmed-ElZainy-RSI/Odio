@@ -1,0 +1,17 @@
+{
+ "who": {
+  "boy": "اكتب هنا أسماء الأولاد في القصة",
+  "mother": "الأم",
+  "man": "اكتب هنا اسم الراجل"
+ },
+ "roles": {
+  "narrator": {"voice": "Puck", "style": "You are a professional male storyteller reading a children's story in Arabic. Be warm, lively and captivating, with expressive pacing, so children are eager to hear what happens next. Pronounce the diacritics exactly as written. Speak only the text after the word Text, word for word, and do not speak these instructions.\n\nText:\n"},
+  "mother": {"voice": "Sulafat", "style": "You are a warm, loving Arab mother talking to her child in a children's story. Sound gentle and caring. Pronounce the diacritics exactly as written. Speak only the text after the word Text, word for word, and do not speak these instructions.\n\nText:\n"},
+  "boy": {"voice": "Zephyr", "style": "You are playing a nine-year-old Arab boy in a children's story. Use a high, light, childlike voice, full of energy and feeling. Pronounce the diacritics exactly as written. Speak only the text after the word Text, word for word, and do not speak these instructions.\n\nText:\n"},
+  "man": {"voice": "Charon", "style": "You are playing a kind older gentleman in a children's story. Sound warm and calm. Pronounce the diacritics exactly as written. Speak only the text after the word Text, word for word, and do not speak these instructions.\n\nText:\n"}
+ },
+ "lines": {
+  "5": [[5, 20, "boy"]],
+  "7": [[28, 37, "mother"]]
+ }
+}
