@@ -20,7 +20,7 @@ CAST = {"roles": {"narrator": {"voice": "Puck", "style": "tell: "}, "mother": {"
 def page(tmp_path, monkeypatch):
     sent = []
 
-    def fake_synthesize(client, text, voice, style=""):
+    def fake_synthesize(client, text, voice, style="", seed=None, temperature=None):
         sent.append((voice, style, text))
         return b"\0\0" * 24000, 1000.0  # every stretch lasts a second
 

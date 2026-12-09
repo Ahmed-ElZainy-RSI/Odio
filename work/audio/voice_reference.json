@@ -1,0 +1,99 @@
+{
+ "book": "الأمانة",
+ "version": 1,
+ "roles": {
+  "boy": {
+   "voice": "Leda",
+   "style": "You are a real eight-year-old Arab boy, not an adult imitating a child. Speak with a small, high, light child's voice, quick and natural, a little breathless and excited, the way a young boy really talks. Pronounce the diacritics exactly as written. Speak only the text after the word Text, word for word, and do not speak these instructions.\n\nText:\n",
+   "f0_hz": 244.9,
+   "level_db": -15.81,
+   "takes": [
+    "boy-1-36d8b7ad60a8.wav"
+   ]
+  },
+  "boy2": {
+   "voice": "Zephyr",
+   "style": "You are a real ten-year-old Arab boy, not an adult imitating a child. Speak with a small, high, light child's voice, quick and natural, a little breathless and excited, the way a young boy really talks. Pronounce the diacritics exactly as written. Speak only the text after the word Text, word for word, and do not speak these instructions.\n\nText:\n",
+   "f0_hz": 324.3,
+   "level_db": -15.7,
+   "takes": [
+    "boy2-1-94557437fbc7.wav"
+   ]
+  },
+  "girl": {
+   "voice": "Autonoe",
+   "style": "You are playing a kind thirteen-year-old Arab girl in a children's story, the big sister. Sound bright and friendly. Pronounce the diacritics exactly as written. Speak only the text after the word Text, word for word, and do not speak these instructions.\n\nText:\n",
+   "f0_hz": 266.7,
+   "level_db": -14.61,
+   "takes": [
+    "girl-1-4bc16f90b874.wav"
+   ]
+  },
+  "little_girl": {
+   "voice": "Laomedeia",
+   "style": "You are playing a cheerful six-year-old Arab girl in a children's story. Use a small, high, excited childlike voice. Pronounce the diacritics exactly as written. Speak only the text after the word Text, word for word, and do not speak these instructions.\n\nText:\n",
+   "f0_hz": 436.4,
+   "level_db": -12.74,
+   "takes": [
+    "little_girl-1-2c287bd3bfb6.wav"
+   ]
+  },
+  "man": {
+   "voice": "Charon",
+   "style": "You are playing a kind, generous, wealthy older gentleman in a children's story. Sound warm and grateful. Pronounce the diacritics exactly as written. Speak only the text after the word Text, word for word, and do not speak these instructions.\n\nText:\n",
+   "f0_hz": 190.5,
+   "level_db": -15.73,
+   "takes": [
+    "man-1-31dea3de4c37.wav"
+   ]
+  },
+  "man2": {
+   "voice": "Alnilam",
+   "style": "You are playing a firm but fair male teacher in a children's story. Sound clear and serious. Pronounce the diacritics exactly as written. Speak only the text after the word Text, word for word, and do not speak these instructions.\n\nText:\n",
+   "f0_hz": 137.9,
+   "level_db": -15.66,
+   "takes": [
+    "man2-1-bca1a485e60c.wav"
+   ]
+  },
+  "man3": {
+   "voice": "Algenib",
+   "style": "You are playing a friendly shopkeeper in a children's story. Sound thoughtful and honest. Pronounce the diacritics exactly as written. Speak only the text after the word Text, word for word, and do not speak these instructions.\n\nText:\n",
+   "f0_hz": 153.0,
+   "level_db": -17.52,
+   "takes": [
+    "man3-1-ac596ad02934.wav"
+   ]
+  },
+  "mother": {
+   "voice": "Achernar",
+   "style": "You are a warm, loving Arab mother in her thirties talking to her child in a children's story. Soft, tender, caring, a little slower, clearly a woman's voice. Pronounce the diacritics exactly as written. Speak only the text after the word Text, word for word, and do not speak these instructions.\n\nText:\n",
+   "f0_hz": 210.5,
+   "level_db": -20.16,
+   "takes": [
+    "mother-1-11299765faf6.wav"
+   ]
+  },
+  "teacher": {
+   "voice": "Vindemiatrix",
+   "style": "You are a kind school teacher talking to two pupils in a children's story. Sound friendly and clear. Pronounce the diacritics exactly as written. Speak only the text after the word Text, word for word, and do not speak these instructions.\n\nText:\n",
+   "f0_hz": 218.2,
+   "level_db": -14.53,
+   "takes": [
+    "teacher-1-14d1ae3222b5.wav"
+   ]
+  },
+  "narrator": {
+   "voice": "Puck",
+   "style": "You are a professional male storyteller reading a children's story in Arabic. Be warm, lively and captivating, with expressive pacing, so children are eager to hear what happens next. Pronounce the diacritics exactly as written. Speak only the text after the word Text, word for word, and do not speak these instructions.\n\nText:\n",
+   "f0_hz": 141.2,
+   "level_db": -20.67,
+   "takes": [
+    "narrator-1-f87ac4297df1.wav",
+    "narrator-2-f6c4f2f60f01.wav",
+    "narrator-3-554d30d5106b.wav",
+    "narrator-4-beffadd4c3da.wav"
+   ]
+  }
+ }
+}

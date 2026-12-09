@@ -25,13 +25,20 @@ class NoAudioReturned(RuntimeError):
     """The model answered with no audio. Not a bug here: retried, then the page fails alone."""
 
 
-def synthesize(client: genai.Client, text: str, voice: str = VOICE, style: str = ""):
+def synthesize(client: genai.Client, text: str, voice: str = VOICE, style: str = "",
+               seed: int | None = None, temperature: float | None = None):
     """Returns (pcm_bytes, duration_ms). `style` is how to read, sent ahead of the text.
+
+    `seed` / `temperature` are passed to the model when given (the cast reader gives each role a
+    fixed seed, so a character is sampled the same way on every page); None leaves the model default.
 
     The preview model sometimes answers an ordinary request with an empty candidate (0 output
     tokens), and the same text then works, so an empty answer is tried again.
     """
-    for _ in range(MAX_ATTEMPTS):
+    for attempt in range(MAX_ATTEMPTS):
+        # an empty answer is tried again with the next seed: the same seed gives the same empty answer
+        sampling = {k: v for k, v in (("seed", None if seed is None else seed + attempt),
+                                      ("temperature", temperature)) if v is not None}
         ratelimit.acquire("gemini", MODEL)
         resp = client.models.generate_content(
             model=MODEL,
@@ -43,6 +50,7 @@ def synthesize(client: genai.Client, text: str, voice: str = VOICE, style: str =
                         prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=voice)
                     )
                 ),
+                **sampling,
             ),
         )
         units = usage.gemini_units(resp)

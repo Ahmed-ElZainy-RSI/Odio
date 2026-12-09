@@ -15,10 +15,14 @@ import re
 import unicodedata
 
 LETTERS = re.compile(r"[^ء-ي]")
+# Whisper writes a word the common way, the book prints it its own way: «فى»/«في», «أ»/«ا», «ة»/«ه».
+# Matched as one, so the word is timed where it was heard instead of interpolated (+1% anchored
+# tokens over the voiced books, 2026-12-07).
+SPELLING = str.maketrans("أإآٱىة", "اااايه")
 
 
 def key(s: str) -> str:
-    return LETTERS.sub("", unicodedata.normalize("NFC", s))
+    return LETTERS.sub("", unicodedata.normalize("NFC", s)).translate(SPELLING)
 
 
 def _sanitise(hume_words):

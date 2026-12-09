@@ -55,6 +55,7 @@ docs/pipeline-vs-walidapro-report.md     the comparison behind the walidapro fea
 | 033 | [retire-walidapro-duplicates](033-retire-walidapro-duplicates/) | cleanup | ✅ done: whole folder removed | 022, 030 | — |
 | 034 | [review-in-context](034-review-in-context/) | CLI review | ✅ done | 017, 018 | free (text on disk) |
 | 035 | [qiyami-books-ocr](035-qiyami-books-ocr/) | OCR deliverable (`tools/qiyami/`) | ✅ done | — | 5 Gemini-Flash calls/page |
+| 037 | [cast-voices-auto-attribution](037-cast-voices-auto-attribution/) | TTS (cast) | P1 draft | 001, 008, 025 | ~2 text calls/page + 1/book (≈ $0.15/book, projection) |
 
 ## Suggested build order
 

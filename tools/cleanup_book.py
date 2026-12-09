@@ -8,7 +8,8 @@ Three steps, every removal logged in <book>/cleanup_report.json:
      series") keeps its page image but
      its OCR text is emptied (tokens = [], "cover": true): no text, no audio. The removed words are logged.
      The table-of-contents page keeps only the book title and the contents list: the series name above it and
-     the colophon below it (translation credit, publisher, legal deposit, ISBN, rights, edition) are removed.
+     the colophon below it (translation credit, publisher, legal deposit, ISBN, rights, edition) are removed,
+     and the list is put in reading order: each title, then its pages, lowest first (pipeline/toc.py).
   2. Content pages lose their running headers/footers: the series name, a story title repeated as a
      footer at the end of a page (titles are read from the table of contents), page numbers and «|».
   3. Out-of-context tokens anywhere on a content page: Latin-script words, a standalone «|», and
@@ -110,6 +111,28 @@ def clean_toc(rec: dict, series: list[list[str]]) -> list[dict]:
     return removed
 
 
+AUDIO_FIELDS = ("audio", "duration_ms", "whisper_words", "bind_report", "cast", "tts", "voice", "align")
+
+
+def toc_reading_order(rec: dict, cast_lines: list) -> dict:
+    """Reorder the contents list to title -> pages (pipeline/toc.py). A page that was already voiced
+    loses its audio fields and timings and goes back to 'diacritised', so the next TTS run speaks it
+    in the new order (its old wav would no longer match the words). A page a cast.json assigns lines
+    to is left alone: those lines point at token positions."""
+    from pipeline.toc import reading_order
+    if cast_lines:
+        return {"changed": False, "why": "cast.json has lines on this page (token positions)"}
+    rec["tokens"], order = reading_order(rec["tokens"])
+    if order["changed"] and rec.get("status") == "spoken":
+        for t in rec["tokens"]:
+            t.pop("t", None), t.pop("t_src", None)
+        for k in AUDIO_FIELDS:
+            rec.pop(k, None)
+        rec["status"] = "diacritised"
+        order["needs_tts"] = True
+    return order
+
+
 def toc_titles(records: list[dict]) -> list[list[str]]:
     """Story titles from a table of contents: the word runs between 'N - M' page ranges, in either order
     ("title 2 - 6" or "6 - 2 title"), up to the colophon."""
@@ -130,7 +153,7 @@ def toc_titles(records: list[dict]) -> list[list[str]]:
 
 
 # ---------- steps 2 + 3: tokens on content pages ----------
-LEADER = re.compile(r"[.…·_]{5,}")  # a dotted leader; «...» ending a sentence is punctuation
+LEADER = re.compile(r"[.…·_]{10,}")  # an index leader; «.....» inside a sentence is punctuation  # a dotted leader; «...» ending a sentence is punctuation
 
 
 def is_latin(t: dict) -> bool:
@@ -219,7 +242,7 @@ def clean_page(rec: dict, series: list[list[str]], titles: list[list[str]], edge
         while j > 0:
             if toks[j - 1]["txt"].strip() == "|":
                 pass
-            elif re.fullmatch(r"\d{1,3}", words[j - 1]) and not num:
+            elif re.fullmatch(r"\d{1,3}", toks[j - 1]["txt"].strip()) and not num:  # «[الحجر: 85].» is a citation
                 num = True
             else:
                 break
@@ -322,7 +345,14 @@ def rebuild(book_dir: Path) -> None:
         embed_images(build_check(book_dir, pdf), "check_pages", 2000)
     else:
         print(f"source PDF {rec['source_pdf']!r} not under books/: ocr_check.html not rebuilt")
-    embed_images(build_reader.build(book_dir, preview=True), "pages", 1400)
+    # a voiced book keeps its audio: the preview build (no audio) is only for books not voiced yet
+    voiced = any(json.loads(f.read_text(encoding="utf-8")).get("status") == "spoken"
+                 and json.loads(f.read_text(encoding="utf-8")).get("voice") not in (None, "silence")
+                 for f in book_dir.glob("p[0-9][0-9][0-9].json"))
+    embed_images(build_reader.build(book_dir, preview=not voiced), "pages", 1400)
+    if voiced:
+        print("  voiced book: to put the audio inside reader.html again, run "
+              f"python work/audio/embed_audio.py \"{book_dir}\"")
 
 
 def main():
@@ -396,10 +426,16 @@ def main():
         academic_pages = content
     if a.covers_only or a.academic:
         tocs, content = {}, {}
+    cast_file = book_dir / "cast.json"
+    cast_lines = json.loads(cast_file.read_text(encoding="utf-8")).get("lines", {}) if cast_file.exists() else {}
+    report["reordered"] = {}
     for f, rec in tocs.items():
         removed = clean_toc(rec, series)
         if removed:
             report["removed_tokens"][rec["page"]] = removed
+        order = toc_reading_order(rec, cast_lines.get(str(rec["page"]), []))
+        if order["changed"] or order.get("why", "").startswith("cast.json"):
+            report["reordered"][rec["page"]] = order
     edges = edge_phrases([nwords(r["tokens"]) for r in content.values()])
     edges = {p for p in edges if list(p) not in titles}
     report["edge_phrases"] = [" ".join(p) for p in edges]
@@ -424,14 +460,22 @@ def main():
 
     for n, h in report["review"].items():
         print(f"  page {n:>3} REVIEW (kept): " + "; ".join(h))
+    for n, o in report["reordered"].items():
+        print(f"  page {n:>3} CONTENTS -> title, then pages: {o}")
     if a.dry_run:
         print("dry run: nothing changed")
         return
-    changed = set(map(str, report["removed_tokens"])) | set(map(str, report["fixed_tokens"]))
+    from pipeline.records import write_record
+    changed = (set(map(str, report["removed_tokens"])) | set(map(str, report["fixed_tokens"]))
+               | {str(n) for n, o in report["reordered"].items() if o["changed"]})
     for f, rec in {**content, **tocs, **covers, **academic_pages}.items():
         if str(rec["page"]) in changed:
             rec["box_fit"] = {"fitted": sum("box" in t for t in rec["tokens"]), "total": len(rec["tokens"])}
-            f.write_text(json.dumps(rec, ensure_ascii=False, indent=1), encoding="utf-8")
+            write_record(f, rec)
+    revoice = [n for n, o in report["reordered"].items() if o.get("needs_tts")]
+    if revoice:
+        print(f"  pages {revoice} need TTS again (paid): "
+              f"python work/audio/run_books.py \"{book_dir}\"")
     rpt = book_dir / "cleanup_report.json"
     old = json.loads(rpt.read_text(encoding="utf-8")) if rpt.exists() else []
     old = old if isinstance(old, list) else [old]

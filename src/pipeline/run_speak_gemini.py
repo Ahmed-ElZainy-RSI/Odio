@@ -23,6 +23,7 @@ from google import genai
 from pipeline import failures, timing, usage
 from pipeline.records import write_record
 from pipeline.speak import bind
+from pipeline.speech_form import digest, spoken
 from pipeline.tts_gemini import synthesize, VOICE, MODEL, SAMPLE_RATE
 from pipeline.align_whisper import align_words
 
@@ -40,7 +41,7 @@ def do_page(client, path, audio_dir, voice):
         print(f"  p{rec['page']:03d}  already done, skipping")
         return
 
-    text = " ".join(t["txt"] for t in rec["tokens"])
+    text = spoken(rec["tokens"])  # `say` where the printed marks are a typo (speech_form.py)
     with timing.step("tts") as tts_t:
         pcm, duration_ms = synthesize(client, text, voice)
 
@@ -51,6 +52,8 @@ def do_page(client, path, audio_dir, voice):
 
     with timing.step("align") as align_t:
         words = align_words(wav)
+    for t in rec["tokens"]:  # timings of earlier audio would survive wherever the aligner hears nothing
+        t.pop("t", None), t.pop("t_src", None)
     tokens, report = bind(rec["tokens"], words, int(duration_ms))
 
     rec.update({"tokens": tokens, "tts": f"gemini:{MODEL}", "voice": voice,
@@ -58,7 +61,7 @@ def do_page(client, path, audio_dir, voice):
                 "align": "forced-whisper-small",
                 "duration_ms": int(duration_ms),
                 "audio": f"audio/p{rec['page']:03d}.wav",
-                "bind_report": report, "status": "spoken"})
+                "bind_report": report, "status": "spoken", "spoken_sha": digest(tokens)})
     write_record(path, rec)
     print(f"  p{rec['page']:03d}  audio {duration_ms/1000:>6.2f}s  "
           f"whisper {report['hume_timestamps']:>3} words -> {report['anchored']:>3} anchored + "

@@ -81,6 +81,17 @@
       "type": "integer",
       "minimum": 0
     },
+    "spoken_sha": {
+      "description": "Fingerprint of the text the audio says (speech_form.digest); differs from the tokens when the audio is stale.",
+      "type": "string"
+    },
+    "voice_check": {
+      "description": "Per cast stretch: median pitch, the role's reference and the drift in semitones (pipeline/voice_check.py).",
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
     "bind_report": {
       "type": "object",
       "properties": {
@@ -166,6 +177,14 @@
           "pattern": "^\\S+$"
         },
         "ocr_txt": {
+          "type": "string"
+        },
+        "say": {
+          "description": "What the TTS says when the printed marks are a typo (pipeline/speech_form.py). Same letters as txt; the reader still shows txt.",
+          "type": "string",
+          "pattern": "^\\S+$"
+        },
+        "say_why": {
           "type": "string"
         },
         "fixes": {

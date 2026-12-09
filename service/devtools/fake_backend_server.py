@@ -90,6 +90,28 @@ def build(
             return Response(status_code=404, content=b"no such upload")
         return Response(content=upload["received"], media_type=upload["content_type"])
 
+    @fake.app.get("/_pages")
+    async def pages() -> dict[str, Any]:
+        """Page -> {artifactType: fileId}, from the latest `completed` report of each page."""
+        return {"pages": _page_artifacts(fake)}
+
+    @fake.app.get("/_page/{page_number}/{artifact_type}")
+    async def page_artifact(page_number: int, artifact_type: str) -> Response:
+        """The bytes of one page's artifact, e.g. `/_page/3/Text` or `/_page/3/Image`."""
+        artifact_type = artifact_type.strip()  # a URL pasted with a trailing newline
+        by_type = _page_artifacts(fake).get(str(page_number), {})
+        wanted = next((t for t in by_type if t.lower() == artifact_type.lower()), None)
+        upload = fake.uploads.get(by_type[wanted]) if wanted else None
+        if upload is None or upload["received"] is None:
+            return Response(
+                status_code=404,
+                content=f"no {artifact_type} reported for page {page_number}".encode(),
+            )
+        media = upload["content_type"]
+        if media.startswith("text/") or media == "application/json":
+            media += "; charset=utf-8"
+        return Response(content=upload["received"], media_type=media)
+
     @fake.app.post("/_faults")
     async def faults(request: Request) -> dict[str, Any]:
         """Inject a fault at runtime, e.g. {"put_status": 500, "put_failures": 2}.
@@ -130,6 +152,20 @@ def _reports(fake: FakeBackend) -> dict[str, str]:
         key = str(page)
         out[key] = kind if key not in out else f"{out[key]}+{kind} (DOUBLE REPORT)"
     return out
+
+
+def _page_artifacts(fake: FakeBackend) -> dict[str, dict[str, str]]:
+    """Page -> {artifactType: fileId}; a later `completed` report replaces an earlier one."""
+    out: dict[str, dict[str, str]] = {}
+    for _job, page, kind, payload in fake.page_reports:
+        if kind != "completed" or not isinstance(payload, dict):
+            continue
+        out[str(page)] = {
+            a["artifactType"]: a["fileId"]
+            for a in payload.get("artifacts", [])
+            if isinstance(a, dict) and "artifactType" in a and "fileId" in a
+        }
+    return dict(sorted(out.items(), key=lambda kv: int(kv[0])))
 
 
 def _plain(value: object) -> object:
