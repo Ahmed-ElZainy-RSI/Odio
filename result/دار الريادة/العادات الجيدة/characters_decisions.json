@@ -1,0 +1,23 @@
+{
+ "characters": {
+  "child_dfeca0": {"gender": "male"}
+ },
+ "new_characters": {
+  "magic_tree": {"name": "الشجرة السحرية", "gender": "female", "age_group": "adult", "role": "tree", "first": "p009w018"}
+ },
+ "lines": [
+  {"first": "p004w013", "speaker": "father_e241c0", "note": "صرخ والد سيف"},
+  {"first": "p005w024", "speaker": "father_e241c0", "note": "انزعج والد سيف كثيرًا وقال لوالده بصوت فظ: Saif's father, not the grandfather"},
+  {"first": "p009w023", "speaker": "magic_tree", "note": "سمعا صوتًا «أنا شجرة سحرية»"},
+  {"first": "p010w018", "speaker": "narrator", "note": "توسلا للشجرة: both boys"},
+  {"first": "p011w019", "speaker": "magic_tree", "note": "قالت الشجرة مرة أخرى"},
+  {"first": "p011w035", "speaker": "narrator", "note": "قال الولدان: both boys"},
+  {"first": "p012w002", "last": "p012w008", "speaker": "magic_tree", "note": "قالت الشجرة; the quote is not closed: «فجأة لمع ضوء...» and the moral are narration"},
+  {"first": "p014w012", "kind": "thought", "speaker": "child_f3accd", "note": "فجأة تذكر: Magdy to himself"},
+  {"first": "p015w013", "kind": "thought", "speaker": "child_f3accd", "note": "تذكر مرة أخرى النبتة: Magdy to himself"},
+  {"first": "p016w015", "speaker": "father_98c05c", "note": "استغرب والده"},
+  {"first": "p021w010", "speaker": "child_b1ad6b", "note": "عندما فتحت أميرة حقيبتها... صرخت"},
+  {"first": "p024w008", "last": "p024w035", "speaker": "teacher_1915f5", "note": "«ألا تذكر المقولة: العمل طوال الوقت...» is still the teacher talking"},
+  {"first": "p025w006", "speaker": "child_afe023", "note": "جرى صلاح... ونادى. The OCR glued «الكرة».منذ» into one word, so «منذ» stays in this line"}
+ ]
+}

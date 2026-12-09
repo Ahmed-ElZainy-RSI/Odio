@@ -1,0 +1,76 @@
+{
+ "characters": {
+  "child_c86298": {
+   "gender": "male"
+  },
+  "child_77ec81": {
+   "gender": "male"
+  }
+ },
+ "lines": [
+  {
+   "first": "p004w023",
+   "speaker": "child_dfeca0",
+   "note": "قال يوسف"
+  },
+  {
+   "first": "p005w024",
+   "speaker": "narrator",
+   "note": "فصرخ الأولاد: a group"
+  },
+  {
+   "first": "p011w018",
+   "speaker": "narrator",
+   "note": "قدم له شاكر ورامي ألوانهما قائلين: two together"
+  },
+  {
+   "first": "p012w011",
+   "speaker": "teacher_280408",
+   "note": "شاهد السيد ناجي... وقال لهم بود"
+  },
+  {
+   "first": "p015w029",
+   "speaker": "child_a1b7a6",
+   "note": "نادى والده معترضًا «أبي...»: Rami calls his father"
+  },
+  {
+   "first": "p017w004",
+   "speaker": "narrator",
+   "note": "دعا هاني وسمير رامي: two together"
+  },
+  {
+   "first": "p019w007",
+   "speaker": "child_0d497b",
+   "note": "قال محمد"
+  },
+  {
+   "first": "p020w013",
+   "speaker": "child_c86298",
+   "note": "بدأ ياسر يلعب بكرته... وناداهما"
+  },
+  {
+   "first": "p021w012",
+   "speaker": "narrator",
+   "note": "والدا ياسر أتيا وسألا: both parents"
+  },
+  {
+   "first": "p022w007",
+   "speaker": "narrator",
+   "note": "فقال والدا أحمد ومحمد: both parents"
+  },
+  {
+   "first": "p024w006",
+   "last": "p024w010",
+   "kind": "direct",
+   "speaker": "child_464ab5",
+   "note": "the quote is not closed after «سمسم؟»: Maryam's question"
+  },
+  {
+   "first": "p024w018",
+   "last": "p024w028",
+   "speaker": "child_464ab5",
+   "add": true,
+   "note": "قالت لها مريم «دعينا نكون صديقتين...»"
+  }
+ ]
+}

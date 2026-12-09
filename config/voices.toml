@@ -1,0 +1,220 @@
+# Voice registry for cast books (spec 038): one slot = one cast.json role = one fixed Gemini TTS voice + style.
+# Read by src/pipeline/characters/voices.py. A character keeps its slot for the whole book (voice_mapping.json);
+# slots are reused by different characters only across different stories of a collection, never inside one story.
+#
+# The ten slots marked auditioned = true are the roles of «الأمانة» as voiced on 2026-12-07 (voices chosen by ear
+# on 2026-12-03: narrator Puck, mother Achernar, boy Leda, boy2 Zephyr; woman3 Sulafat was the first mother voice).
+# Slots with auditioned = false have a voice nobody has listened to yet: listen before a paid run.
+# Every style ends with the guard sentence proven on «الأمانة», so the model does not read the instructions aloud.
+
+[[slot]]
+slot = "narrator"
+voice = "Puck"
+gender = "male"
+age_group = "adult"
+kind = "narrator"
+prefer_roles = []
+auditioned = true
+style = "You are a professional male storyteller reading a children's story in Arabic. Be warm, lively and captivating, with expressive pacing, so children are eager to hear what happens next. Pronounce the diacritics exactly as written. Speak only the text after the word Text, word for word, and do not speak these instructions.\n\nText:\n"
+
+[[slot]]
+slot = "boy"
+voice = "Leda"
+gender = "male"
+age_group = "child"
+kind = "child"
+prefer_roles = ["child", "brother"]
+auditioned = true
+style = "You are a real eight-year-old Arab boy, not an adult imitating a child. Speak with a small, high, light child's voice, quick and natural, a little breathless and excited, the way a young boy really talks. Pronounce the diacritics exactly as written. Speak only the text after the word Text, word for word, and do not speak these instructions.\n\nText:\n"
+
+[[slot]]
+slot = "boy2"
+voice = "Zephyr"
+gender = "male"
+age_group = "child"
+kind = "child"
+prefer_roles = ["child", "brother"]
+auditioned = true
+style = "You are a real ten-year-old Arab boy, not an adult imitating a child. Speak with a small, high, light child's voice, quick and natural, a little breathless and excited, the way a young boy really talks. Pronounce the diacritics exactly as written. Speak only the text after the word Text, word for word, and do not speak these instructions.\n\nText:\n"
+
+[[slot]]
+slot = "girl"
+voice = "Autonoe"
+gender = "female"
+age_group = "child"
+kind = "child"
+prefer_roles = ["sister", "child"]
+auditioned = true
+style = "You are playing a kind thirteen-year-old Arab girl in a children's story, the big sister. Sound bright and friendly. Pronounce the diacritics exactly as written. Speak only the text after the word Text, word for word, and do not speak these instructions.\n\nText:\n"
+
+[[slot]]
+slot = "little_girl"
+voice = "Laomedeia"
+gender = "female"
+age_group = "child"
+kind = "child"
+prefer_roles = ["child", "sister"]
+auditioned = true
+style = "You are playing a cheerful six-year-old Arab girl in a children's story. Use a small, high, excited childlike voice. Pronounce the diacritics exactly as written. Speak only the text after the word Text, word for word, and do not speak these instructions.\n\nText:\n"
+
+[[slot]]
+slot = "mother"
+voice = "Achernar"
+gender = "female"
+age_group = "adult"
+kind = "adult"
+prefer_roles = ["mother", "grandmother"]
+auditioned = true
+style = "You are a warm, loving Arab mother in her thirties talking to her child in a children's story. Soft, tender, caring, a little slower, clearly a woman's voice. Pronounce the diacritics exactly as written. Speak only the text after the word Text, word for word, and do not speak these instructions.\n\nText:\n"
+
+[[slot]]
+slot = "teacher"
+voice = "Vindemiatrix"
+gender = "female"
+age_group = "adult"
+kind = "adult"
+prefer_roles = ["teacher", "principal", "doctor", "neighbour", "elder"]
+auditioned = true
+style = "You are a kind school teacher talking to two pupils in a children's story. Sound friendly and clear. Pronounce the diacritics exactly as written. Speak only the text after the word Text, word for word, and do not speak these instructions.\n\nText:\n"
+
+[[slot]]
+slot = "man"
+voice = "Charon"
+gender = "male"
+age_group = "adult"
+kind = "adult"
+prefer_roles = ["father", "adult", "grandfather", "king", "lion"]
+auditioned = true
+style = "You are playing a kind, generous, wealthy older gentleman in a children's story. Sound warm and grateful. Pronounce the diacritics exactly as written. Speak only the text after the word Text, word for word, and do not speak these instructions.\n\nText:\n"
+
+[[slot]]
+slot = "man2"
+voice = "Alnilam"
+gender = "male"
+age_group = "adult"
+kind = "adult"
+prefer_roles = ["teacher", "principal", "coach", "adult", "guard"]
+auditioned = true
+style = "You are playing a firm but fair male teacher in a children's story. Sound clear and serious. Pronounce the diacritics exactly as written. Speak only the text after the word Text, word for word, and do not speak these instructions.\n\nText:\n"
+
+[[slot]]
+slot = "man3"
+voice = "Algenib"
+gender = "male"
+age_group = "adult"
+kind = "adult"
+prefer_roles = ["shopkeeper", "neighbour", "policeman", "doctor", "adult"]
+auditioned = true
+style = "You are playing a friendly shopkeeper in a children's story. Sound thoughtful and honest. Pronounce the diacritics exactly as written. Speak only the text after the word Text, word for word, and do not speak these instructions.\n\nText:\n"
+
+[[slot]]
+slot = "boy3"
+voice = "Kore"
+gender = "male"
+age_group = "child"
+kind = "child"
+prefer_roles = ["child"]
+auditioned = false
+style = "You are a real seven-year-old Arab boy, not an adult imitating a child. Speak with a small, bright child's voice, curious and quick. Pronounce the diacritics exactly as written. Speak only the text after the word Text, word for word, and do not speak these instructions.\n\nText:\n"
+
+[[slot]]
+slot = "girl3"
+voice = "Despina"
+gender = "female"
+age_group = "child"
+kind = "child"
+prefer_roles = ["child", "sister"]
+auditioned = false
+style = "You are playing a gentle nine-year-old Arab girl in a children's story. Use a small, clear, friendly child's voice. Pronounce the diacritics exactly as written. Speak only the text after the word Text, word for word, and do not speak these instructions.\n\nText:\n"
+
+[[slot]]
+slot = "woman3"
+voice = "Sulafat"
+gender = "female"
+age_group = "adult"
+kind = "adult"
+prefer_roles = ["mother", "teacher", "neighbour", "doctor", "elder"]
+auditioned = true
+style = "You are a warm, friendly Arab woman in a children's story. Sound gentle and caring. Pronounce the diacritics exactly as written. Speak only the text after the word Text, word for word, and do not speak these instructions.\n\nText:\n"
+
+[[slot]]
+slot = "man4"
+voice = "Orus"
+gender = "male"
+age_group = "adult"
+kind = "adult"
+prefer_roles = ["adult", "guard", "policeman", "king", "wolf", "fox"]
+auditioned = false
+style = "You are playing a confident adult man in a children's story. Sound clear and steady. Pronounce the diacritics exactly as written. Speak only the text after the word Text, word for word, and do not speak these instructions.\n\nText:\n"
+
+[[slot]]
+slot = "grandfather"
+voice = "Rasalgethi"
+gender = "male"
+age_group = "elderly"
+kind = "elderly"
+prefer_roles = ["grandfather", "monkey_chief", "elder"]
+auditioned = false
+style = "You are playing a kind, wise Arab grandfather in his seventies in a children's story. Slow, warm and gentle, an old man's voice. Pronounce the diacritics exactly as written. Speak only the text after the word Text, word for word, and do not speak these instructions.\n\nText:\n"
+
+[[slot]]
+slot = "grandmother"
+voice = "Gacrux"
+gender = "female"
+age_group = "elderly"
+kind = "elderly"
+prefer_roles = ["grandmother", "elder"]
+auditioned = false
+style = "You are playing a loving Arab grandmother in her seventies in a children's story. Slow, soft and tender, an old woman's voice. Pronounce the diacritics exactly as written. Speak only the text after the word Text, word for word, and do not speak these instructions.\n\nText:\n"
+
+# Added 2026-12-09 for stories with more speakers of one kind than the slots above (e.g. four boys in
+# «الطالب الجديد»). Not auditioned yet: listen to a sample before paid recording.
+[[slot]]
+slot = "boy4"
+voice = "Achird"
+gender = "male"
+age_group = "child"
+kind = "child"
+prefer_roles = ["child"]
+auditioned = false
+style = "You are a real nine-year-old Arab boy, not an adult imitating a child. Speak with a small, friendly child's voice, lively and natural. Pronounce the diacritics exactly as written. Speak only the text after the word Text, word for word, and do not speak these instructions.\n\nText:\n"
+
+[[slot]]
+slot = "boy5"
+voice = "Zubenelgenubi"
+gender = "male"
+age_group = "child"
+kind = "child"
+prefer_roles = ["child"]
+auditioned = false
+style = "You are a real eleven-year-old Arab boy, not an adult imitating a child. Speak with a clear, casual child's voice, confident and quick. Pronounce the diacritics exactly as written. Speak only the text after the word Text, word for word, and do not speak these instructions.\n\nText:\n"
+
+[[slot]]
+slot = "girl4"
+voice = "Aoede"
+gender = "female"
+age_group = "child"
+kind = "child"
+prefer_roles = ["child", "sister"]
+auditioned = false
+style = "You are playing a cheerful ten-year-old Arab girl in a children's story. Use a light, bright child's voice. Pronounce the diacritics exactly as written. Speak only the text after the word Text, word for word, and do not speak these instructions.\n\nText:\n"
+
+[[slot]]
+slot = "woman4"
+voice = "Erinome"
+gender = "female"
+age_group = "adult"
+kind = "adult"
+prefer_roles = ["mother", "teacher", "woman"]
+auditioned = false
+style = "You are playing a calm, kind Arab woman in a children's story. Sound clear and warm. Pronounce the diacritics exactly as written. Speak only the text after the word Text, word for word, and do not speak these instructions.\n\nText:\n"
+
+[[slot]]
+slot = "man5"
+voice = "Iapetus"
+gender = "male"
+age_group = "adult"
+kind = "adult"
+prefer_roles = ["man", "father", "teacher"]
+auditioned = false
+style = "You are playing a friendly Arab man in a children's story. Sound clear and natural. Pronounce the diacritics exactly as written. Speak only the text after the word Text, word for word, and do not speak these instructions.\n\nText:\n"

@@ -1,0 +1,12 @@
+{
+ "characters": {
+  "child_6a2086": {"gender": "female"}
+ },
+ "lines": [
+  {"first": "p006w010", "speaker": "child_8f0cd7", "note": "لكنّ أمير أمسك بيده وقال"},
+  {"first": "p011w005", "speaker": "mother_48d052", "note": "لتبدأ أمها بتوبيخها: Jamal and Maryam's mother"},
+  {"first": "p012w026", "speaker": "mother_48d052", "note": "قالت الأم: the same mother as on p10-11 (one voice for her)"},
+  {"first": "p023w018", "speaker": "child_b1ad6b", "note": "عادت أميرة... تساءلت"},
+  {"first": "p024w007", "speaker": "thief_e2504c", "note": "صوتًا أجش... كان هناك رجل موجهًا سلاحه: the robber"}
+ ]
+}

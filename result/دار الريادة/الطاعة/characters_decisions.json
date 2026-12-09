@@ -1,0 +1,27 @@
+{
+ "characters": {
+  "adult_aaf3d5": {"role": "teacher"},
+  "child_dfeca0": {"gender": "male"},
+  "child_403922": {"gender": "male"}
+ },
+ "new_characters": {
+  "bear_cub": {"name": "أحد الدببة الصغار", "gender": "male", "age_group": "child", "role": "bear", "first": "p020w012"}
+ },
+ "lines": [
+  {"first": "p003w013", "speaker": "narrator", "note": "كان والداها... أخبراها: both parents"},
+  {"first": "p004w014", "speaker": "child_766990", "note": "رأت دمية جميلة فكرت: Layla"},
+  {"first": "p008w012", "speaker": "adult_aaf3d5", "note": "معلمة الصف الآنسة هدى: the same teacher as on p12"},
+  {"first": "p008w022", "speaker": "narrator", "note": "قال الأولاد بصوت واحد: a group"},
+  {"first": "p009w011", "speaker": "child_dfeca0", "note": "اقترح يوسف على رفاقه"},
+  {"first": "p010w011", "speaker": "narrator", "note": "سمع صوتًا «كركككك»: a sound, not speech"},
+  {"first": "p011w002", "speaker": "child_dfeca0", "note": "اقترح يوسف"},
+  {"first": "p012w015", "speaker": "child_403922", "note": "رأت سامي... فسألته... أجابها: Sami"},
+  {"first": "p013w013", "speaker": "mother_a08773", "note": "أتت والدتهما وقالت: Hadi and Sumayya's mother"},
+  {"first": "p015w003", "speaker": "child_f6192d", "note": "ذهلت سمية قائلة"},
+  {"first": "p015w015", "speaker": "child_30cc78", "note": "أوقفها هادي وأمسك بيدها قائلًا لها"},
+  {"first": "p015w027", "speaker": "child_30cc78", "note": "ثم صرخ: Hadi"},
+  {"first": "p017w023", "speaker": "mother_a08773", "note": "عانقت الأم ابنها قائلة"},
+  {"first": "p018w018", "speaker": "mother_0e083f", "note": "the mother bear warns her cubs (she speaks again on p22)"},
+  {"first": "p020w014", "speaker": "bear_cub", "note": "شم أحد الدببة وقال"}
+ ]
+}

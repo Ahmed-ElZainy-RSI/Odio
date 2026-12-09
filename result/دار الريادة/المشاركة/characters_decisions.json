@@ -1,0 +1,91 @@
+{
+ "characters": {
+  "elder_fb7a87": {
+   "age_group": "child",
+   "role": "child"
+  },
+  "squirrel_510939": {
+   "name": "السنجابة",
+   "gender": "female",
+   "age_group": "adult"
+  }
+ },
+ "new_characters": {
+  "old_lady": {
+   "name": "السيدة العجوز",
+   "gender": "female",
+   "age_group": "elderly",
+   "role": "woman",
+   "first": "p011w007"
+  },
+  "squirrel2": {
+   "name": "أحد السناجب",
+   "gender": "male",
+   "age_group": "adult",
+   "role": "squirrel",
+   "first": "p016w013"
+  },
+  "mouse": {
+   "name": "أحد الفئران",
+   "gender": "male",
+   "age_group": "adult",
+   "role": "mouse",
+   "first": "p017w004"
+  }
+ },
+ "lines": [
+  {
+   "first": "p012w005",
+   "speaker": "narrator",
+   "note": "سألت جنة وعلي السيدة العجوز: both children"
+  },
+  {
+   "first": "p012w011",
+   "speaker": "old_lady",
+   "note": "أجابت السيدة العجوز"
+  },
+  {
+   "first": "p012w021",
+   "speaker": "narrator",
+   "note": "قفز الطفلان... قائلين: both children"
+  },
+  {
+   "first": "p015w006",
+   "speaker": "narrator",
+   "note": "سألها السناجب الآخرون: a group"
+  },
+  {
+   "first": "p015w018",
+   "speaker": "squirrel_510939",
+   "note": "أجابت السنجابة بهدوء"
+  },
+  {
+   "first": "p016w017",
+   "speaker": "squirrel2",
+   "note": "أصيبت السناجب بالذعر وقال أحدهم"
+  },
+  {
+   "first": "p017w011",
+   "speaker": "mouse",
+   "note": "شاهدوا مجموعة من الفئران... قال أحدهم للسنجابة"
+  },
+  {
+   "first": "p020w036",
+   "last": "p020w037",
+   "kind": "unquoted",
+   "speaker": "child_aaf3d5",
+   "add": true,
+   "note": "صرخت عليها «هدى» بصوت عالٍ «اذهبي!»: an unquoted one-word line"
+  },
+  {
+   "first": "p022w027",
+   "speaker": "child_aaf3d5",
+   "note": "قدمت هدى أيضًا دميتها للفتاة: «اسمها باربي»"
+  },
+  {
+   "first": "p023w016",
+   "speaker": "shopkeeper_1864fc",
+   "note": "جاء تاجر ليسأله"
+  }
+ ]
+}

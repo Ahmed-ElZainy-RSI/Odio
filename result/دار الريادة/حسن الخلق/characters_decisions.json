@@ -1,0 +1,27 @@
+{
+ "characters": {
+  "child_cdd5f7": {"age_group": "adult", "role": "man"}
+ },
+ "new_characters": {
+  "girl": {"name": "الفتاة", "gender": "female", "age_group": "child", "role": "child", "first": "p009w005"},
+  "sparrow": {"name": "العصفورة", "gender": "female", "age_group": "child", "role": "bird", "first": "p019w001"},
+  "oak": {"name": "شجرة البلوط", "gender": "female", "age_group": "adult", "role": "tree", "first": "p019w003"},
+  "holm_oak": {"name": "شجرة السنديان", "gender": "female", "age_group": "adult", "role": "tree", "first": "p020w004"},
+  "pine": {"name": "شجرة الصنوبر", "gender": "female", "age_group": "adult", "role": "tree", "first": "p021w004"},
+  "wind": {"name": "الرياح", "gender": "female", "age_group": "adult", "role": "wind", "first": "p022w002"}
+ },
+ "lines": [
+  {"first": "p005w003", "last": "p005w016", "speaker": "child_13e39a", "note": "قال سامر بهدوء; the quote is not closed: «فكر هاني قليلًا...» is narration"},
+  {"first": "p009w029", "last": "p009w030", "speaker": "girl", "add": true, "note": "ابتسمت الفتاة وقالت «لا شيء»"},
+  {"first": "p012w014", "speaker": "narrator", "note": "كتب عليها «مدفوعة كاملة بكأس من حليب»: written words, not speech"},
+  {"first": "p019w008", "speaker": "sparrow", "note": "ذهبت العصفورة إلى شجرة... وقالت"},
+  {"first": "p019w019", "speaker": "oak", "note": "أجابت الشجرة بوقاحة: the first tree, the oak (p22: أوراق شجرة البلوط والسنديان)"},
+  {"first": "p020w006", "speaker": "sparrow", "note": "ذهبت العصفورة إلى شجرة سنديان وسألتها"},
+  {"first": "p020w017", "speaker": "holm_oak", "note": "رفضت شجرة السنديان وقالت"},
+  {"first": "p021w006", "speaker": "sparrow", "note": "ذهبت العصفورة إلى شجرة صنوبر وسألتها"},
+  {"first": "p021w018", "speaker": "pine", "note": "كانت الشجرة لطيفة جدًا وأجابت"},
+  {"first": "p022w006", "speaker": "wind", "note": "سألت الرياحَ عن ذلك قالت «...كافأنا إحسانك»: the wind answers"},
+  {"first": "p023w022", "speaker": "child_46a63d", "note": "ناداه أحد الأشخاص: Nader (he sees the stone next)"},
+  {"first": "p024w014", "speaker": "child_46a63d", "note": "كذب على ممدوح وتنهد قائلًا"}
+ ]
+}

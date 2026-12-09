@@ -1,0 +1,19 @@
+{
+ "characters": {
+  "adult_f4e936": {"age_group": "elderly"},
+  "elder_49629f": {"age_group": "child"}
+ },
+ "new_characters": {
+  "young_man": {"name": "الشاب", "gender": "male", "age_group": "adult", "role": "man", "first": "p004w002"},
+  "cloud": {"name": "الغيمة", "gender": "female", "age_group": "adult", "role": "cloud", "first": "p021w003"}
+ },
+ "lines": [
+  {"first": "p004w020", "speaker": "young_man", "note": "جمع بعض الحصى وصرخ: the young man"},
+  {"first": "p005w027", "speaker": "young_man", "note": "تذوق الشاب الشوربة وقال"},
+  {"first": "p006w022", "speaker": "young_man", "note": "دعا الشاب الجميع"},
+  {"first": "p007w011", "last": "p007w030", "speaker": "young_man", "note": "قال الشاب; the moral «العبرة» after it is narration"},
+  {"first": "p015w018", "speaker": "elder_49629f", "note": "فجأة فكر: Tariq"},
+  {"first": "p021w006", "speaker": "cloud", "note": "أتت غيمة نحوهم وقالت"},
+  {"first": "p021w020", "speaker": "narrator", "note": "الجراد قالوا: a group"}
+ ]
+}

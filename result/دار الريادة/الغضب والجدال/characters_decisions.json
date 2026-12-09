@@ -1,0 +1,8 @@
+{
+ "lines": [
+  {"first": "p003w023", "speaker": "narrator", "note": "محمد ونادر... قالا لبعضهما: both together"},
+  {"first": "p011w012", "speaker": "adult_311750", "note": "مدرس الرسم السيد سعيد أوقف مروان قائلًا له"},
+  {"first": "p016w013", "last": "p016w035", "speaker": "mother_521d45", "note": "«ويجب عليك ألا تفكر أبدًا بالثأر...» after the closing » is still the mother"},
+  {"first": "p020w025", "last": "p020w029", "speaker": "child_c21101", "note": "أجابها آدم; the quote is not closed: «لكن غادة كانت غاضبة...» is narration"}
+ ]
+}

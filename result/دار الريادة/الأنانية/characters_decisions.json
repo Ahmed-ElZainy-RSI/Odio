@@ -1,0 +1,65 @@
+{
+ "new_characters": {
+  "sparrow": {
+   "name": "عصفورة الدوري",
+   "gender": "female",
+   "age_group": "adult",
+   "role": "bird",
+   "first": "p020w009"
+  },
+  "donkey": {
+   "name": "الحمار",
+   "gender": "male",
+   "age_group": "adult",
+   "role": "donkey",
+   "first": "p025w004"
+  }
+ },
+ "lines": [
+  {
+   "first": "p011w011",
+   "speaker": "doctor_7aaf3d",
+   "note": "أخذه والداه إلى الطبيب، قال لهم: the doctor"
+  },
+  {
+   "first": "p012w004",
+   "speaker": "father_6a17f4",
+   "note": "قال الأب بحزن لزوجته: Siraj's father"
+  },
+  {
+   "first": "p013w007",
+   "speaker": "child_311750",
+   "note": "سمع سعيد... وقال: Saeed"
+  },
+  {
+   "first": "p015w024",
+   "speaker": "child_c21101",
+   "note": "عندما رأى ذلك آدم قال لحسن"
+  },
+  {
+   "first": "p017w011",
+   "speaker": "child_c21101",
+   "note": "صاح: Adam forgot the test; Hasan answers next"
+  },
+  {
+   "first": "p020w017",
+   "speaker": "sparrow",
+   "note": "شاهدت شجرة التين وفكرت: the sparrow"
+  },
+  {
+   "first": "p021w006",
+   "speaker": "narrator",
+   "note": "الحمام صرخوا: a flock"
+  },
+  {
+   "first": "p023w010",
+   "speaker": "sparrow",
+   "note": "كانت عصفورة الدوري تنظر إليهم... نادتهم"
+  },
+  {
+   "first": "p025w007",
+   "speaker": "donkey",
+   "note": "طلب الحمار من الحصان"
+  }
+ ]
+}

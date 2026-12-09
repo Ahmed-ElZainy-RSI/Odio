@@ -1,0 +1,44 @@
+{
+ "characters": {
+  "child_8b23d6": {
+   "gender": "male",
+   "age_group": "child"
+  },
+  "child_f19439": {
+   "gender": "male"
+  }
+ },
+ "lines": [
+  {
+   "first": "p011w015",
+   "speaker": "adult_a99f5a",
+   "note": "سلّم شادي ووالدته الحقيبة له، فقال لهما: the owner of the bag, Mr Mina"
+  },
+  {
+   "first": "p012w011",
+   "speaker": "adult_a99f5a",
+   "note": "أعطى والدة شادي نقودًا قائلًا لها: Mr Mina"
+  },
+  {
+   "first": "p016w015",
+   "last": "p016w020",
+   "speaker": "adult_ca5937",
+   "note": "the word «علوم» is part of what Mr Hatem says"
+  },
+  {
+   "first": "p017w004",
+   "speaker": "child_30cc78",
+   "note": "حزن وفكر وقال لنفسه: Hadi"
+  },
+  {
+   "first": "p020w014",
+   "speaker": "narrator",
+   "note": "صرخا: the two boys together"
+  },
+  {
+   "first": "p021w023",
+   "speaker": "narrator",
+   "note": "كذب عمر ومهند: the two boys together"
+  }
+ ]
+}

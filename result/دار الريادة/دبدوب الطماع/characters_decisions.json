@@ -1,0 +1,12 @@
+{
+ "lines": [
+  {"first": "p002w018", "kind": "thought", "speaker": "child_3ef916", "note": "أخذ يحدث نفسه: Dabdoub"},
+  {"first": "p003w016", "kind": "thought", "speaker": "child_3ef916", "note": "فقال لنفسه: Dabdoub"},
+  {"first": "p006w025", "speaker": "monkey_chief_0bde31", "note": "أخذ كبير القرود يشرح للأسد قائلًا"},
+  {"first": "p006w045", "speaker": "king_9f9771", "note": "فقال الأسد"},
+  {"first": "p006w058", "speaker": "monkey_chief_0bde31", "note": "أجاب كبير القرود"},
+  {"first": "p007w009", "speaker": "king_9f9771", "note": "قام فخطب في الحيوانات قائلًا"},
+  {"first": "p008w013", "last": "p009w003", "kind": "thought", "speaker": "child_3ef916", "note": "وقال دبدوب في نفسه: up to «لن أسامح نفسي أبدًا»"},
+  {"first": "p010w004", "speaker": "child_3ef916", "note": "أخذ دبدوب يبكي ويقول"}
+ ]
+}

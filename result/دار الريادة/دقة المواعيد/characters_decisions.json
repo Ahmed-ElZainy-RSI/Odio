@@ -1,0 +1,23 @@
+{
+ "characters": {
+  "teacher_bcd37b": {"age_group": "child", "role": "child"}
+ },
+ "new_characters": {
+  "captain": {"name": "كابتن الفريق", "gender": "male", "age_group": "adult", "role": "man", "first": "p004w004"},
+  "albert_teacher": {"name": "معلم ألبرت", "gender": "male", "age_group": "adult", "role": "teacher", "first": "p009w004"},
+  "milkman": {"name": "بائع الحليب", "gender": "male", "age_group": "adult", "role": "man", "first": "p019w011"},
+  "sun": {"name": "الشمس", "gender": "female", "age_group": "adult", "role": "sun", "first": "p023w003"}
+ },
+ "lines": [
+  {"first": "p004w007", "speaker": "captain", "note": "جاء كابتن الفريق وقال"},
+  {"first": "p005w007", "speaker": "narrator", "note": "قال عمر وعمرو: both brothers"},
+  {"first": "p006w018", "speaker": "captain", "note": "أتى الكابتن وقال لهما"},
+  {"first": "p009w006", "speaker": "albert_teacher", "note": "أعلن معلم ألبرت"},
+  {"first": "p012w017", "speaker": "teacher_bcd37b", "note": "تذكر ما أخبره إياه والده مرة وفكر: Albert thinks"},
+  {"first": "p019w011", "speaker": "milkman", "note": "أجاب الشخص «بائع الحليب!»"},
+  {"first": "p019w019", "speaker": "child_f17d8c", "note": "رأى ماجد الساعة فقفز من السرير"},
+  {"first": "p022w008", "speaker": "child_f17d8c", "note": "جلس ماجد على مقعد... فكر بحزن"},
+  {"first": "p023w007", "speaker": "sun", "note": "فكرت الشمس في أحد الأيام"},
+  {"first": "p025w011", "speaker": "sun", "note": "ندمت الشمس وفكرت"}
+ ]
+}

@@ -1,0 +1,13 @@
+{
+ "characters": {
+  "child_7e9f73": {"role": "mother"},
+  "child_f08c09": {"gender": "male"},
+  "child_5c4d4e": {"gender": "male"},
+  "child_c21101": {"gender": "male"}
+ },
+ "lines": [
+  {"first": "p005w021", "speaker": "child_a1b7a6", "note": "رمى حقيبة لميس على الأرض وقال: Rami"},
+  {"first": "p015w024", "speaker": "mother_4044f5", "note": "فهمت أن جوزيف أفسد معطف بيتر... نادته: the mother"},
+  {"first": "p018w027", "speaker": "adult_afe023", "note": "السيد صلاح أستاذ الرياضة قائلًا"}
+ ]
+}

@@ -1,0 +1,76 @@
+{
+ "new_characters": {
+  "father": {
+   "name": "الوالد (والد وليد وفريد)",
+   "gender": "male",
+   "age_group": "adult",
+   "role": "father",
+   "first": "p024w017"
+  }
+ },
+ "lines": [
+  {
+   "first": "p003w009",
+   "speaker": "adult_61ada5",
+   "note": "مدرس الرياضة is Mr Bakri (the next page: سمع السيد بكري حديثهما)"
+  },
+  {
+   "first": "p006w008",
+   "last": "p006w010",
+   "speaker": "child_885056",
+   "add": true,
+   "note": "ذهب أكرم للسيد بكري وأخبره، «سوف أشارك بالسباق»"
+  },
+  {
+   "first": "p007w020",
+   "speaker": "child_885056",
+   "note": "Akram came first and receives the prize"
+  },
+  {
+   "first": "p008w018",
+   "speaker": "child_962de2",
+   "note": "checked by a reader: the analysis was right"
+  },
+  {
+   "first": "p009w019",
+   "speaker": "adult_06e915",
+   "note": "طلب السيد رمضان من جمال أن يبقى... وتكلم معه قائلًا"
+  },
+  {
+   "first": "p010w005",
+   "speaker": "child_962de2",
+   "note": "checked by a reader: the analysis was right"
+  },
+  {
+   "first": "p012w023",
+   "speaker": "adult_06e915",
+   "note": "checked by a reader: the analysis was right"
+  },
+  {
+   "first": "p013w030",
+   "speaker": "narrator",
+   "note": "جنى وآية قالتا بآن واحد: two girls together"
+  },
+  {
+   "first": "p014w009",
+   "speaker": "child_d97453",
+   "note": "checked by a reader: the analysis was right"
+  },
+  {
+   "first": "p020w016",
+   "kind": "direct",
+   "speaker": "teacher_321eeb",
+   "note": "لاحظت الآنسة نادية... سألته: spoken, not a thought"
+  },
+  {
+   "first": "p024w009",
+   "speaker": "child_d6b6b2",
+   "note": "checked by a reader: the analysis was right"
+  },
+  {
+   "first": "p024w018",
+   "speaker": "father",
+   "note": "فأجاب والداهما «وقعتُ»: one parent speaks; the old cast reads it as the father"
+  }
+ ]
+}

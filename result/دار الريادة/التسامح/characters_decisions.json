@@ -1,0 +1,45 @@
+{
+ "new_characters": {
+  "mary_mother": {
+   "name": "والدة ماري",
+   "gender": "female",
+   "age_group": "adult",
+   "role": "mother",
+   "first": "p006w004"
+  }
+ },
+ "lines": [
+  {
+   "first": "p006w012",
+   "speaker": "mary_mother",
+   "note": "أخبرت ماري والدتها... ابتسمت في ألم وقالت: the mother"
+  },
+  {
+   "first": "p022w021",
+   "last": "p022w022",
+   "speaker": "child_a1b7a6",
+   "add": true,
+   "note": "اعتذر رامي «أرجوك سامحني»: a line without a colon"
+  },
+  {
+   "first": "p023w034",
+   "speaker": "narrator",
+   "note": "اندفع الولدان واستغربا: both boys"
+  },
+  {
+   "first": "p024w007",
+   "speaker": "child_8f0cd7",
+   "note": "أجاب أمير"
+  },
+  {
+   "first": "p025w007",
+   "speaker": "uncle_fd1269",
+   "note": "أتى الولدان للعم راضي حيث قال لهما"
+  },
+  {
+   "first": "p025w025",
+   "speaker": "narrator",
+   "note": "تعانقا قائلين: both boys"
+  }
+ ]
+}

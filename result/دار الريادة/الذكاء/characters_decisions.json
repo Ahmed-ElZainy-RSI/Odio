@@ -1,0 +1,21 @@
+{
+ "characters": {
+  "child_3e3826": {"role": "minister"},
+  "child_f08c09": {"age_group": "child"},
+  "child_137348": {"role": "mother"},
+  "child_559f61": {"role": "mother"}
+ },
+ "new_characters": {
+  "servant": {"name": "أحد الخدم", "gender": "male", "age_group": "adult", "role": "servant", "first": "p005w010"}
+ },
+ "lines": [
+  {"first": "p005w011", "speaker": "servant", "note": "أصيب الخدم بالذعر وقال أحدهم"},
+  {"first": "p006w019", "speaker": "narrator", "note": "الخدم ذهبوا للملك وقالوا: a group"},
+  {"first": "p010w012", "speaker": "child_f19439", "note": "أهمل هاني صحته... فكر"},
+  {"first": "p013w031", "speaker": "child_f08c09", "note": "أخبره بيتر"},
+  {"first": "p015w019", "speaker": "child_f08c09", "note": "تنهد بيتر"},
+  {"first": "p016w005", "speaker": "narrator", "note": "سمع والداه كل شيء فقالا: both parents"},
+  {"first": "p018w016", "speaker": "child_137348", "note": "Nora is upset about her son and asks Nancy; Nancy answers next (ابتسمت نانسي وأجابت «نورا...»)"},
+  {"first": "p020w023", "speaker": "teacher_6af368", "note": "طلبت من معلمة الصف... قالت لها: the teacher answers Nora"}
+ ]
+}

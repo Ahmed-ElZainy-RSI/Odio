@@ -1,0 +1,94 @@
+{
+ "characters": {
+  "teacher_a1b7a6": {
+   "age_group": "child",
+   "role": "child"
+  },
+  "elder_3a3457": {
+   "age_group": "elderly"
+  }
+ },
+ "new_characters": {
+  "ant": {
+   "name": "إحدى النملات",
+   "gender": "female",
+   "age_group": "adult",
+   "role": "ant",
+   "first": "p010w011"
+  },
+  "wise_monkey": {
+   "name": "القرد الحكيم",
+   "gender": "male",
+   "age_group": "elderly",
+   "role": "monkey",
+   "first": "p018w010"
+  },
+  "young_man": {
+   "name": "الشاب",
+   "gender": "male",
+   "age_group": "adult",
+   "role": "man",
+   "first": "p024w003"
+  }
+ },
+ "lines": [
+  {
+   "first": "p006w005",
+   "last": "p006w022",
+   "speaker": "child_4ab54c",
+   "note": "the quote is not closed in the book: Marwan's question ends at «طويل؟»"
+  },
+  {
+   "first": "p006w026",
+   "last": "p006w039",
+   "speaker": "mother_aa8530",
+   "add": true,
+   "note": "قالت له أمه: the mother's answer inside the unclosed quote"
+  },
+  {
+   "first": "p009w005",
+   "speaker": "child_c5795c",
+   "note": "فكرت رحمة قائلة"
+  },
+  {
+   "first": "p010w013",
+   "speaker": "ant",
+   "note": "قالت إحدى النملات"
+  },
+  {
+   "first": "p011w032",
+   "speaker": "child_c5795c",
+   "note": "قدمت رحمة النصيحة لهم"
+  },
+  {
+   "first": "p016w010",
+   "speaker": "teacher_91c62f",
+   "note": "قال له معلم الصف"
+  },
+  {
+   "first": "p017w007",
+   "speaker": "teacher_91c62f",
+   "note": "فقال له المعلم"
+  },
+  {
+   "first": "p018w016",
+   "speaker": "wise_monkey",
+   "note": "جاء قرد حكيم وقال"
+  },
+  {
+   "first": "p020w019",
+   "speaker": "narrator",
+   "note": "ضحكت القرود عليه: a group"
+  },
+  {
+   "first": "p022w007",
+   "speaker": "monkey_ff094f",
+   "note": "دعا ميمون كل القرود إلى منزله قائلًا"
+  },
+  {
+   "first": "p024w006",
+   "speaker": "young_man",
+   "note": "التقى شابًا لطيفًا، سأله: «دعني أساعدك» is the young man"
+  }
+ ]
+}
