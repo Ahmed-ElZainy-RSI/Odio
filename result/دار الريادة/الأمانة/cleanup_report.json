@@ -1,0 +1,1365 @@
+[
+ {
+  "book": "الأمانة",
+  "at": "2026-11-26",
+  "dry_run": false,
+  "toc_titles": [
+   "وظيفه يوم العطله",
+   "الحقيبه المفقوده",
+   "امتحان التهجئه",
+   "لا نريد ان ندرس",
+   "لمن هذه النقود"
+  ],
+  "removed_tokens": {
+   "1": [
+    {
+     "id": "p001w000",
+     "txt": "قيمي",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p001w001",
+     "txt": "الأَمَانَةُ",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p001w002",
+     "txt": "بِنَاءُ",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p001w003",
+     "txt": "شَخْصِيَتِك",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p001w004",
+     "txt": "و",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p001w005",
+     "txt": "مُعْتَقَدَاتِك",
+     "why": "cover (before the table of contents)"
+    }
+   ],
+   "2": [
+    {
+     "id": "p002w000",
+     "txt": "قيمي",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w001",
+     "txt": "الأَمَانَةُ",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w002",
+     "txt": "الأمانة",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w003",
+     "txt": "هي",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w004",
+     "txt": "أول",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w005",
+     "txt": "درس",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w006",
+     "txt": "في",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w007",
+     "txt": "كتاب",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w008",
+     "txt": "الحكمة،",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w009",
+     "txt": "إن",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w010",
+     "txt": "تعليم",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w011",
+     "txt": "هذه",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w012",
+     "txt": "الصفة",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w013",
+     "txt": "الحميدة",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w014",
+     "txt": "الأمانة",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w015",
+     "txt": "والإخلاص",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w016",
+     "txt": "لطفلك",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w017",
+     "txt": "سوف",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w018",
+     "txt": "يستغرق",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w019",
+     "txt": "وقتا",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w020",
+     "txt": "ويحتاج",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w021",
+     "txt": "إلى",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w022",
+     "txt": "صبر.",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w023",
+     "txt": "يجب",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w024",
+     "txt": "أن",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w025",
+     "txt": "يتعلم",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w026",
+     "txt": "طفلك",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w027",
+     "txt": "أو",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w028",
+     "txt": "طفلتك",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w029",
+     "txt": "كيف",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w030",
+     "txt": "يكون",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w031",
+     "txt": "مخلصا،",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w032",
+     "txt": "محل",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w033",
+     "txt": "ثقة",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w034",
+     "txt": "صادقًا",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w035",
+     "txt": "وصريحٌ.",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w036",
+     "txt": "والآن",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w037",
+     "txt": "سهل",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w038",
+     "txt": "على",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w039",
+     "txt": "طفلك",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w040",
+     "txt": "معرفة",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w041",
+     "txt": "الحقيقة",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w042",
+     "txt": "عن",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w043",
+     "txt": "طريقة",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w044",
+     "txt": "هذه",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w045",
+     "txt": "القصص",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w046",
+     "txt": "القصيرة",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w047",
+     "txt": "سهلة",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w048",
+     "txt": "الفهم.",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w049",
+     "txt": "ستشجعه",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w050",
+     "txt": "هذه",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w051",
+     "txt": "القصص",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w052",
+     "txt": "الملونة",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w053",
+     "txt": "على",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w054",
+     "txt": "فهم",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w055",
+     "txt": "ميزة",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w056",
+     "txt": "قول",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w057",
+     "txt": "الحقيقة،",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w058",
+     "txt": "وستعلمه",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w059",
+     "txt": "كيف",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w060",
+     "txt": "يكون",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w061",
+     "txt": "أمينا،",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w062",
+     "txt": "ليس",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w063",
+     "txt": "فقط",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w064",
+     "txt": "مع",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w065",
+     "txt": "غيره،",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w066",
+     "txt": "لكن",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w067",
+     "txt": "أيضا",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w068",
+     "txt": "مع",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w069",
+     "txt": "نفسه.",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w070",
+     "txt": "كل",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w071",
+     "txt": "العناوين",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w072",
+     "txt": "في",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w073",
+     "txt": "هذه",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w074",
+     "txt": "السلسلة",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w075",
+     "txt": "قيمي",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w076",
+     "txt": "الأَمَانَةُ",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w077",
+     "txt": "بناء",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w078",
+     "txt": "شخصيتك",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w079",
+     "txt": "و",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w080",
+     "txt": "معتقداتك",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w081",
+     "txt": "مؤسسة",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w082",
+     "txt": "حورس",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w083",
+     "txt": "الدولية",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w084",
+     "txt": "قيمي",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w085",
+     "txt": "التعاطف",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w086",
+     "txt": "بناء",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w087",
+     "txt": "شخصيتك",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w088",
+     "txt": "و",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w089",
+     "txt": "معتقداتك",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w090",
+     "txt": "مؤسسة",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w091",
+     "txt": "حورس",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w092",
+     "txt": "الدولية",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w093",
+     "txt": "قيمي",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w094",
+     "txt": "الشَّجَاعَة",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w095",
+     "txt": "بناء",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w096",
+     "txt": "شخصيتك",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w097",
+     "txt": "و",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w098",
+     "txt": "معتقداتك",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w099",
+     "txt": "مؤسسة",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w100",
+     "txt": "حورس",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w101",
+     "txt": "الدولية",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w102",
+     "txt": "قيمي",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w103",
+     "txt": "الصَّبْرُ",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w104",
+     "txt": "بناء",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w105",
+     "txt": "شخصيتك",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w106",
+     "txt": "و",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w107",
+     "txt": "معتقداتك",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w108",
+     "txt": "مؤسسة",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w109",
+     "txt": "حورس",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w110",
+     "txt": "الدولية",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w111",
+     "txt": "قيمي",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w112",
+     "txt": "الغَضَبُ",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w113",
+     "txt": "والجدالُ",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w114",
+     "txt": "بناء",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w115",
+     "txt": "شخصيتك",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w116",
+     "txt": "و",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w117",
+     "txt": "معتقداتك",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w118",
+     "txt": "مؤسسة",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w119",
+     "txt": "حورس",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w120",
+     "txt": "الدولية",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w121",
+     "txt": "قيمي",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w122",
+     "txt": "القَنَاعَةُ",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w123",
+     "txt": "بناء",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w124",
+     "txt": "شخصيتك",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w125",
+     "txt": "و",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w126",
+     "txt": "معتقداتك",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w127",
+     "txt": "مؤسسة",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w128",
+     "txt": "حورس",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w129",
+     "txt": "الدولية",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w130",
+     "txt": "قيمي",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w131",
+     "txt": "قُوَّةُ",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w132",
+     "txt": "الكَلِمَةِ",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w133",
+     "txt": "بناء",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w134",
+     "txt": "شخصيتك",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w135",
+     "txt": "و",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w136",
+     "txt": "معتقداتك",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w137",
+     "txt": "مؤسسة",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w138",
+     "txt": "حورس",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w139",
+     "txt": "الدولية",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w140",
+     "txt": "قيمي",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w141",
+     "txt": "الأنَانِيَّةُ",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w142",
+     "txt": "بناء",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w143",
+     "txt": "شخصيتك",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w144",
+     "txt": "و",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w145",
+     "txt": "معتقداتك",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w146",
+     "txt": "مؤسسة",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w147",
+     "txt": "حورس",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w148",
+     "txt": "الدولية",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w149",
+     "txt": "قيمي",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w150",
+     "txt": "التَّسَامُحُ",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w151",
+     "txt": "بناء",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w152",
+     "txt": "شخصيتك",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w153",
+     "txt": "و",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w154",
+     "txt": "معتقداتك",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w155",
+     "txt": "مؤسسة",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w156",
+     "txt": "حورس",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w157",
+     "txt": "الدولية",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w158",
+     "txt": "قيمي",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w159",
+     "txt": "الغَيْرَةُ",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w160",
+     "txt": "بناء",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w161",
+     "txt": "شخصيتك",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w162",
+     "txt": "و",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w163",
+     "txt": "معتقداتك",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w164",
+     "txt": "مؤسسة",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w165",
+     "txt": "حورس",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w166",
+     "txt": "الدولية",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w167",
+     "txt": "I.S.B.N",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w168",
+     "txt": "978-977-368-637-6",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w169",
+     "txt": "9789773686376",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w170",
+     "txt": "Fu2",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w171",
+     "txt": "earn",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w172",
+     "txt": "الريادة",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w173",
+     "txt": "للدراسات",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w174",
+     "txt": "والنشر",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w175",
+     "txt": "مؤسسة",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w176",
+     "txt": "حورس",
+     "why": "cover (before the table of contents)"
+    },
+    {
+     "id": "p002w177",
+     "txt": "الدولية",
+     "why": "cover (before the table of contents)"
+    }
+   ],
+   "3": [
+    {
+     "id": "p003w000",
+     "txt": "قِيَمِي",
+     "why": "header: series name"
+    },
+    {
+     "id": "p003w032",
+     "txt": "ترجمة",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w033",
+     "txt": "كتاب",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w034",
+     "txt": ":",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w035",
+     "txt": "values",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w036",
+     "txt": "for",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w037",
+     "txt": "me",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w038",
+     "txt": "بتصريح",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w039",
+     "txt": "من",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w040",
+     "txt": "شركة",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w041",
+     "txt": ":",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w042",
+     "txt": "future",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w043",
+     "txt": "books",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w044",
+     "txt": "this",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w045",
+     "txt": "edition",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w046",
+     "txt": "has",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w047",
+     "txt": "been",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w048",
+     "txt": "produced",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w049",
+     "txt": "with",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w050",
+     "txt": "a",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w051",
+     "txt": "subsidy",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w052",
+     "txt": "by",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w053",
+     "txt": "the",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w054",
+     "txt": "spotlight",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w055",
+     "txt": "on",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w056",
+     "txt": "right",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w057",
+     "txt": "programme",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w058",
+     "txt": "in",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w059",
+     "txt": "Abu",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w060",
+     "txt": "Dhabi",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w061",
+     "txt": "الناشر",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w062",
+     "txt": ":",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w063",
+     "txt": "مؤسسة",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w064",
+     "txt": "حورس",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w065",
+     "txt": "الدولية",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w066",
+     "txt": "للنشر",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w067",
+     "txt": "والتوزيع",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w068",
+     "txt": "الريادة",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w069",
+     "txt": "للنشر",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w070",
+     "txt": "والطباعة",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w071",
+     "txt": "-",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w072",
+     "txt": "دبي",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w073",
+     "txt": "-",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w074",
+     "txt": "الأمارات",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w075",
+     "txt": "العربية",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w076",
+     "txt": "المتحدة",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w077",
+     "txt": "رقم",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w078",
+     "txt": "الإيداع",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w079",
+     "txt": "بدار",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w080",
+     "txt": "الكتب",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w081",
+     "txt": ":",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w082",
+     "txt": "14814",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w083",
+     "txt": "الترقيم",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w084",
+     "txt": "الدولي",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w085",
+     "txt": "I.S.B.N",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w086",
+     "txt": ":",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w087",
+     "txt": "2",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w088",
+     "txt": "-",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w089",
+     "txt": "635",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w090",
+     "txt": "-",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w091",
+     "txt": "368",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w092",
+     "txt": "-",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w093",
+     "txt": "977",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w094",
+     "txt": "-",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w095",
+     "txt": "978",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w096",
+     "txt": "جميع",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w097",
+     "txt": "الحقوق",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w098",
+     "txt": "محفوظة",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w099",
+     "txt": "لمؤسسة",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w100",
+     "txt": "حورس",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w101",
+     "txt": "الدولية",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w102",
+     "txt": "للنشر",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w103",
+     "txt": "والتوزيع",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w104",
+     "txt": "طبعة",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w105",
+     "txt": ":",
+     "why": "colophon (publication info)"
+    },
+    {
+     "id": "p003w106",
+     "txt": "2019",
+     "why": "colophon (publication info)"
+    }
+   ],
+   "7": [
+    {
+     "id": "p007w037",
+     "txt": "وظيفة",
+     "why": "footer: story title"
+    },
+    {
+     "id": "p007w038",
+     "txt": "يوم",
+     "why": "footer: story title"
+    },
+    {
+     "id": "p007w039",
+     "txt": "العطلة",
+     "why": "footer: story title"
+    }
+   ]
+  },
+  "edge_phrases": []
+ },
+ {
+  "book": "الأمانة",
+  "at": "2026-12-07",
+  "dry_run": false,
+  "toc_titles": [
+   "وظيفه يوم العطله",
+   "الحقيبه المفقوده",
+   "امتحان التهجئه",
+   "لا نريد ان ندرس",
+   "لمن هذه النقود"
+  ],
+  "removed_tokens": {},
+  "review": {},
+  "fixed_tokens": {},
+  "reordered": {
+   "3": {
+    "changed": true,
+    "layout": "numbers-first",
+    "entries": 5,
+    "ranges_flipped": 5,
+    "needs_tts": true
+   }
+  },
+  "edge_phrases": []
+ }
+]

@@ -1,0 +1,593 @@
+{
+ "book": "الأمانة",
+ "source_pdf": "الأمانة.pdf",
+ "pdf_sha256_16": "73d4d2781deda988",
+ "page": 6,
+ "source": "ocr",
+ "ocr_engine": "gemini-3.8-flash",
+ "box_level": "word",
+ "render_size": [
+  1654,
+  2339
+ ],
+ "diac_ratio": 0.763,
+ "path": "keep",
+ "status": "spoken",
+ "tokens": [
+  {
+   "id": "p006w000",
+   "raw": "فِي",
+   "txt": "في",
+   "fixes": [
+    "hand-checked tashkeel"
+   ],
+   "box": [
+    89.057,
+    9.448,
+    3.628,
+    2.822
+   ],
+   "evidence": [
+    {
+     "original": "فِي",
+     "detector": "text-layer check",
+     "decided_by": "hand, on the page image",
+     "rule": "printed bare",
+     "at": "2026-11-17"
+    }
+   ],
+   "say": "فِي",
+   "say_why": "diacritizer agrees with the OCR reading (1 to 0)",
+   "t": [
+    35,
+    1014
+   ],
+   "t_src": "anchor"
+  },
+  {
+   "id": "p006w001",
+   "raw": "المَسَاءِ،",
+   "txt": "المَسَاءِ،",
+   "fixes": [],
+   "box": [
+    80.169,
+    9.277,
+    7.799,
+    2.907
+   ],
+   "t": [
+    1014,
+    1515
+   ],
+   "t_src": "anchor"
+  },
+  {
+   "id": "p006w002",
+   "raw": "جَاءَ",
+   "txt": "جَاءَ",
+   "fixes": [],
+   "box": [
+    73.035,
+    9.406,
+    4.716,
+    2.351
+   ],
+   "t": [
+    1515,
+    2395
+   ],
+   "t_src": "anchor"
+  },
+  {
+   "id": "p006w003",
+   "raw": "«يَاسِرُ»",
+   "txt": "«يَاسِرُ»",
+   "fixes": [],
+   "box": [
+    63.724,
+    9.192,
+    6.167,
+    2.779
+   ],
+   "t": [
+    2395,
+    2955
+   ],
+   "t_src": "anchor"
+  },
+  {
+   "id": "p006w004",
+   "raw": "إِلَىَ",
+   "txt": "إِلَىَ",
+   "fixes": [],
+   "box": [
+    56.53,
+    8.593,
+    4.111,
+    4.062
+   ],
+   "t": [
+    2955,
+    3315
+   ],
+   "t_src": "anchor"
+  },
+  {
+   "id": "p006w005",
+   "raw": "مَنْزِلِ",
+   "txt": "مَنْزِلِ",
+   "fixes": [],
+   "box": [
+    48.851,
+    8.807,
+    6.711,
+    3.805
+   ],
+   "t": [
+    3315,
+    3815
+   ],
+   "t_src": "anchor"
+  },
+  {
+   "id": "p006w006",
+   "raw": "«عَاصِمٍ»",
+   "txt": "«عَاصِمٍ»",
+   "fixes": [],
+   "box": [
+    37.848,
+    9.406,
+    7.739,
+    2.864
+   ],
+   "t": [
+    3815,
+    4355
+   ],
+   "t_src": "anchor"
+  },
+  {
+   "id": "p006w007",
+   "raw": "وَسَأَلَهُ:",
+   "txt": "وَسَأَلَهُ:",
+   "fixes": [],
+   "box": [
+    27.509,
+    8.294,
+    7.376,
+    3.591
+   ],
+   "t": [
+    4355,
+    5235
+   ],
+   "t_src": "anchor"
+  },
+  {
+   "id": "p006w008",
+   "raw": "«هَلَّا",
+   "txt": "«هَلَّا",
+   "fixes": [],
+   "box": [
+    19.166,
+    8.294,
+    4.111,
+    3.035
+   ],
+   "t": [
+    5600,
+    6000
+   ],
+   "t_src": "anchor"
+  },
+  {
+   "id": "p006w009",
+   "raw": "أَعْطَيْتَنِي",
+   "txt": "أَعْطَيْتَنِي",
+   "fixes": [],
+   "box": [
+    7.316,
+    8.294,
+    10.701,
+    3.976
+   ],
+   "t": [
+    6000,
+    6520
+   ],
+   "t_src": "anchor"
+  },
+  {
+   "id": "p006w010",
+   "raw": "دَفْتَرَ",
+   "txt": "دَفْتَرَ",
+   "fixes": [],
+   "box": [
+    87.183,
+    13.553,
+    5.562,
+    3.378
+   ],
+   "t": [
+    6520,
+    6900
+   ],
+   "t_src": "anchor"
+  },
+  {
+   "id": "p006w011",
+   "raw": "الفُرُوضِ",
+   "txt": "الفُرُوض",
+   "fixes": [
+    "hand-checked tashkeel"
+   ],
+   "box": [
+    75.03,
+    13.425,
+    10.822,
+    3.506
+   ],
+   "evidence": [
+    {
+     "original": "الفُرُوضِ",
+     "detector": "text-layer check",
+     "decided_by": "hand, on the page image",
+     "rule": "as printed",
+     "at": "2026-11-17"
+    }
+   ],
+   "say": "الفُرُوضِ",
+   "say_why": "diacritizer agrees with the OCR reading (1 to 0)",
+   "t": [
+    6900,
+    7300
+   ],
+   "t_src": "interpolated"
+  },
+  {
+   "id": "p006w012",
+   "raw": "المَنْزِلِيَّةِ",
+   "txt": "المَنْزِلِيَّةِ",
+   "fixes": [],
+   "box": [
+    64.087,
+    13.809,
+    9.613,
+    3.805
+   ],
+   "t": [
+    7300,
+    7920
+   ],
+   "t_src": "anchor"
+  },
+  {
+   "id": "p006w013",
+   "raw": "الخَاصَّ",
+   "txt": "الخَاصِّ",
+   "fixes": [
+    "hand-checked tashkeel"
+   ],
+   "box": [
+    53.748,
+    13.98,
+    9.129,
+    2.907
+   ],
+   "evidence": [
+    {
+     "original": "الخَاصَّ",
+     "detector": "text-layer check",
+     "decided_by": "hand, on the page image",
+     "rule": "text layer (typeset string)",
+     "at": "2026-11-17"
+    }
+   ],
+   "t": [
+    7920,
+    8562
+   ],
+   "t_src": "interpolated"
+  },
+  {
+   "id": "p006w014",
+   "raw": "بِكَ؟",
+   "txt": "بِكَ؟",
+   "fixes": [],
+   "box": [
+    49.033,
+    13.596,
+    3.628,
+    3.891
+   ],
+   "t": [
+    8562,
+    8820
+   ],
+   "t_src": "interpolated"
+  },
+  {
+   "id": "p006w015",
+   "raw": "أَحْتَاجُ",
+   "txt": "أَحْتَاجُ",
+   "fixes": [],
+   "box": [
+    39.178,
+    13.895,
+    7.195,
+    3.378
+   ],
+   "t": [
+    8820,
+    9420
+   ],
+   "t_src": "anchor"
+  },
+  {
+   "id": "p006w016",
+   "raw": "بَعْضَ",
+   "txt": "بَعْضَ",
+   "fixes": [],
+   "box": [
+    30.895,
+    14.109,
+    7.195,
+    2.779
+   ],
+   "t": [
+    9420,
+    9720
+   ],
+   "t_src": "anchor"
+  },
+  {
+   "id": "p006w017",
+   "raw": "المُسَاعَدَةِ».",
+   "txt": "المُسَاعَدَةِ».",
+   "fixes": [],
+   "box": [
+    18.561,
+    14.194,
+    11.004,
+    2.779
+   ],
+   "t": [
+    9720,
+    10380
+   ],
+   "t_src": "anchor"
+  },
+  {
+   "id": "p006w018",
+   "raw": "أَعَارَهُ",
+   "txt": "أَعَارَهُ",
+   "fixes": [],
+   "box": [
+    7.376,
+    13.98,
+    7.013,
+    2.95
+   ],
+   "t": [
+    10630,
+    11195
+   ],
+   "t_src": "interpolated"
+  },
+  {
+   "id": "p006w019",
+   "raw": "«عَاصِمٌ»",
+   "txt": "«عَاصِمُ»",
+   "fixes": [
+    "hand-checked tashkeel"
+   ],
+   "box": [
+    82.709,
+    19.282,
+    7.739,
+    2.95
+   ],
+   "evidence": [
+    {
+     "original": "«عَاصِمٌ»",
+     "detector": "text-layer check",
+     "decided_by": "hand, on the page image",
+     "rule": "single damma, as printed",
+     "at": "2026-11-17"
+    }
+   ],
+   "t": [
+    11195,
+    11775
+   ],
+   "t_src": "anchor"
+  },
+  {
+   "id": "p006w020",
+   "raw": "الدَّفْتَرَ.",
+   "txt": "الدَّفْتَرَ.",
+   "fixes": [],
+   "box": [
+    72.672,
+    18.512,
+    7.013,
+    3.378
+   ],
+   "t": [
+    11775,
+    12475
+   ],
+   "t_src": "interpolated"
+  }
+ ],
+ "box_fit": {
+  "fitted": 21,
+  "total": 21
+ },
+ "tts": "gemini:gemini-3.1-flash-tts-preview",
+ "voice": "cast",
+ "cast": [
+  [
+   0,
+   8,
+   "narrator",
+   "Puck"
+  ],
+  [
+   8,
+   18,
+   "boy2",
+   "Zephyr"
+  ],
+  [
+   18,
+   21,
+   "narrator",
+   "Puck"
+  ]
+ ],
+ "whisper_words": [
+  {
+   "text": "في",
+   "b": 35,
+   "e": 1014
+  },
+  {
+   "text": "المساء",
+   "b": 1014,
+   "e": 1515
+  },
+  {
+   "text": "جاء",
+   "b": 1515,
+   "e": 2395
+  },
+  {
+   "text": "ياسر",
+   "b": 2395,
+   "e": 2955
+  },
+  {
+   "text": "إلى",
+   "b": 2955,
+   "e": 3315
+  },
+  {
+   "text": "منزل",
+   "b": 3315,
+   "e": 3815
+  },
+  {
+   "text": "عاصم",
+   "b": 3815,
+   "e": 4355
+  },
+  {
+   "text": "وسأله",
+   "b": 4355,
+   "e": 5235
+  },
+  {
+   "text": "عاره",
+   "b": 5235,
+   "e": 6555
+  },
+  {
+   "text": "أعطيتني",
+   "b": 6000,
+   "e": 6520
+  },
+  {
+   "text": "دفتر",
+   "b": 6520,
+   "e": 6900
+  },
+  {
+   "text": "الفرود",
+   "b": 6900,
+   "e": 7300
+  },
+  {
+   "text": "المنزلية",
+   "b": 7300,
+   "e": 7920
+  },
+  {
+   "text": "الخصبك",
+   "b": 7920,
+   "e": 8820
+  },
+  {
+   "text": "أحتاج",
+   "b": 8820,
+   "e": 9420
+  },
+  {
+   "text": "بعض",
+   "b": 9420,
+   "e": 9720
+  },
+  {
+   "text": "المساعدة؟",
+   "b": 9720,
+   "e": 10720
+  },
+  {
+   "text": "عاصم",
+   "b": 11195,
+   "e": 11775
+  },
+  {
+   "text": "الدفترة",
+   "b": 11775,
+   "e": 12475
+  },
+  {
+   "text": "في",
+   "b": 12475,
+   "e": 13255
+  }
+ ],
+ "align": "forced-whisper-small-take",
+ "duration_ms": 12520,
+ "audio": "audio/p006.wav",
+ "bind_report": {
+  "hume_timestamps": 20,
+  "hume_dropped_invalid": 0,
+  "tokens": 21,
+  "anchored": 16,
+  "interpolated": 5,
+  "untimed": 0,
+  "monotonic": true
+ },
+ "voice_check": [
+  {
+   "first": 0,
+   "last": 8,
+   "role": "narrator",
+   "take": "narrator-1",
+   "f0_hz": 114.3,
+   "tries": 1,
+   "ok": true
+  },
+  {
+   "first": 8,
+   "last": 18,
+   "role": "boy2",
+   "take": "boy2-1",
+   "f0_hz": 311.7,
+   "tries": 1,
+   "ok": true
+  },
+  {
+   "first": 18,
+   "last": 21,
+   "role": "narrator",
+   "take": "narrator-1",
+   "f0_hz": 144.6,
+   "tries": 1,
+   "ok": true
+  }
+ ],
+ "spoken_sha": "c3f6e52698af"
+}

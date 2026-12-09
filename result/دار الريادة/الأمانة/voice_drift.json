@@ -1,0 +1,166 @@
+{
+ "book": "الأمانة",
+ "threshold_st": 3.0,
+ "roles": {
+  "narrator": {
+   "voice": "Puck",
+   "ref_hz": 175.2,
+   "ref_from": "book median",
+   "stretches": 41,
+   "spread_st": 9.16
+  },
+  "teacher": {
+   "voice": "Vindemiatrix",
+   "ref_hz": 201.7,
+   "ref_from": "book median",
+   "stretches": 1,
+   "spread_st": 0.0
+  },
+  "boy": {
+   "voice": "Leda",
+   "ref_hz": 326.5,
+   "ref_from": "book median",
+   "stretches": 7,
+   "spread_st": 7.02
+  },
+  "boy2": {
+   "voice": "Zephyr",
+   "ref_hz": 302.8,
+   "ref_from": "book median",
+   "stretches": 2,
+   "spread_st": 0.1
+  },
+  "mother": {
+   "voice": "Achernar",
+   "ref_hz": 247.4,
+   "ref_from": "book median",
+   "stretches": 7,
+   "spread_st": 10.5
+  },
+  "man": {
+   "voice": "Charon",
+   "ref_hz": 178.2,
+   "ref_from": "book median",
+   "stretches": 2,
+   "spread_st": 2.69
+  },
+  "man2": {
+   "voice": "Alnilam",
+   "ref_hz": 176.2,
+   "ref_from": "book median",
+   "stretches": 2,
+   "spread_st": 0.32
+  },
+  "girl": {
+   "voice": "Autonoe",
+   "ref_hz": 228.6,
+   "ref_from": "book median",
+   "stretches": 1,
+   "spread_st": 0.0
+  },
+  "little_girl": {
+   "voice": "Laomedeia",
+   "ref_hz": 393.8,
+   "ref_from": "book median",
+   "stretches": 2,
+   "spread_st": 7.69
+  },
+  "man3": {
+   "voice": "Algenib",
+   "ref_hz": 173.9,
+   "ref_from": "book median",
+   "stretches": 1,
+   "spread_st": 0.0
+  }
+ },
+ "off": [
+  {
+   "page": 8,
+   "first": 2,
+   "last": 22,
+   "role": "mother",
+   "voice": "Achernar",
+   "seconds": 13.44,
+   "f0_hz": 205.1,
+   "drift_st": -3.25
+  },
+  {
+   "page": 9,
+   "first": 8,
+   "last": 21,
+   "role": "boy",
+   "voice": "Leda",
+   "seconds": 5.96,
+   "f0_hz": 266.7,
+   "drift_st": -3.51
+  },
+  {
+   "page": 9,
+   "first": 29,
+   "last": 38,
+   "role": "boy",
+   "voice": "Leda",
+   "seconds": 3.94,
+   "f0_hz": 400.0,
+   "drift_st": 3.51
+  },
+  {
+   "page": 10,
+   "first": 10,
+   "last": 27,
+   "role": "mother",
+   "voice": "Achernar",
+   "seconds": 13.46,
+   "f0_hz": 363.6,
+   "drift_st": 6.67
+  },
+  {
+   "page": 21,
+   "first": 10,
+   "last": 20,
+   "role": "mother",
+   "voice": "Achernar",
+   "seconds": 8.46,
+   "f0_hz": 198.3,
+   "drift_st": -3.83
+  },
+  {
+   "page": 22,
+   "first": 22,
+   "last": 25,
+   "role": "mother",
+   "voice": "Achernar",
+   "seconds": 2.74,
+   "f0_hz": 358.2,
+   "drift_st": 6.41
+  },
+  {
+   "page": 25,
+   "first": 6,
+   "last": 14,
+   "role": "little_girl",
+   "voice": "Laomedeia",
+   "seconds": 5.02,
+   "f0_hz": 307.7,
+   "drift_st": -4.27
+  },
+  {
+   "page": 25,
+   "first": 22,
+   "last": 28,
+   "role": "little_girl",
+   "voice": "Laomedeia",
+   "seconds": 3.94,
+   "f0_hz": 480.0,
+   "drift_st": 3.42
+  }
+ ],
+ "pages": [
+  8,
+  9,
+  10,
+  21,
+  22,
+  25
+ ]
+}

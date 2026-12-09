@@ -1,0 +1,977 @@
+{
+ "book": "الأمانة",
+ "at": "2026-12-07",
+ "diacritizer": true,
+ "pages": {
+  "4": {
+   "spoken_differently": [
+    {
+     "id": "p004w000",
+     "printed": "وَظِيفِةُ",
+     "say": "وَظِيفَةُ",
+     "why": "printed typo: the letter before «ة» takes a fatha",
+     "misprint": true
+    },
+    {
+     "id": "p004w010",
+     "printed": "جَيِّديْنِ،",
+     "say": "جَيِّدَيْنِ،",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    },
+    {
+     "id": "p004w014",
+     "printed": "لعُطْلَةِ",
+     "say": "لِعُطْلَةِ",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    },
+    {
+     "id": "p004w020",
+     "printed": "مَنِزلِيَّة",
+     "say": "مَنزِلِيَّة",
+     "why": "diacritizer agrees with the OCR reading (2 to 0)",
+     "misprint": true
+    },
+    {
+     "id": "p004w032",
+     "printed": "فُروُضِكُما",
+     "say": "فُرُوضَكُما",
+     "why": "diacritizer agrees with the OCR reading (3 to 0)",
+     "misprint": true
+    },
+    {
+     "id": "p004w033",
+     "printed": "المَنْزِليَّةَ",
+     "say": "المَنْزِلِيَّةَ",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    }
+   ],
+   "kept_as_printed": [
+    {
+     "id": "p004w004",
+     "printed": "«عَاصِمُ»",
+     "reading": "«عَاصِمٌ»",
+     "why": "kept as printed (diacritizer 0 to 0)"
+    },
+    {
+     "id": "p004w005",
+     "printed": "وَ«يَاسِرُ»",
+     "reading": "وَ«يَاسِرٌ»",
+     "why": "kept as printed (diacritizer 0 to 0)"
+    },
+    {
+     "id": "p004w009",
+     "printed": "وَصَدِقَينِ",
+     "reading": "وَصَدَقَينِ",
+     "why": "kept as printed (diacritizer 0 to 0)"
+    },
+    {
+     "id": "p004w013",
+     "printed": "جِدًّا",
+     "reading": "جدًّا",
+     "why": "kept as printed (diacritizer 1 to 0)"
+    }
+   ]
+  },
+  "5": {
+   "spoken_differently": [
+    {
+     "id": "p005w000",
+     "printed": "في",
+     "say": "فِي",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    },
+    {
+     "id": "p005w004",
+     "printed": "وَالِدَتَهْ:",
+     "say": "وَالِدَتَهُ:",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": true
+    },
+    {
+     "id": "p005w007",
+     "printed": "سَاعِدْتِنِي",
+     "say": "سَاعَدْتِنِي",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": true
+    },
+    {
+     "id": "p005w011",
+     "printed": "المَنْزِليَّةِ",
+     "say": "المَنْزِلِيَّةِ",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    },
+    {
+     "id": "p005w012",
+     "printed": "فى",
+     "say": "في",
+     "why": "spoken spelling «فى» -> «في»",
+     "misprint": false
+    },
+    {
+     "id": "p005w019",
+     "printed": "وَأستَمْتِعَ",
+     "say": "وَأَسْتَمْتِعَ",
+     "why": "diacritizer agrees with the OCR reading (2 to 0)",
+     "misprint": false
+    },
+    {
+     "id": "p005w027",
+     "printed": "المَنْزِليَّةِ.",
+     "say": "المَنْزِلِيَّةِ.",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    }
+   ],
+   "kept_as_printed": [
+    {
+     "id": "p005w003",
+     "printed": "«عَاصِمُ»",
+     "reading": "«عَاصِمٌ»",
+     "why": "kept as printed (diacritizer 0 to 0)"
+    }
+   ]
+  },
+  "6": {
+   "spoken_differently": [
+    {
+     "id": "p006w000",
+     "printed": "في",
+     "say": "فِي",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    },
+    {
+     "id": "p006w011",
+     "printed": "الفُرُوض",
+     "say": "الفُرُوضِ",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    }
+   ],
+   "kept_as_printed": [
+    {
+     "id": "p006w013",
+     "printed": "الخَاصِّ",
+     "reading": "الخَاصَّ",
+     "why": "kept as printed (diacritizer 1 to 0)"
+    },
+    {
+     "id": "p006w019",
+     "printed": "«عَاصِمُ»",
+     "reading": "«عَاصِمٌ»",
+     "why": "kept as printed (diacritizer 0 to 0)"
+    }
+   ]
+  },
+  "7": {
+   "spoken_differently": [
+    {
+     "id": "p007w015",
+     "printed": "المَنْزِلِيَّةِ،",
+     "say": "المَنْزِلِيَّةَ،",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": true
+    },
+    {
+     "id": "p007w025",
+     "printed": "شَيءٍ.",
+     "say": "شَيْءٍ.",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    },
+    {
+     "id": "p007w034",
+     "printed": "تَنْسِخَ",
+     "say": "تَنْسَخَ",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": true
+    }
+   ],
+   "kept_as_printed": []
+  },
+  "8": {
+   "spoken_differently": [
+    {
+     "id": "p008w015",
+     "printed": "الِمَنْزِلِيَّة",
+     "say": "المَنْزِلِيَّة",
+     "why": "printed typo: a vowel on the lam of «ال»",
+     "misprint": true
+    },
+    {
+     "id": "p008w018",
+     "printed": "في",
+     "say": "فِي",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    },
+    {
+     "id": "p008w032",
+     "printed": "في",
+     "say": "فِي",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    },
+    {
+     "id": "p008w035",
+     "printed": "الِمَنْزِلِيَّةِ.",
+     "say": "المَنْزِلِيَّةِ.",
+     "why": "printed typo: a vowel on the lam of «ال»",
+     "misprint": true
+    }
+   ],
+   "kept_as_printed": [
+    {
+     "id": "p008w014",
+     "printed": "فُرُوضك",
+     "reading": "فُرُوضِكَ",
+     "why": "kept as printed (diacritizer 1 to 1)"
+    }
+   ]
+  },
+  "9": {
+   "spoken_differently": [
+    {
+     "id": "p009w022",
+     "printed": "رَأَىَ",
+     "say": "رَأَى",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    },
+    {
+     "id": "p009w026",
+     "printed": "عَلَىَ",
+     "say": "عَلَى",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    }
+   ],
+   "kept_as_printed": [
+    {
+     "id": "p009w000",
+     "printed": "الحَقِيبَةُ",
+     "reading": "اَلحَقِيبَةُ",
+     "why": "kept as printed (diacritizer 1 to 0)"
+    },
+    {
+     "id": "p009w033",
+     "printed": "مَرْمِيَّةُ",
+     "reading": "مَرْمِيَّةٌ",
+     "why": "kept as printed (diacritizer 0 to 0)"
+    }
+   ]
+  },
+  "10": {
+   "spoken_differently": [
+    {
+     "id": "p010w003",
+     "printed": "أَعْطَىَ",
+     "say": "أَعْطَى",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    },
+    {
+     "id": "p010w009",
+     "printed": "اندَهَشَتْ:",
+     "say": "انْدَهَشَتْ:",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    },
+    {
+     "id": "p010w012",
+     "printed": "اللهَ!",
+     "say": "الله!",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": true
+    }
+   ],
+   "kept_as_printed": [
+    {
+     "id": "p010w010",
+     "printed": "«أوه",
+     "reading": "«أُوهِ",
+     "why": "kept as printed (diacritizer 2 to 0)"
+    },
+    {
+     "id": "p010w026",
+     "printed": "نَذْهَبُ».",
+     "reading": "نَذْهَبْ».",
+     "why": "kept as printed (diacritizer 0 to 0)"
+    }
+   ]
+  },
+  "11": {
+   "spoken_differently": [
+    {
+     "id": "p011w001",
+     "printed": "العُنْوَانُ",
+     "say": "الْعُنْوَانُ",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    },
+    {
+     "id": "p011w003",
+     "printed": "للسَّيِّدِ",
+     "say": "لِلسَّيِّدِ",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    }
+   ],
+   "kept_as_printed": [
+    {
+     "id": "p011w006",
+     "printed": "مَالِكٌ",
+     "reading": "مَالِكُ",
+     "why": "kept as printed (diacritizer 1 to 0)"
+    }
+   ]
+  },
+  "12": {
+   "spoken_differently": [
+    {
+     "id": "p012w005",
+     "printed": "أَعْطَىَ",
+     "say": "أَعْطَى",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    },
+    {
+     "id": "p012w018",
+     "printed": "بِسِيطٌ",
+     "say": "بَسِيطٌ",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": true
+    }
+   ],
+   "kept_as_printed": []
+  },
+  "13": {
+   "spoken_differently": [
+    {
+     "id": "p013w017",
+     "printed": "وَاشتَرَيا",
+     "say": "وَاشْتَرَيَا",
+     "why": "diacritizer agrees with the OCR reading (2 to 0)",
+     "misprint": false
+    },
+    {
+     "id": "p013w021",
+     "printed": "للمَدْرَسَةِ",
+     "say": "لِلمَدْرَسَةِ",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    }
+   ],
+   "kept_as_printed": [
+    {
+     "id": "p013w023",
+     "printed": "«لشَادِي».",
+     "reading": "«لِشَادِي».",
+     "why": "kept as printed (diacritizer 1 to 0)"
+    }
+   ]
+  },
+  "14": {
+   "spoken_differently": [
+    {
+     "id": "p014w015",
+     "printed": "وَالتَّدرِيبَ",
+     "say": "وَالتَّدْرِيبَ",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    },
+    {
+     "id": "p014w016",
+     "printed": "عَلَىَ",
+     "say": "عَلَى",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    }
+   ],
+   "kept_as_printed": [
+    {
+     "id": "p014w000",
+     "printed": "امْتِحَانُ",
+     "reading": "اِمْتِحَانُ",
+     "why": "kept as printed (diacritizer 1 to 0)"
+    }
+   ]
+  },
+  "15": {
+   "spoken_differently": [
+    {
+     "id": "p015w004",
+     "printed": "في",
+     "say": "فِي",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    },
+    {
+     "id": "p015w017",
+     "printed": "أكْثَرَ.",
+     "say": "أَكْثَرَ.",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    },
+    {
+     "id": "p015w030",
+     "printed": "مَرَّاتِ».",
+     "say": "مَرَّاتٍ».",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": true
+    }
+   ],
+   "kept_as_printed": [
+    {
+     "id": "p015w011",
+     "printed": "«حَاتِمُ»:",
+     "reading": "«حَاتِمٌ»:",
+     "why": "kept as printed (diacritizer 0 to 0)"
+    },
+    {
+     "id": "p015w022",
+     "printed": "تَهَجَأتَ",
+     "reading": "تَهَجَّأْتَ",
+     "why": "kept as printed (diacritizer 1 to 1)"
+    }
+   ]
+  },
+  "16": {
+   "spoken_differently": [
+    {
+     "id": "p016w007",
+     "printed": "يَتَدَّرَّبَ",
+     "say": "يَتَدَرَّبَ",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": true
+    },
+    {
+     "id": "p016w008",
+     "printed": "للامْتِحَانِ",
+     "say": "لِلامْتِحَانِ",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    },
+    {
+     "id": "p016w015",
+     "printed": "يا",
+     "say": "يَا",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    },
+    {
+     "id": "p016w017",
+     "printed": "الآن",
+     "say": "الآنَ",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    },
+    {
+     "id": "p016w018",
+     "printed": "اُكْتُبُوا",
+     "say": "اكْتُبُوا",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": true
+    },
+    {
+     "id": "p016w027",
+     "printed": "للكَلِمَةِ.",
+     "say": "لِلْكَلِمَةِ.",
+     "why": "diacritizer agrees with the OCR reading (2 to 0)",
+     "misprint": false
+    }
+   ],
+   "kept_as_printed": [
+    {
+     "id": "p016w020",
+     "printed": "«عُلُومْ».",
+     "reading": "«عُلُومٌ».",
+     "why": "kept as printed (diacritizer 0 to 0)"
+    },
+    {
+     "id": "p016w024",
+     "printed": "يَعْرفْ",
+     "reading": "يَعْرِفِ",
+     "why": "kept as printed (diacritizer 1 to 1)"
+    }
+   ]
+  },
+  "17": {
+   "spoken_differently": [
+    {
+     "id": "p017w003",
+     "printed": "لِنَفسِهِ:",
+     "say": "لِنَفْسِهِ:",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    },
+    {
+     "id": "p017w022",
+     "printed": "يَغِشَّ",
+     "say": "يَغُشَّ",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": true
+    },
+    {
+     "id": "p017w023",
+     "printed": "وَيَنْقِلَ",
+     "say": "وَيَنْقُلَ",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": true
+    }
+   ],
+   "kept_as_printed": [
+    {
+     "id": "p017w017",
+     "printed": "«حَاتِمُ»",
+     "reading": "«حَاتِمٌ»",
+     "why": "kept as printed (diacritizer 0 to 0)"
+    }
+   ]
+  },
+  "18": {
+   "spoken_differently": [
+    {
+     "id": "p018w009",
+     "printed": "حَتَّىَ",
+     "say": "حَتَّى",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    },
+    {
+     "id": "p018w010",
+     "printed": "لوْ",
+     "say": "لَوْ",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    },
+    {
+     "id": "p018w012",
+     "printed": "عَلَىَ",
+     "say": "عَلَى",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    },
+    {
+     "id": "p018w014",
+     "printed": "أَقَلَ.",
+     "say": "أَقَلَّ.",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    },
+    {
+     "id": "p018w021",
+     "printed": "عَلَىَ",
+     "say": "عَلَى",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    }
+   ],
+   "kept_as_printed": [
+    {
+     "id": "p018w020",
+     "printed": "لأَحْصُلَ",
+     "reading": "لِأَحْصُلَ",
+     "why": "kept as printed (diacritizer 1 to 0)"
+    },
+    {
+     "id": "p018w028",
+     "printed": "لأَنَّهُ",
+     "reading": "لِأَنَّهُ",
+     "why": "kept as printed (diacritizer 1 to 0)"
+    }
+   ]
+  },
+  "19": {
+   "spoken_differently": [
+    {
+     "id": "p019w007",
+     "printed": "أَخَويْنِ.",
+     "say": "أَخَوَيْنِ.",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    },
+    {
+     "id": "p019w014",
+     "printed": "المَدْرَسَةَ.",
+     "say": "المَدْرَسَةِ.",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": true
+    },
+    {
+     "id": "p019w015",
+     "printed": "اعتَادَا",
+     "say": "اعْتَادَا",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    },
+    {
+     "id": "p019w020",
+     "printed": "الذِّهَابِ",
+     "say": "الذَّهَابِ",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": true
+    },
+    {
+     "id": "p019w021",
+     "printed": "للمَدْرَسَةِ",
+     "say": "لِلمَدْرَسَةِ",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    },
+    {
+     "id": "p019w024",
+     "printed": "إِلَىَ",
+     "say": "إِلَى",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    },
+    {
+     "id": "p019w027",
+     "printed": "الحَدِيقةِ",
+     "say": "الحَدِيقَةِ",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    }
+   ],
+   "kept_as_printed": [
+    {
+     "id": "p019w006",
+     "printed": "وَ«مُهَنَّدُ»",
+     "reading": "وَ«مُهَنَّدٌ»",
+     "why": "kept as printed (diacritizer 0 to 0)"
+    },
+    {
+     "id": "p019w011",
+     "printed": "وَلا",
+     "reading": "وَلَا",
+     "why": "kept as printed (diacritizer 1 to 0)"
+    },
+    {
+     "id": "p019w028",
+     "printed": "للعِبِ",
+     "reading": "للعبِ",
+     "why": "kept as printed (diacritizer 1 to 0)"
+    }
+   ]
+  },
+  "20": {
+   "spoken_differently": [
+    {
+     "id": "p020w007",
+     "printed": "وَهُمْا",
+     "say": "وَهُمَا",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": true
+    },
+    {
+     "id": "p020w009",
+     "printed": "في",
+     "say": "فِي",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    },
+    {
+     "id": "p020w022",
+     "printed": "لنَأُكلَهُ».",
+     "say": "لِنَأْكُلَهُ».",
+     "why": "diacritizer agrees with the OCR reading (3 to 0)",
+     "misprint": true
+    },
+    {
+     "id": "p020w026",
+     "printed": "لهُمَا.",
+     "say": "لَهُمَا.",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    }
+   ],
+   "kept_as_printed": [
+    {
+     "id": "p020w006",
+     "printed": "كُلَّهُ،",
+     "reading": "كُلَّه،",
+     "why": "kept as printed (diacritizer 1 to 0)"
+    },
+    {
+     "id": "p020w008",
+     "printed": "يَلعَبَانِ",
+     "reading": "يَلعَبَان",
+     "why": "kept as printed (diacritizer 1 to 0)"
+    },
+    {
+     "id": "p020w016",
+     "printed": "جَائِعَانِ",
+     "reading": "جَائِعَان",
+     "why": "kept as printed (diacritizer 1 to 0)"
+    }
+   ]
+  },
+  "21": {
+   "spoken_differently": [
+    {
+     "id": "p021w001",
+     "printed": "الأكْلِ",
+     "say": "الأَكْلِ",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    },
+    {
+     "id": "p021w010",
+     "printed": "«يا",
+     "say": "«يَا",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    },
+    {
+     "id": "p021w018",
+     "printed": "لَدَيكُمَا",
+     "say": "لَدَيْكُمَا",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    },
+    {
+     "id": "p021w025",
+     "printed": "لَدَينَا",
+     "say": "لَدَيْنَا",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    },
+    {
+     "id": "p021w026",
+     "printed": "أيَّ",
+     "say": "أَيُّ",
+     "why": "diacritizer agrees with the OCR reading (2 to 0)",
+     "misprint": true
+    }
+   ],
+   "kept_as_printed": []
+  },
+  "22": {
+   "spoken_differently": [
+    {
+     "id": "p022w000",
+     "printed": "في",
+     "say": "فِي",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    },
+    {
+     "id": "p022w005",
+     "printed": "في",
+     "say": "فِي",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    },
+    {
+     "id": "p022w017",
+     "printed": "يُعَانِيانِ",
+     "say": "يُعَانِيَانِ",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    },
+    {
+     "id": "p022w019",
+     "printed": "شَيءٍ؟»",
+     "say": "شَيْءٍ؟»",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    },
+    {
+     "id": "p022w023",
+     "printed": "بِخَيرٍ.",
+     "say": "بِخَيْرٍ.",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    }
+   ],
+   "kept_as_printed": [
+    {
+     "id": "p022w008",
+     "printed": "مَنْزِلِهِمَا.",
+     "reading": "مَنْزِلِهمَا.",
+     "why": "kept as printed (diacritizer 1 to 0)"
+    },
+    {
+     "id": "p022w016",
+     "printed": "وَ«مُهَنَّدُ»",
+     "reading": "وَ«مُهَنَّدٌ»",
+     "why": "kept as printed (diacritizer 0 to 0)"
+    },
+    {
+     "id": "p022w026",
+     "printed": "«بَشِيرُ»",
+     "reading": "«بَشِيرٌ»",
+     "why": "kept as printed (diacritizer 0 to 0)"
+    }
+   ]
+  },
+  "23": {
+   "spoken_differently": [
+    {
+     "id": "p023w004",
+     "printed": "عَرِفْتُ",
+     "say": "عَرَفْتُ",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": true
+    },
+    {
+     "id": "p023w010",
+     "printed": "أَلَّاْ",
+     "say": "أَلَّا",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    },
+    {
+     "id": "p023w019",
+     "printed": "للمَدْرَسَةِ».",
+     "say": "لِلمَدْرَسَةِ».",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    }
+   ],
+   "kept_as_printed": []
+  },
+  "24": {
+   "spoken_differently": [
+    {
+     "id": "p024w005",
+     "printed": "الكُبْرَىَ",
+     "say": "الْكُبْرَى",
+     "why": "diacritizer agrees with the OCR reading (2 to 0)",
+     "misprint": false
+    },
+    {
+     "id": "p024w006",
+     "printed": "«لِرُوبي».",
+     "say": "«لِرُوبِي».",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    },
+    {
+     "id": "p024w007",
+     "printed": "وَفي",
+     "say": "وَفِي",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    },
+    {
+     "id": "p024w017",
+     "printed": "للدِّرَاسَةِ",
+     "say": "لِلدِّرَاسَةِ",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    },
+    {
+     "id": "p024w020",
+     "printed": "إِلَىَ",
+     "say": "إِلَى",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    },
+    {
+     "id": "p024w025",
+     "printed": "اشتَرَتْ",
+     "say": "اشْتَرَتْ",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    }
+   ],
+   "kept_as_printed": [
+    {
+     "id": "p024w014",
+     "printed": "نَذْهَبُ",
+     "reading": "نَذْهَبْ",
+     "why": "kept as printed (diacritizer 1 to 0)"
+    }
+   ]
+  },
+  "25": {
+   "spoken_differently": [
+    {
+     "id": "p025w011",
+     "printed": "في",
+     "say": "فِي",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    },
+    {
+     "id": "p025w021",
+     "printed": "بِالدُّهْشَةِ:",
+     "say": "بِالدَّهْشَةِ:",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": true
+    },
+    {
+     "id": "p025w023",
+     "printed": "«نَاْنِسي»!",
+     "say": "«نَانْسِي»!",
+     "why": "diacritizer agrees with the OCR reading (2 to 1)",
+     "misprint": true
+    },
+    {
+     "id": "p025w029",
+     "printed": "إِلَىَ",
+     "say": "إِلَى",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    }
+   ],
+   "kept_as_printed": []
+  },
+  "26": {
+   "spoken_differently": [
+    {
+     "id": "p026w008",
+     "printed": "للسَّيِّدَةِ",
+     "say": "لِلسَّيِّدَةِ",
+     "why": "diacritizer agrees with the OCR reading (1 to 0)",
+     "misprint": false
+    }
+   ],
+   "kept_as_printed": [
+    {
+     "id": "p026w028",
+     "printed": "الفَتَاتَينِ",
+     "reading": "الفَتَاتَيْنِ",
+     "why": "kept as printed (diacritizer 1 to 0)"
+    }
+   ]
+  }
+ },
+ "revoice": [
+  4,
+  5,
+  7,
+  8,
+  10,
+  12,
+  15,
+  16,
+  17,
+  19,
+  20,
+  21,
+  23,
+  25
+ ],
+ "marks_added_only": [
+  6,
+  9,
+  11,
+  13,
+  14,
+  18,
+  22,
+  24,
+  26
+ ],
+ "spoken_differently": 87,
+ "misprints": 24,
+ "kept_as_printed": 33
+}

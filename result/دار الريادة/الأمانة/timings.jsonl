@@ -1,0 +1,3 @@
+{"run": "20261117T171147", "stage": "qiyami-ocr", "page": 8, "step": "render", "seconds": 0.505, "ok": true, "at": "2026-11-17T17:11:48"}
+{"run": "20261117T171147", "stage": "qiyami-ocr", "page": 8, "step": "ocr", "seconds": 61.098, "ok": true, "at": "2026-11-17T17:12:49"}
+{"run": "20261117T171147", "stage": "qiyami-ocr", "page": null, "step": "book (total)", "seconds": 61.611, "ok": true, "at": "2026-11-17T17:12:49"}

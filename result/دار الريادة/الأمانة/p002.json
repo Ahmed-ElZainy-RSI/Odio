@@ -1,0 +1,25 @@
+{
+ "book": "الأمانة",
+ "source_pdf": "الأمانة.pdf",
+ "pdf_sha256_16": "73d4d2781deda988",
+ "page": 2,
+ "source": "ocr",
+ "ocr_engine": "gemini-3.8-flash",
+ "box_level": "none",
+ "render_size": [
+  1654,
+  2339
+ ],
+ "diac_ratio": 0.058,
+ "path": "keep",
+ "status": "spoken",
+ "tokens": [],
+ "box_fit": {
+  "fitted": 0,
+  "total": 0
+ },
+ "cover": true,
+ "voice": "silence",
+ "audio": "audio/p002.wav",
+ "duration_ms": 1500
+}
