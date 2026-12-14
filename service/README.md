@@ -1,5 +1,7 @@
 # Reading First AI Engine
 
+**Backend V2** is opt-in. See the [migration plan and configuration](docs/backend-contract-v2.md). The default deployment and examples below use V1.
+
 The service that lets the Backend's book APIs drive this repository's existing Arabic OCR
 and TTS pipelines over HTTP, per `assets/Backend & AI integration V1.pdf`.
 

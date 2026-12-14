@@ -92,10 +92,10 @@ def create_app(
             role=resolved_settings.ai_engine_role.value,
             port=resolved_settings.ai_engine_port,
             store=type(app.state.store).__name__,
-            auth_enforce=resolved_settings.auth_enforce,
+            auth_enforce=resolved_settings.backend_contract_v2 or resolved_settings.auth_enforce,
             verified_tier=resolved_settings.enable_verified_tier,
         )
-        if not resolved_settings.auth_enforce:
+        if not resolved_settings.backend_contract_v2 and not resolved_settings.auth_enforce:
             # Loud, every boot, until Q-01 is answered. This is a security-relevant
             # default and it must not become invisible.
             log.warning(
@@ -152,7 +152,7 @@ def create_app(
     app.state.verdicts = verdicts or InMemoryVerdictStore()
     # A verifier is built only when enforcement is on. `api/deps.py::authenticate`
     # refuses every request if enforcement is on without one, so this can never fail open.
-    if resolved_settings.auth_enforce:
+    if not resolved_settings.backend_contract_v2 and resolved_settings.auth_enforce:
         import httpx
 
         from ai_engine.adapters.auth.jwks_verifier import build_verifier
@@ -185,5 +185,5 @@ def create_app(
 
     install_error_handlers(app)
     app.include_router(ops.router)
-    app.include_router(jobs.router)
+    app.include_router(jobs.v2_router if resolved_settings.backend_contract_v2 else jobs.router)
     return app

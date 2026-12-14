@@ -898,6 +898,7 @@ def _serialise(envelope: CallbackEnvelope) -> dict[str, Any]:
         "kind": envelope.kind.value,
         "page_number": envelope.page_number,
         "pages_count": envelope.pages_count,
+        "image_input": envelope.image_input,
         "artifacts": [[t.value, f] for t, f in envelope.artifacts],
         "reason": (
             {"code": envelope.reason.code.value, "detail": envelope.reason.detail}
@@ -914,6 +915,7 @@ def _deserialise(payload: dict[str, Any]) -> CallbackEnvelope:
         kind=CallbackKind(payload["kind"]),
         page_number=payload.get("page_number"),
         pages_count=payload.get("pages_count"),
+        image_input=payload.get("image_input", False),
         artifacts=tuple((ArtifactType(t), f) for t, f in payload.get("artifacts") or ()),
         reason=(FailureReason(ErrorCode(reason["code"]), reason["detail"]) if reason else None),
     )

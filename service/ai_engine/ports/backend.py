@@ -47,6 +47,17 @@ class SourceFetcher(Protocol):
     ) -> FetchedSource: ...
 
 
+class DownloadUrls(Protocol):
+    async def get_download_url(self, file_id: str) -> str: ...
+
+
+@runtime_checkable
+class BatchUploader(Protocol):
+    async def upload_batch(
+        self, job_id: UUID, descriptors: dict[ArtifactType, ArtifactDescriptor]
+    ) -> dict[ArtifactType, str]: ...
+
+
 @runtime_checkable
 class ArtifactUploader(Protocol):
     """Executes the mandated three-step upload cycle for one file (REQ-UPL-01..03).

@@ -14,6 +14,7 @@ from ai_engine.adapters.ai.aligner_whisper import WhisperAligner
 from ai_engine.adapters.ai.cached import CachedOcrEngine, CachedTts
 from ai_engine.adapters.ai.diacritizer_local import LocalDiacritizer
 from ai_engine.adapters.ai.ocr_providers import build_ocr_engine
+from ai_engine.adapters.ai.page_image import read_page_image
 from ai_engine.adapters.ai.renderer_pymupdf import PyMuPdfRenderer
 from ai_engine.adapters.ai.tts import GeminiTts, SyntheticTts
 from ai_engine.adapters.ai.verifier import build_visual_verifier
@@ -21,6 +22,7 @@ from ai_engine.adapters.ai.verifier_passthrough import PassThroughVerifier
 from ai_engine.adapters.backend.files_client import BackendFilesClient
 from ai_engine.adapters.backend.jobs_client import BackendJobsClient
 from ai_engine.adapters.backend.token_provider import KeycloakTokenProvider
+from ai_engine.adapters.backend.v2 import BackendV2
 from ai_engine.adapters.http.retry import RetryPolicy
 from ai_engine.adapters.persistence.cache_fs import FileProviderCache
 from ai_engine.adapters.persistence.rate_budget import build_rate_budget
@@ -142,28 +144,40 @@ def build_worker(
         max_delay=settings.retry_max_delay_seconds,
         total_budget=settings.retry_total_budget_seconds,
     )
-    tokens = KeycloakTokenProvider(
-        token_url=settings.token_url,
-        client_id=settings.ai_engine_client_id,
-        client_secret=settings.ai_engine_client_secret.get_secret_value(),
-        client=http_client,
-        metrics=metrics,
-        policy=policy,
-    )
-    files = BackendFilesClient(
-        base_url=settings.backend_base_url,
-        client=http_client,
-        tokens=tokens,
-        metrics=metrics,
-        policy=policy,
-    )
-    jobs_client = BackendJobsClient(
-        base_url=settings.backend_base_url,
-        client=http_client,
-        tokens=tokens,
-        metrics=metrics,
-        policy=policy,
-    )
+    files: BackendV2 | BackendFilesClient
+    jobs_client: BackendV2 | BackendJobsClient
+    if settings.backend_contract_v2:
+        files = BackendV2(
+            settings.backend_base_url,
+            http_client,
+            settings.ai_to_backend_secret.get_secret_value(),
+            settings.scratch_dir,
+            policy,
+        )
+        jobs_client = files
+    else:
+        tokens = KeycloakTokenProvider(
+            token_url=settings.token_url,
+            client_id=settings.ai_engine_client_id,
+            client_secret=settings.ai_engine_client_secret.get_secret_value(),
+            client=http_client,
+            metrics=metrics,
+            policy=policy,
+        )
+        files = BackendFilesClient(
+            base_url=settings.backend_base_url,
+            client=http_client,
+            tokens=tokens,
+            metrics=metrics,
+            policy=policy,
+        )
+        jobs_client = BackendJobsClient(
+            base_url=settings.backend_base_url,
+            client=http_client,
+            tokens=tokens,
+            metrics=metrics,
+            policy=policy,
+        )
     fetcher = PresignedSourceFetcher(
         client=http_client,
         files=files,
@@ -214,6 +228,8 @@ def build_worker(
         """
         if ocr is not None:
             return ocr
+        if settings.backend_contract_v2:
+            pdf_path = ""
         cached = _engine_cache.get(pdf_path)
         if cached is None:
             cached = build_ocr_engine(
@@ -221,7 +237,7 @@ def build_worker(
                 renderer=renderer,
                 http_client=http_client,
                 metrics=metrics,
-                pdf_path=pdf_path,
+                pdf_path=pdf_path or None,
             )
             if cache is not None and _paid(cached):
                 cached = CachedOcrEngine(cached, cache, metrics)
@@ -272,6 +288,7 @@ def build_worker(
         store=store,
         renderer=renderer,
         ocr_for=ocr_for,
+        image_reader=read_page_image if settings.backend_contract_v2 else None,
         uploader=files,
         metrics=metrics,
         page_timeout_seconds=float(settings.page_task_timeout_seconds),
@@ -298,6 +315,7 @@ def build_worker(
         # The metadata callback gates page work, so the job runner needs to be able to
         # flush the outbox and confirm delivery before fanning out.
         flush_callbacks=drainer.drain,
+        image_input=settings.backend_contract_v2,
         max_pages=settings.max_source_pages,
         page_concurrency=settings.job_page_concurrency,
     )

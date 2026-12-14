@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en" dir="ltr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reading First: AI Engine ↔ Backend Contract v2</title>
+<style>
+:root{color-scheme:light;--bg:#fff;--fg:#1d2433;--mut:#5d6678;--line:#d8dde6;--code:#f2f4f8;--add:#dcf5e3;--addfg:#12612c;--del:#fde4e4;--delfg:#9b1c1c;--chg:#fff0c2;--chgfg:#6b4a00}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#141821;--fg:#e6e9f0;--mut:#9aa3b5;--line:#2e3545;--code:#1e2431;--add:#153b23;--addfg:#8fe0a6;--del:#431d1f;--delfg:#f5a3a3;--chg:#423511;--chgfg:#f3d27a}}
+body{background:var(--bg);color:var(--fg);font:16px/1.6 system-ui,sans-serif;max-width:860px;margin:auto;padding:24px 16px}
+h1{font-size:1.7rem;line-height:1.25}h2{margin-top:2.2em;border-bottom:2px solid var(--line);padding-bottom:4px}
+code,pre{font-family:ui-monospace,Consolas,monospace;background:var(--code);border-radius:4px}code{padding:1px 4px;font-size:.9em}
+pre{padding:12px;overflow-x:auto;font-size:.85rem;line-height:1.45}
+.tw{overflow-x:auto}table{border-collapse:collapse;width:100%}td,th{border:1px solid var(--line);padding:8px;text-align:left;vertical-align:top}
+del{background:var(--del);color:var(--delfg)}
+.t{font-size:.75rem;font-weight:700;border-radius:4px;padding:2px 6px;margin-right:4px}
+.new{background:var(--add);color:var(--addfg)}.chg{background:var(--chg);color:var(--chgfg)}.rm{background:var(--del);color:var(--delfg)}
+.mut{color:var(--mut)}
+.tabs{display:flex;gap:4px;border-bottom:2px solid var(--line);margin:16px 0}
+button,select,input,textarea{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 12px}
+button{cursor:pointer}.tabs button[aria-selected=true],#send{background:var(--fg);color:var(--bg)}
+select,input,textarea{box-sizing:border-box;width:100%}textarea{font:.85rem/1.45 ui-monospace,Consolas,monospace;min-height:150px}
+label{display:block;margin:12px 0 4px;font-weight:600}pre{white-space:pre-wrap;overflow-wrap:anywhere}
+</style></head><body>
+<h1>Reading First: AI Engine ↔ Backend Contract v2</h1>
+<div class="tabs" role="tablist"><button role="tab" id="b-doc" aria-selected="true">Contract</button><button role="tab" id="b-try" aria-selected="false">Try it</button></div>
+<div id="doc">
+<p class="mut">Backend: Rashad. AI engine: Ahmed &amp; Waleed.</p>
+<p><span class="t new">NEW</span><span class="t chg">CHANGED</span><span class="t rm">REMOVED</span> <del>Struck text</del> is v1 behaviour that no longer applies.</p>
+
+<h2>What changes</h2>
+<div class="tw"><table>
+<tr><th></th><th>v1</th><th>v2</th></tr>
+<tr><td><span class="t chg">CHANGED</span> Auth</td><td><del>Bearer token from Keycloak</del></td><td>HMAC signature, both directions</td></tr>
+<tr><td><span class="t chg">CHANGED</span> OCR input</td><td><del>Whole PDF, one job</del></td><td>One page image per job</td></tr>
+<tr><td><span class="t rm">REMOVED</span> Page count</td><td><del><code>PATCH /api/jobs/{jobId}/metadata</code></del></td><td>Backend counts the pages itself</td></tr>
+<tr><td><span class="t rm">REMOVED</span> Page images</td><td><del>AI engine extracts and uploads them</del></td><td>Backend creates them</td></tr>
+<tr><td><span class="t new">NEW</span> Upload URLs</td><td><del>One call per file</del></td><td>Batch initialize</td></tr>
+<tr><td><span class="t rm">REMOVED</span> Confirm</td><td><del><code>POST /api/files/{fileId}/confirm-upload</code></del></td><td><code>completed</code> confirms the files</td></tr>
+<tr><td><span class="t new">NEW</span> Empty pages</td><td><del>Not defined</del></td><td>Empty <code>artifacts</code> in OCR, no audio job</td></tr>
+</table></div>
+
+<h2>1. Authentication <span class="t chg">CHANGED</span></h2>
+<p><del>Env vars <code>token_URL</code>, <code>client_id</code>, <code>client_secret</code>, token caching.</del></p>
+<p>Every API request between the two services is signed. Each direction has its own secret, shared out of band.</p>
+<pre>X-Timestamp: 1797170000                   (Unix seconds, UTC)
+X-Signature: hex(HMAC_SHA256(secret, stringToSign))
+
+stringToSign = METHOD + "\n" + PATH_AND_QUERY + "\n" + TIMESTAMP + "\n" + hex(SHA256(rawBody))</pre>
+<ul><li>An empty body is hashed as an empty string. Sign the exact bytes sent.</li>
+<li>Return <code>401</code> for a wrong signature or a timestamp more than 5 minutes off.</li>
+<li>Compare signatures in constant time.</li>
+<li>S3 pre-signed URLs are <strong>not</strong> signed with HMAC.</li></ul>
+
+<h2>2. Enqueue a job (backend → AI)</h2>
+<p><code>POST {AI_Engine_BASE_URL}/api/jobs</code> returns <code>202</code>. The same <code>jobId</code> again also returns <code>202</code> and is not queued twice. The backend retries failed calls with exponential backoff.</p>
+<p><span class="t rm">REMOVED</span> <del><code>folderId</code>, <code>pathPrefix</code></del>: the backend derives the storage location from the <code>jobId</code>.</p>
+<h3>Text extraction <span class="t chg">CHANGED</span></h3>
+<p><del><code>PAGES_IMG_AND_TEXT_EXTRACTION</code> with the PDF</del></p>
+<pre>{ "jobId": "&lt;guid&gt;", "jobType": "PAGE_TEXT_EXTRACTION",
+  "fileId": "&lt;page image file id&gt;",
+  "sourceDownloadUrl": "&lt;page image url&gt;" }</pre>
+<h3>Audio and timing</h3>
+<p>Same as v1. Sent only for pages that have text.</p>
+<pre>{ "jobId": "&lt;guid&gt;", "jobType": "PAGE_AUDIO_AND_TEXT_TIMING_GENERATION",
+  "fileId": "&lt;text file id&gt;",
+  "sourceDownloadUrl": "&lt;text file url&gt;" }</pre>
+<p>Expired download URL: <code>GET {backend_Base_URL}/api/files/{fileId}/get-download-url</code> returns <code>{ "url": "..." }</code>.</p>
+
+<h2>3. Upload results (AI → backend)</h2>
+<h3>Batch initialize <span class="t new">NEW</span></h3>
+<p><code>POST /api/files/initialize-upload/batch</code></p>
+<pre>{ "jobId": "&lt;guid&gt;",
+  "files": [ { "clientRef": "audio", "fileName": "p1.wav", "contentType": "audio/wav",
+    "sizeInBytes": 120000 } ] }
+
+200 OK
+{ "files": [ { "clientRef": "audio", "fileId": "&lt;guid&gt;",
+    "upload": { "url": "&lt;S3 url&gt;",
+      "requiredHeaders": { "Content-Type": "audio/wav", "Content-Length": "120000" } } } ] }</pre>
+<p>Then <code>PUT</code> each file to its URL with the required headers. <del>Then call confirm-upload.</del></p>
+
+<h2>4. Report the result (AI → backend)</h2>
+<p><del><code>/api/jobs/{jobId}/{pageNumber}/completed</code></del><br><code>PATCH /api/jobs/{jobId}/completed</code> <span class="t chg">CHANGED</span></p>
+<pre>// Text extraction
+{ "artifacts": [ { "fileId": "&lt;guid&gt;", "artifactType": "Text" } ] }
+
+// Empty page: a success, nothing to upload
+{ "artifacts": [] }
+
+// Audio: both files are required
+{ "artifacts": [ { "fileId": "&lt;guid&gt;", "artifactType": "Audio" },
+                 { "fileId": "&lt;guid&gt;", "artifactType": "JSON" } ] }</pre>
+<ul><li>Empty <code>artifacts</code> is accepted for text extraction only. For an audio job the backend rejects it with <code>422</code> (<code>MISSING_ARTIFACTS</code>).</li>
+<li>The backend checks that every file exists in S3 with the declared size, then completes the page.</li>
+<li><code>200</code>: done. Repeating the same call also returns <code>200</code>.</li>
+<li><code>422</code>: a file is missing or has the wrong size. Upload only that file again, then repeat the call.
+<pre>{ "errorCode": "FILE_NOT_UPLOADED", "fileIds": ["&lt;guid&gt;"] }</pre></li>
+<li><code>5xx</code>: repeat the same call. Do not regenerate the content.</li></ul>
+<h3>Failures</h3>
+<p><span class="t chg">CHANGED</span> <del><code>PATCH /api/jobs/{jobId}/{pageNumber}/failed</code></del></p>
+<p><code>PATCH /api/jobs/{jobId}/failed</code> with <code>{ "reason": "..." }</code>. Each job is one page, so the <code>jobId</code> identifies the page.</p>
+<p><span class="t new">NEW</span> To retry a failed job, the backend sends a <strong>new</strong> <code>jobId</code>, because a repeated one is ignored.</p>
+</div>
+<div id="try" hidden>
+<p class="mut">A simulator: it signs the request for real, but sends nothing. Use a test secret, never a production one.</p>
+<label for="sc">Request</label><select id="sc"></select>
+<label for="path">Method and path</label><input id="path">
+<label for="body">Body</label><textarea id="body" spellcheck="false"></textarea>
+<label for="key">Secret</label><input id="key" value="test-secret">
+<p><button id="send">Sign and simulate</button></p>
+<div aria-live="polite"><label>Signed request (cURL, valid for 5 minutes)</label><pre id="curl">Press the button.</pre>
+<label>Expected response</label><pre id="res">-</pre></div>
+</div>
+<script>
+const $=i=>document.getElementById(i),G='<guid>';
+const B='https://localhost:6060',A='https://localhost:9099';
+const art=(...t)=>({artifacts:t.map(x=>({fileId:G,artifactType:x}))});
+const job=(jobType)=>({jobId:G,jobType,fileId:G,sourceDownloadUrl:'<url>'});
+const done='PATCH /api/jobs/'+G+'/completed';
+const file=(clientRef,fileName,contentType,sizeInBytes)=>({clientRef,fileName,contentType,sizeInBytes});
+const S=[
+['Enqueue text extraction','POST /api/jobs',job('PAGE_TEXT_EXTRACTION'),A,'text'],
+['Enqueue audio and timing','POST /api/jobs',job('PAGE_AUDIO_AND_TEXT_TIMING_GENERATION'),A,'audio'],
+['Refresh download URL','GET /api/files/'+G+'/get-download-url',null,B],
+['Batch initialize upload','POST /api/files/initialize-upload/batch',{jobId:G,files:[file('audio','p1.wav','audio/wav',120000),file('timing','p1.json','application/json',2000)]},B],
+['Completed: text','PATCH /api/jobs/'+G+'/completed',art('Text'),B,'text'],
+['Completed: empty page','PATCH /api/jobs/'+G+'/completed',art(),B,'text'],
+['Completed: audio','PATCH /api/jobs/'+G+'/completed',art('Audio','JSON'),B,'audio'],
+['Failed','PATCH /api/jobs/'+G+'/failed',{reason:'Could not read the image'},B]];
+S.forEach((x,i)=>$('sc').add(new Option(x[0],i)));
+function load(){const x=S[$('sc').value];$('path').value=x[1];$('body').value=x[2]?JSON.stringify(x[2],null,2):'';$('curl').textContent='Press the button.';$('res').textContent='-'}
+$('sc').onchange=load;load();
+const enc=new TextEncoder(),hex=b=>[...new Uint8Array(b)].map(v=>v.toString(16).padStart(2,'0')).join('');
+const q=v=>"'"+v.replace(/'/g,"'\\''")+"'";
+function reply(x,m,path,body){
+ let o={};if(body){try{o=JSON.parse(body)}catch(e){return 'Fix the body first: it is not valid JSON.'}}
+ if(path.endsWith('/completed')){
+  const t=(o.artifacts||[]).map(v=>v.artifactType);
+  if(!Array.isArray(o.artifacts)||(x[4]==='audio'&&!(t.includes('Audio')&&t.includes('JSON'))))return '422\n{ "errorCode": "MISSING_ARTIFACTS" }';
+  return '200 OK'+(x[4]==='text'&&!t.length?'  (empty page, no audio job)':'');}
+ if(path==='/api/jobs')return '202 Accepted';
+ if(path.endsWith('/get-download-url'))return '200 OK\n{ "url": "<S3 url>" }';
+ if(path.endsWith('/batch'))return '200 OK\n'+JSON.stringify({files:(o.files||[]).map(f=>({clientRef:f.clientRef,fileId:G,upload:{url:'<S3 url>',requiredHeaders:{'Content-Type':f.contentType,'Content-Length':String(f.sizeInBytes)}}}))},null,2);
+ return '200 OK';}
+$('send').onclick=async()=>{
+ const x=S[$('sc').value],[m,path]=$('path').value.trim().split(/\s+/),body=$('body').value;
+ if(!path||!$('key').value){$('res').textContent='Enter a method, a path and a secret.';return}
+ try{
+  const ts=Math.floor(Date.now()/1000);
+  const text=[m,path,ts,hex(await crypto.subtle.digest('SHA-256',enc.encode(body)))].join('\n');
+  const k=await crypto.subtle.importKey('raw',enc.encode($('key').value),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+  const sig=hex(await crypto.subtle.sign('HMAC',k,enc.encode(text)));
+  $('curl').textContent='curl -X '+m+' '+q(x[3]+path)+' \\\n  -H "X-Timestamp: '+ts+'" \\\n  -H "X-Signature: '+sig+'"'+(body?' \\\n  -H "Content-Type: application/json" \\\n  --data-binary '+q(body):'');
+  $('res').textContent=reply(x,m,path,body);
+ }catch(e){$('curl').textContent='This browser cannot sign here. Open the file in a current Chrome, Edge or Firefox.'}
+};
+for(const t of ['doc','try'])$('b-'+t).onclick=()=>{for(const n of ['doc','try']){$(n).hidden=n!==t;$('b-'+n).setAttribute('aria-selected',n===t)}};
+</script>
+</body></html>

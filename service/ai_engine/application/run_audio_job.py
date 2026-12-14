@@ -43,7 +43,7 @@ from ai_engine.observability import usage
 from ai_engine.observability.context import bind
 from ai_engine.observability.logging import get_logger
 from ai_engine.observability.metrics import ALIGNMENT_ANCHOR_RATIO, PAGES_TOTAL, Metrics
-from ai_engine.ports.backend import ArtifactUploader, SourceFetcher
+from ai_engine.ports.backend import ArtifactUploader, BatchUploader, SourceFetcher
 from ai_engine.ports.job_store import JobStore
 from ai_engine.ports.rate_budget import RateBudget
 
@@ -68,7 +68,7 @@ class RunAudioJob:
         fetcher: SourceFetcher,
         tts: object,
         aligner: object,
-        uploader: ArtifactUploader,
+        uploader: ArtifactUploader | BatchUploader,
         metrics: Metrics,
         scratch_root: Path,
         voice: str | None = None,
@@ -258,6 +258,8 @@ class RunAudioJob:
     async def _upload_in_order(
         self, job: Job, page: int, descriptors: dict[ArtifactType, ArtifactDescriptor]
     ) -> dict[ArtifactType, str]:
+        if isinstance(self._uploader, BatchUploader):
+            return await self._uploader.upload_batch(job.job_id, descriptors)
         already = await self._store.artifacts_for(job.job_id, page)
         file_ids: dict[ArtifactType, str] = {
             kind: artifact.backend_file_id for kind, artifact in already.items()

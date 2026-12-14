@@ -28,6 +28,9 @@ x-service: &engine
     # Point these at the real Backend and Keycloak, or at the contract fake: add
     # `-f service/docker-compose.fake.yml`, which defines `backend-fake`.
     BACKEND_BASE_URL: ${BACKEND_BASE_URL:-http://backend-fake:9100}
+    BACKEND_CONTRACT_V2: ${BACKEND_CONTRACT_V2:-false}
+    BACKEND_TO_AI_SECRET: ${BACKEND_TO_AI_SECRET:-}
+    AI_TO_BACKEND_SECRET: ${AI_TO_BACKEND_SECRET:-}
     TOKEN_URL: ${TOKEN_URL:-http://backend-fake:9100/realms/reading-first/protocol/openid-connect/token}
     AI_ENGINE_CLIENT_ID: ${AI_ENGINE_CLIENT_ID:-reading-first-ocr-engine}
     AI_ENGINE_CLIENT_SECRET: ${AI_ENGINE_CLIENT_SECRET:-dev-secret}

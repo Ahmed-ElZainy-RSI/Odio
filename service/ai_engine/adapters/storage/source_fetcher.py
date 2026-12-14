@@ -28,7 +28,6 @@ from urllib.parse import urlparse
 
 import httpx
 
-from ai_engine.adapters.backend.files_client import BackendFilesClient
 from ai_engine.adapters.http.retry import RetryExhausted, RetryPolicy, send_with_retry
 from ai_engine.domain.errors import (
     ErrorCode,
@@ -37,7 +36,7 @@ from ai_engine.domain.errors import (
     ValidationError,
 )
 from ai_engine.observability.logging import get_logger
-from ai_engine.ports.backend import FetchedSource
+from ai_engine.ports.backend import DownloadUrls, FetchedSource
 
 log = get_logger(__name__)
 
@@ -114,7 +113,7 @@ class PresignedSourceFetcher:
         self,
         *,
         client: httpx.AsyncClient,
-        files: BackendFilesClient,
+        files: DownloadUrls,
         policy: SourcePolicy,
         retry: RetryPolicy | None = None,
     ) -> None:

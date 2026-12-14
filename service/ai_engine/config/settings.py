@@ -74,6 +74,30 @@ class Settings(BaseSettings):
 
     # ── Backend integration (REQ-CFG-01) ─────────────────────────────────────────
     backend_base_url: str = "https://localhost:6060"
+    backend_contract_v2: bool = False
+    backend_to_ai_secret: SecretStr = SecretStr("")
+    ai_to_backend_secret: SecretStr = SecretStr("")
+
+    @model_validator(mode="after")
+    def _validate_v2(self) -> Settings:
+        if self.backend_contract_v2:
+            # Never let V2 claim a queued PDF or drain V1 callbacks (or vice versa).
+            if self.job_store_path.parent.name != "backend-v2":
+                self.job_store_path = (
+                    self.job_store_path.parent / "backend-v2" / self.job_store_path.name
+                )
+            if self.scratch_dir.name != "backend-v2":
+                self.scratch_dir = self.scratch_dir / "backend-v2"
+            inbound = self.backend_to_ai_secret.get_secret_value()
+            outbound = self.ai_to_backend_secret.get_secret_value()
+            if not inbound.strip() or not outbound.strip() or inbound == outbound:
+                raise ValueError(
+                    "V2 requires distinct BACKEND_TO_AI_SECRET and AI_TO_BACKEND_SECRET"
+                )
+            if self.ocr_engine not in ("auto", "gemini"):
+                raise ValueError("V2 image input requires OCR_ENGINE=auto or gemini")
+        return self
+
     token_url: str = "http://localhost:9090/realms/reading-first/protocol/openid-connect/token"
     ai_engine_client_id: str = "reading-first-ocr-engine"
     ai_engine_client_secret: SecretStr = SecretStr("")
@@ -308,7 +332,7 @@ class Settings(BaseSettings):
     def config_problems(self) -> list[str]:
         """Settings that are acceptable on a laptop and unsafe in production (spec 031)."""
         problems = []
-        if not self.auth_enforce:
+        if not self.backend_contract_v2 and not self.auth_enforce:
             problems.append("AUTH_ENFORCE is off: any caller is trusted (answer Q-01, then enable)")
         if not self.source_url_allowed_hosts:
             problems.append("SOURCE_URL_ALLOWED_HOSTS is empty: any https host can be fetched")
@@ -333,6 +357,8 @@ class Settings(BaseSettings):
             ("BACKEND_BASE_URL", self.backend_base_url),
             ("TOKEN_URL", self.token_url),
         ):
+            if self.backend_contract_v2 and name == "TOKEN_URL":
+                continue
             host = (urlparse(url).hostname or "").lower()
             if host in {"localhost", "127.0.0.1", "::1"}:
                 problems.append(f"{name} points at {host}: still the development default")
@@ -351,7 +377,11 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _check_enforced_auth_is_configured(self) -> Settings:
-        if self.auth_enforce and not self.backend_allowed_client_ids:
+        if (
+            not self.backend_contract_v2
+            and self.auth_enforce
+            and not self.backend_allowed_client_ids
+        ):
             raise ValueError(
                 "auth_enforce=True requires backend_allowed_client_ids to be set "
                 "(see Q-01: the Backend team must tell us which Keycloak client they "
@@ -374,6 +404,8 @@ class Settings(BaseSettings):
         Called by the worker entrypoint, not the API -- the API makes no outbound Backend
         calls, so it can start and serve health checks without the client secret.
         """
+        if self.backend_contract_v2:
+            return
         missing = [
             name
             for name, value in (

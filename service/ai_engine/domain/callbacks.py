@@ -37,6 +37,8 @@ class CallbackEnvelope:
     artifacts: tuple[tuple[ArtifactType, str], ...] = ()
     reason: FailureReason | None = None
 
+    image_input: bool = False
+
     def __post_init__(self) -> None:
         if self.kind in _PAGE_SCOPED and self.page_number is None:
             raise ValueError(f"{self.kind} requires a page_number")
@@ -44,7 +46,10 @@ class CallbackEnvelope:
             raise ValueError(f"{self.kind} must not carry a page_number")
         if self.kind is CallbackKind.METADATA and self.pages_count is None:
             raise ValueError("metadata callback requires pages_count")
-        if self.kind is CallbackKind.PAGE_COMPLETED and len(self.artifacts) != 2:
+        if self.kind is CallbackKind.PAGE_COMPLETED and self.image_input:
+            if tuple(t for t, _ in self.artifacts) not in ((), (ArtifactType.TEXT,)):
+                raise ValueError("image OCR returns only Text or no artifacts")
+        elif self.kind is CallbackKind.PAGE_COMPLETED and len(self.artifacts) != 2:
             raise ValueError(
                 "a completed callback carries exactly two artifacts "
                 f"(image+text or audio+json), got {len(self.artifacts)}"

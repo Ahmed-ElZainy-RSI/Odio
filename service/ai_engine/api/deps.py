@@ -109,6 +109,22 @@ async def authenticate(request: Request) -> str | None:
     validation, which lands with T-2.2.
     """
     settings: Settings = request.app.state.settings
+    if settings.backend_contract_v2:
+        from ai_engine.domain.signature import valid
+
+        target = request.scope["raw_path"]
+        if query := request.scope.get("query_string"):
+            target += b"?" + query
+        if not valid(
+            settings.backend_to_ai_secret.get_secret_value(),
+            request.method,
+            target,
+            request.headers.get("x-timestamp", ""),
+            await request.body(),
+            request.headers.get("x-signature", ""),
+        ):
+            raise AuthenticationError("invalid or expired request signature")
+        return "backend"
     header = request.headers.get("authorization", "")
 
     if not settings.auth_enforce:

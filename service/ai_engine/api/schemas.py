@@ -79,6 +79,23 @@ class JobRequest(BaseModel):
         return self
 
 
+class PageJobRequest(BaseModel):
+    """Backend V2 identifies the page using only the job id."""
+
+    model_config = ConfigDict(extra="forbid")
+    job_id: UUID = Field(alias="jobId")
+    job_type: Literal["PAGE_TEXT_EXTRACTION", "PAGE_AUDIO_AND_TEXT_TIMING_GENERATION"] = Field(
+        alias="jobType"
+    )
+    file_id: str = Field(alias="fileId", min_length=1, max_length=128, pattern=r"^[a-zA-Z0-9_-]+$")
+    source_download_url: str = Field(alias="sourceDownloadUrl", max_length=4096)
+
+    @field_validator("source_download_url")
+    @classmethod
+    def _absolute_url(cls, value: str) -> str:
+        return JobRequest._absolute_url(value)
+
+
 class JobAccepted(BaseModel):
     """`202` body.
 

@@ -72,7 +72,9 @@ async def ready(
     except Exception as exc:
         checks["job_store"] = DependencyCheck(ok=False, detail=type(exc).__name__)
 
-    if settings.auth_enforce:
+    if settings.backend_contract_v2:
+        checks["inbound_auth"] = DependencyCheck(ok=True, detail="HMAC-SHA256")
+    elif settings.auth_enforce:
         configured = bool(settings.backend_allowed_client_ids)
         checks["inbound_auth"] = DependencyCheck(
             ok=configured,

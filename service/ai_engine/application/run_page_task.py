@@ -48,7 +48,7 @@ from ai_engine.observability import usage
 from ai_engine.observability.context import bind
 from ai_engine.observability.logging import get_logger
 from ai_engine.observability.metrics import DIACRITIZATION_TOTAL, PAGES_TOTAL, Metrics
-from ai_engine.ports.backend import ArtifactUploader
+from ai_engine.ports.backend import ArtifactUploader, BatchUploader
 from ai_engine.ports.job_store import JobStore
 from ai_engine.ports.rate_budget import RateBudget
 
@@ -96,9 +96,10 @@ class PageTaskExecutor:
         store: JobStore,
         renderer: object,
         ocr: object | None = None,
-        uploader: ArtifactUploader,
+        uploader: ArtifactUploader | BatchUploader,
         metrics: Metrics,
         page_timeout_seconds: float | None = 900.0,
+        image_reader: Callable[[str], bytes] | None = None,
         ocr_for: Callable[[str], object] | None = None,
         budget: RateBudget | None = None,
         verifier: object | None = None,
@@ -108,6 +109,7 @@ class PageTaskExecutor:
         verdicts: VerdictRecorder | None = None,
     ) -> None:
         self._store = store
+        self._image_reader = image_reader
         self._renderer = renderer
         # `auto` engine selection depends on whether *this* PDF has a text layer, which is
         # only knowable after the source is fetched -- so the engine is resolved per job
@@ -141,6 +143,8 @@ class PageTaskExecutor:
         provider with no API key, say -- fails the job once, instead of failing every page
         individually after paying to render each one.
         """
+        if self._image_reader:
+            return self._ocr_for(source_path)
         cached = self._engines.get(source_path)
         if cached is None:
             cached = self._ocr_for(source_path)
@@ -230,15 +234,23 @@ class PageTaskExecutor:
     ) -> dict[ArtifactType, ArtifactDescriptor]:
         """Render the page image and build the page text. Both artifacts, in memory."""
         page = spec.page_number
-        image = self._renderer.render_page(spec.source_path, page)  # type: ignore[attr-defined]
+        image = (
+            self._image_reader(spec.source_path)
+            if self._image_reader
+            else self._renderer.render_page(spec.source_path, page)
+        )  # type: ignore[attr-defined]
         engine = self.prepare(spec.source_path)
         tokens, _provenance = engine.extract_page(  # type: ignore[attr-defined]
-            page_image=image, pdf_path=spec.source_path, page_number=page
+            page_image=image,
+            pdf_path=None if self._image_reader else spec.source_path,
+            page_number=page,
         )
         tokens = self._verify(spec, engine, image, tokens, verdicts)
         # after verification on purpose: correct letters first, then add marks (constitution I)
         tokens = self._diacritize(tokens, image, page)
         text_artifact = build_text_artifact(tokens, page)
+        if self._image_reader:
+            return {ArtifactType.TEXT: text_artifact} if text_artifact.payload.strip() else {}
         image_artifact = ArtifactDescriptor(
             artifact_type=ArtifactType.IMAGE,
             payload=image,
@@ -318,6 +330,8 @@ class PageTaskExecutor:
         """Upload image then text (REQ-UPL-05), skipping anything already confirmed."""
         job_id = spec.job.job_id
         page = spec.page_number
+        if isinstance(self._uploader, BatchUploader):
+            return await self._uploader.upload_batch(job_id, descriptors)
         already = await self._store.artifacts_for(job_id, page)
         file_ids: dict[ArtifactType, str] = {
             kind: artifact.backend_file_id for kind, artifact in already.items()
@@ -356,12 +370,13 @@ class PageTaskExecutor:
         await self._store.set_page_state(job_id, page, PageState.ARTIFACTS_UPLOADED)
         job = await self._store.get(job_id)
         assert job is not None
-        ordered = ARTIFACT_ORDER[job.job_type]
+        ordered = tuple(file_ids) if self._image_reader else ARTIFACT_ORDER[job.job_type]
         # Enqueue, do not send. The intent must be durable before this process can die.
         await self._store.enqueue_callback(
             CallbackEnvelope(
                 job_id=job_id,
                 kind=CallbackKind.PAGE_COMPLETED,
+                image_input=self._image_reader is not None,
                 page_number=page,
                 artifacts=tuple((kind, file_ids[kind]) for kind in ordered),
             )

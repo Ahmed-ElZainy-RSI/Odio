@@ -59,6 +59,7 @@ class RunExtractionJob:
         metrics: Metrics,
         scratch_root: Path,
         flush_callbacks: Callable[[], Awaitable[object]] | None = None,
+        image_input: bool = False,
         max_pages: int = 500,
         page_concurrency: int = 4,
     ) -> None:
@@ -69,6 +70,7 @@ class RunExtractionJob:
         self._metrics = metrics
         self._scratch_root = scratch_root
         self._flush_callbacks = flush_callbacks
+        self._image_input = image_input
         self._max_pages = max_pages
         self._page_concurrency = page_concurrency
 
@@ -95,31 +97,35 @@ class RunExtractionJob:
             file_id=job.file_id,
             destination_dir=str(scratch),
         )
-        self._renderer.verify(source.local_path)  # type: ignore[attr-defined]
+        if self._image_input:
+            pages_count = 1
+            await self._store.set_job_state(job.job_id, JobState.RUNNING, pages_count=1)
+        else:
+            self._renderer.verify(source.local_path)  # type: ignore[attr-defined]
 
-        # 2. Count pages.
-        pages_count = self._renderer.page_count(source.local_path)  # type: ignore[attr-defined]
-        if pages_count < 1:
-            raise SourceInvalidError("the PDF reports zero pages")
-        if pages_count > self._max_pages:
-            raise SourceInvalidError(
-                f"PDF has {pages_count} pages, exceeding the {self._max_pages}-page limit"
-            )
-        await self._store.set_job_state(job.job_id, JobState.RUNNING, pages_count=pages_count)
+            # 2. Count pages.
+            pages_count = self._renderer.page_count(source.local_path)  # type: ignore[attr-defined]
+            if pages_count < 1:
+                raise SourceInvalidError("the PDF reports zero pages")
+            if pages_count > self._max_pages:
+                raise SourceInvalidError(
+                    f"PDF has {pages_count} pages, exceeding the {self._max_pages}-page limit"
+                )
+            await self._store.set_job_state(job.job_id, JobState.RUNNING, pages_count=pages_count)
 
-        # 3. Report the count, and WAIT for it to land. This is a gate, not a
-        #    notification: the spec wants the count "before start text and image
-        #    extraction", and sending page callbacks for a job whose page count the
-        #    Backend does not know is incoherent.
-        await self._store.enqueue_callback(
-            CallbackEnvelope(
-                job_id=job.job_id,
-                kind=CallbackKind.METADATA,
-                pages_count=pages_count,
+            # 3. Report the count, and WAIT for it to land. This is a gate, not a
+            #    notification: the spec wants the count "before start text and image
+            #    extraction", and sending page callbacks for a job whose page count the
+            #    Backend does not know is incoherent.
+            await self._store.enqueue_callback(
+                CallbackEnvelope(
+                    job_id=job.job_id,
+                    kind=CallbackKind.METADATA,
+                    pages_count=pages_count,
+                )
             )
-        )
-        log.info("job.metadata_enqueued", pages_count=pages_count)
-        await self._await_metadata_delivery(job)
+            log.info("job.metadata_enqueued", pages_count=pages_count)
+            await self._await_metadata_delivery(job)
 
         # 4. Create every ledger row up front, so no page can be forgotten by omission.
         # Resolve the OCR engine now that the document is on disk: `auto` inspects the

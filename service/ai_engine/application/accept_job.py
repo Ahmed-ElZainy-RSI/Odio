@@ -31,6 +31,7 @@ class AcceptJobCommand:
     source_download_url: str
     page_number: int | None = None
     quality_tier: QualityTier = QualityTier.FAST
+    deduplicate_by_id: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,7 +99,7 @@ class AcceptJob:
                 "the job could not be persisted, so it was not accepted"
             ) from exc
 
-        if outcome.conflict:
+        if outcome.conflict and not command.deduplicate_by_id:
             self._metrics.inc(
                 JOBS_ACCEPTED,
                 {"job_type": command.job_type.value, "outcome": "rejected"},

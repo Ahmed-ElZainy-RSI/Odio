@@ -20,16 +20,53 @@ from ai_engine.api.schemas import (
     JobAccepted,
     JobRequest,
     JobStatus,
+    PageJobRequest,
     PageSummary,
 )
 from ai_engine.application.accept_job import AcceptJob, AcceptJobCommand
 from ai_engine.config.settings import Settings
-from ai_engine.domain.enums import PageState
+from ai_engine.domain.enums import JobType, PageState
 from ai_engine.domain.errors import NotFoundError
 from ai_engine.observability.context import bind
 from ai_engine.ports.job_store import JobStore
 
 router = APIRouter(prefix="/api", tags=["jobs"])
+
+v2_router = APIRouter(prefix="/api", tags=["jobs"])
+
+
+@v2_router.post("/jobs", status_code=202, response_model=JobAccepted)
+async def create_page_job(
+    body: PageJobRequest,
+    accept_job: Annotated[AcceptJob, Depends(get_accept_job)],
+    settings: Annotated[Settings, Depends(get_settings_dep)],
+    _caller: Annotated[str | None, Depends(authenticate)] = None,
+) -> JobAccepted:
+    validate_source_url(body.source_download_url, settings)
+    audio = body.job_type == JobType.PAGE_AUDIO_AND_TEXT_TIMING_GENERATION.value
+    # Reuse the existing ledger's two job categories. V2 has no storage coordinates.
+    result = await accept_job(
+        AcceptJobCommand(
+            job_id=body.job_id,
+            job_type=JobType.PAGE_AUDIO_AND_TEXT_TIMING_GENERATION
+            if audio
+            else JobType.PAGES_IMG_AND_TEXT_EXTRACTION,
+            file_id=body.file_id,
+            folder_id="",
+            path_prefix="",
+            source_download_url=body.source_download_url,
+            page_number=1 if audio else None,
+            quality_tier=settings.default_quality_tier,
+            deduplicate_by_id=True,
+        )
+    )
+    return JobAccepted(
+        job_id=result.job_id,
+        status=result.state.value,
+        duplicate=result.duplicate,
+        accepted_at=datetime.now(UTC),
+    )
+
 
 _ERROR_RESPONSES: dict[int | str, dict] = {
     400: {"model": ErrorResponse, "description": "Body is not valid JSON"},
