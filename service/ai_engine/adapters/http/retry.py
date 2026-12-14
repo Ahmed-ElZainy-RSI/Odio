@@ -243,6 +243,23 @@ async def send_with_retry(
             last_status = response.status_code
             last_error = f"HTTP {response.status_code}"
 
+        if operation in ("storage.get", "storage.put"):
+            record = (
+                log.info if last_status is not None and 200 <= last_status < 300 else log.warning
+            )
+            record(
+                "storage.exchange",
+                stage=operation,
+                attempt=attempt,
+                status=last_status,
+                reason=last_error
+                if transport_error
+                else "Storage accepted the request"
+                if last_status is not None and 200 <= last_status < 300
+                else "Storage rejected the presigned request"
+                if last_status == 403
+                else "Storage request did not succeed",
+            )
         disposition = classify(
             status=last_status,
             transport_error=transport_error,

@@ -1,5 +1,7 @@
 # Tasks — Backend contract V2
 
+**Release prerequisite** — Apply [039 response diagnostics](../039-backend-response-reasons/spec.md) to every backend entry point and confirm staging visibility before rollout.
+
 [Specification](spec.md) · [Plan](plan.md) · [Acceptance checklist](checklist.md)
 
 Checked tasks have branch evidence in commits `994db06` and `153f0bb`. Open tasks require further tests, team decisions or staging access.

@@ -185,6 +185,13 @@ def create_app(
         request.state.request_id = request_id
         with bind(request_id=request_id):
             response = await call_next(request)
+        if resolved_settings.backend_contract_v2 and request.url.path.startswith("/api/"):
+            log.info(
+                "api.exchange",
+                request_id=request_id,
+                status=response.status_code,
+                code=getattr(request.state, "result_code", "ROUTING_ERROR"),
+            )
         response.headers["x-request-id"] = request_id
         return response
 

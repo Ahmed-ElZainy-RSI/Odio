@@ -61,9 +61,15 @@ async def test_v2(tmp_path, case):
         transport=httpx.ASGITransport(app=app), base_url="https://ai.test"
     ) as api:
         for key, age in [(b"out", 0), (b"in", 310), (b"in", -310)]:
-            assert (
-                await api.post(path, content=raw, headers=headers(key, "POST", path, raw, age))
-            ).status_code == 401
+            rejected = await api.post(
+                path, content=raw, headers=headers(key, "POST", path, raw, age)
+            )
+            assert rejected.status_code == 401
+            assert rejected.json()["stage"] == "authenticate"
+            assert ("300 seconds" if age else "Signature does not match") in rejected.json()[
+                "reason"
+            ]
+            assert rejected.json()["requestId"] == rejected.headers["x-request-id"]
         auth = headers(b"in", "POST", path, raw)
         assert (await api.post(path, content=b"{", headers=auth)).status_code == 401
         assert (await api.post("/api/jobs", content=raw, headers=auth)).status_code == 401
@@ -74,16 +80,24 @@ async def test_v2(tmp_path, case):
             {"jobType": "PAGES_IMG_AND_TEXT_EXTRACTION"},
         ):
             old = json.dumps(payload | legacy).encode()
+            invalid = await api.post(path, content=old, headers=headers(b"in", "POST", path, old))
+            assert invalid.status_code == 422
             assert (
-                await api.post(path, content=old, headers=headers(b"in", "POST", path, old))
-            ).status_code == 422
+                invalid.json()["stage"] == "validate"
+                and next(iter(legacy)) in invalid.json()["reason"]
+            )
         assert (await api.post(path, content=raw + b" ", headers=auth)).status_code == 401
-        assert (await api.post(path, content=raw, headers=auth)).status_code == 202
+        accepted = await api.post(path, content=raw, headers=auth)
+        assert accepted.status_code == 202 and accepted.json()["code"] == "JOB_ACCEPTED"
+        assert accepted.json()["requestId"] == accepted.headers["x-request-id"]
+        assert "queued" in accepted.json()["reason"]
         changed = json.dumps(dict(payload, fileId="other")).encode()
         duplicate = await api.post(
             path, content=changed, headers=headers(b"in", "POST", path, changed)
         )
         assert duplicate.status_code == 202 and duplicate.json()["duplicate"]
+        assert duplicate.json()["code"] == "JOB_DUPLICATE"
+        assert "No additional work" in duplicate.json()["reason"]
     job = await store.claim_job("v2-test")
     assert job.job_id == job_id and await store.claim_job("v2-test") is None
     assert job.file_id == "source"
@@ -102,6 +116,7 @@ async def test_v2(tmp_path, case):
         target = req.url.path
         assert "authorization" not in req.headers
         if target in ("/source", "/fresh") or req.method == "PUT":
+            assert not any(h.startswith("x-ai-") for h in req.headers)
             assert "x-signature" not in req.headers and "x-timestamp" not in req.headers
             if req.method == "PUT":
                 assert req.headers["x-ticket"] == target[1:]
@@ -124,6 +139,16 @@ async def test_v2(tmp_path, case):
                 if case == "invalid"
                 else buf.getvalue(),
             )
+        assert req.headers["x-ai-job-id"] == str(job_id)
+        assert req.headers["x-request-id"] and req.headers["x-ai-reason"]
+        assert req.headers["x-ai-stage"] == {
+            "get-download-url": "refresh_download",
+            "batch": "initialize_upload",
+        }.get(target.split("/")[-1], target.split("/")[-1])
+        if target.endswith("/completed") and case == "empty":
+            assert "Skip audio" in req.headers["x-ai-reason"]
+        if target.endswith("/completed") and audio and reports:
+            assert "Re-uploaded" in req.headers["x-ai-reason"]
         ts = req.headers["x-timestamp"]
         msg = f"{req.method}\n{target}\n{ts}\n{hashlib.sha256(req.content).hexdigest()}"
         assert req.headers["x-signature"] == hmac.digest(b"out", msg.encode(), "sha256").hex()
@@ -297,3 +322,84 @@ async def test_audio_completion_replay_and_missing_artifacts(tmp_path):
         await adapter.send(envelope)
         await adapter.send(envelope)
         assert sent == [sent[0]] * 3
+
+
+async def test_v2_route_and_persistence_diagnostics(tmp_path):
+    from ai_engine.adapters.persistence.memory import InMemoryJobStore
+    from ai_engine.api.deps import get_accept_job
+
+    class Unavailable(InMemoryJobStore):
+        async def accept(self, job):
+            raise RuntimeError("private database details")
+
+    settings = Settings(
+        backend_contract_v2=True,
+        backend_to_ai_secret="in",
+        ai_to_backend_secret="out",
+        source_url_allowed_hosts=["fake-backend.test"],
+        scratch_dir=tmp_path,
+    )
+    app = create_app(settings=settings, store=Unavailable())
+    path = "/api/jobs"
+    raw = json.dumps(
+        dict(
+            jobId=str(uuid4()),
+            fileId="source",
+            jobType="PAGE_TEXT_EXTRACTION",
+            sourceDownloadUrl=BACKEND + "/source",
+        )
+    ).encode()
+    auth = headers(b"in", "POST", path, raw)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app, raise_app_exceptions=False),
+        base_url="https://ai.test",
+    ) as api:
+        for route, status in [("/api/unknown", 404), (path, 405)]:
+            response = await api.get(route)
+            assert response.status_code == status and response.json()["stage"] == "route"
+            assert (
+                response.json()["reason"]
+                and response.json()["requestId"] == response.headers["x-request-id"]
+            )
+        response = await api.post(path, content=raw, headers=auth)
+        assert response.status_code == 503
+        assert response.json()["stage"] == "enqueue" and "persisted" in response.json()["reason"]
+        assert "private database" not in response.text
+
+        def crash():
+            raise RuntimeError("private database details")
+
+        app.dependency_overrides[get_accept_job] = crash
+        response = await api.post(path, content=raw, headers=auth)
+        assert response.status_code == 500 and response.json()["code"] == "INTERNAL_ERROR"
+        assert response.json()["requestId"] == response.headers["x-request-id"]
+        assert "private database" not in response.text
+
+
+async def test_v2_attempts_log_status_and_cause_without_payload(tmp_path):
+    from structlog.testing import capture_logs
+
+    from ai_engine.adapters.backend import v2
+    from ai_engine.adapters.http.retry import RetryPolicy
+
+    ids = []
+
+    def backend(request):
+        ids.append(request.headers["x-request-id"])
+        if len(ids) == 1:
+            raise httpx.ReadTimeout("sensitive text")
+        if len(ids) == 2:
+            return httpx.Response(503, text="sensitive text")
+        return httpx.Response(200, json={"url": "https://example.test/sensitive"})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(backend)) as client:
+        adapter = v2.BackendV2(
+            BACKEND, client, "out", tmp_path, RetryPolicy(base_delay=0.001, max_delay=0.01)
+        )
+        with capture_logs() as events:
+            await adapter.get_download_url("source")
+        records = [e for e in events if e["event"] == "backend.exchange"]
+        assert [r["status"] for r in records] == [None, 503, 200]
+        assert [r["attempt"] for r in records] == [1, 2, 3]
+        assert [r["request_id"] for r in records] == ids and len(set(ids)) == 3
+        assert records[0]["reason"] == "ReadTimeout" and "sensitive" not in str(records)

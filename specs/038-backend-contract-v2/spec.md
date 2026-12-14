@@ -1,5 +1,7 @@
 # Feature specification — Backend contract V2
 
+**Release prerequisite** — Apply [039 response diagnostics](../039-backend-response-reasons/spec.md) to every backend entry point and confirm staging visibility before rollout.
+
 **Feature** `038-backend-contract-v2` · **Created** 2026-12-14 · **Priority** P1
 **Status** Implemented on the feature branch, awaiting joint staging acceptance
 

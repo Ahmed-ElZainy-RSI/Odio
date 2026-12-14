@@ -110,20 +110,21 @@ async def authenticate(request: Request) -> str | None:
     """
     settings: Settings = request.app.state.settings
     if settings.backend_contract_v2:
-        from ai_engine.domain.signature import valid
+        from ai_engine.domain.signature import signature_error
 
         target = request.scope["raw_path"]
         if query := request.scope.get("query_string"):
             target += b"?" + query
-        if not valid(
+        reason = signature_error(
             settings.backend_to_ai_secret.get_secret_value(),
             request.method,
             target,
             request.headers.get("x-timestamp", ""),
             await request.body(),
             request.headers.get("x-signature", ""),
-        ):
-            raise AuthenticationError("invalid or expired request signature")
+        )
+        if reason:
+            raise AuthenticationError(reason)
         return "backend"
     header = request.headers.get("authorization", "")
 

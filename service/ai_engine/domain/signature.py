@@ -12,13 +12,23 @@ def signature(secret: str, method: str, target: bytes, timestamp: str, body: byt
     return hmac.new(secret.encode(), message, hashlib.sha256).hexdigest()
 
 
+def signature_error(
+    secret: str, method: str, target: bytes, timestamp: str, body: bytes, supplied: str
+) -> str | None:
+    if not timestamp or not supplied:
+        return "Both X-Timestamp and X-Signature are required"
+    if not timestamp.isascii() or not timestamp.isdecimal() or len(timestamp) > 12:
+        return "X-Timestamp must be Unix seconds"
+    if abs(int(time.time()) - int(timestamp)) > 300:
+        return "X-Timestamp differs from server time by more than 300 seconds"
+    if not supplied.isascii() or not hmac.compare_digest(
+        signature(secret, method, target, timestamp, body), supplied
+    ):
+        return "Signature does not match the request method, target, timestamp and body"
+    return None
+
+
 def valid(
     secret: str, method: str, target: bytes, timestamp: str, body: bytes, supplied: str
 ) -> bool:
-    if not timestamp.isascii() or not timestamp.isdecimal() or len(timestamp) > 12:
-        return False
-    if abs(int(time.time()) - int(timestamp)) > 300:
-        return False
-    return supplied.isascii() and hmac.compare_digest(
-        signature(secret, method, target, timestamp, body), supplied
-    )
+    return signature_error(secret, method, target, timestamp, body, supplied) is None

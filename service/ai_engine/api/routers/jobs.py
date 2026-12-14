@@ -22,6 +22,8 @@ from ai_engine.api.schemas import (
     JobAccepted,
     JobRequest,
     JobStatus,
+    PageJobAccepted,
+    PageJobError,
     PageJobRequest,
     PageSummary,
 )
@@ -51,12 +53,18 @@ class SignedRoute(APIRoute):
 v2_router = APIRouter(prefix="/api", tags=["jobs"], route_class=SignedRoute)
 
 
-@v2_router.post("/jobs", status_code=202, response_model=JobAccepted)
+@v2_router.post(
+    "/jobs",
+    status_code=202,
+    response_model=PageJobAccepted,
+    responses={status_code: {"model": PageJobError} for status_code in (401, 422, 500, 503)},
+)
 async def create_page_job(
     body: PageJobRequest,
+    request: Request,
     accept_job: Annotated[AcceptJob, Depends(get_accept_job)],
     settings: Annotated[Settings, Depends(get_settings_dep)],
-) -> JobAccepted:
+) -> PageJobAccepted:
     validate_source_url(body.source_download_url, settings)
     audio = body.job_type == JobType.PAGE_AUDIO_AND_TEXT_TIMING_GENERATION.value
     # Reuse the existing ledger's two job categories. V2 has no storage coordinates.
@@ -75,7 +83,13 @@ async def create_page_job(
             deduplicate_by_id=True,
         )
     )
-    return JobAccepted(
+    request.state.result_code = "JOB_DUPLICATE" if result.duplicate else "JOB_ACCEPTED"
+    return PageJobAccepted(
+        request_id=request.state.request_id,
+        code=request.state.result_code,
+        reason="This job ID already exists. No additional work was queued."
+        if result.duplicate
+        else "Job saved and queued for processing.",
         job_id=result.job_id,
         status=result.state.value,
         duplicate=result.duplicate,

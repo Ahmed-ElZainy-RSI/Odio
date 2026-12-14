@@ -112,6 +112,13 @@ class JobAccepted(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
 
+class PageJobAccepted(JobAccepted):
+    code: Literal["JOB_ACCEPTED", "JOB_DUPLICATE"]
+    reason: str
+    stage: Literal["enqueue"] = "enqueue"
+    request_id: str = Field(serialization_alias="requestId")
+
+
 class PageSummary(BaseModel):
     reported_completed: int = Field(serialization_alias="reportedCompleted")
     reported_failed: int = Field(serialization_alias="reportedFailed")
@@ -158,6 +165,13 @@ class ErrorResponse(BaseModel):
     """The single error envelope used by every non-2xx response."""
 
     error: ErrorBody
+
+
+class PageJobError(ErrorResponse):
+    code: str
+    reason: str
+    stage: str
+    request_id: str = Field(serialization_alias="requestId")
 
 
 class DependencyCheck(BaseModel):

@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
-from fastapi import FastAPI, Request, status
+from fastapi import FastAPI, Request
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException
+from starlette.responses import Response
 
 from ai_engine.domain.errors import AiEngineError, ErrorCode
 from ai_engine.observability.context import current_context
@@ -30,7 +33,53 @@ def _request_id(request: Request) -> str | None:
     return getattr(request.state, "request_id", None) or current_context().get("request_id")
 
 
+def _failure(
+    request: Request, code: ErrorCode, message: str, details: dict | None = None
+) -> JSONResponse:
+    request_id = _request_id(request)
+    content = _envelope(code, message, details, request_id)
+    headers = {}
+    if request.app.state.settings.backend_contract_v2 and request.url.path.startswith("/api/"):
+        request.state.result_code = code.value
+        stage = {
+            ErrorCode.AUTHENTICATION_ERROR: "authenticate",
+            ErrorCode.VALIDATION_ERROR: "validate",
+        }.get(code, "enqueue")
+        reason = message
+        if details and details.get("fields"):
+            field = details["fields"][0]
+            location = ".".join(field["loc"])
+            reason = f"{location}: {field['msg']}"[:512]
+        content.update(code=code.value, stage=stage, reason=reason, requestId=request_id)
+        if request_id:
+            headers["X-Request-ID"] = request_id
+    return JSONResponse(status_code=code.http_status, content=content, headers=headers)
+
+
 def install_error_handlers(app: FastAPI) -> None:
+    @app.exception_handler(HTTPException)
+    async def _routing_error(request: Request, exc: HTTPException) -> Response:
+        if not request.app.state.settings.backend_contract_v2 or not request.url.path.startswith(
+            "/api/"
+        ):
+            return await http_exception_handler(request, exc)
+        code, reason = {
+            404: ("NOT_FOUND", "Unknown AI API endpoint. Use POST /api/jobs."),
+            405: ("METHOD_NOT_ALLOWED", "This endpoint accepts POST /api/jobs."),
+        }.get(exc.status_code, ("REQUEST_ERROR", "The AI API could not handle this request."))
+        rid = _request_id(request)
+        return JSONResponse(
+            status_code=exc.status_code,
+            headers=exc.headers,
+            content={
+                "code": code,
+                "stage": "route",
+                "reason": reason,
+                "requestId": rid,
+                "error": {"code": code, "message": reason, "details": {}, "requestId": rid},
+            },
+        )
+
     @app.exception_handler(AiEngineError)
     async def _domain_error(request: Request, exc: AiEngineError) -> JSONResponse:
         code = exc.reason.code
@@ -40,12 +89,7 @@ def install_error_handlers(app: FastAPI) -> None:
             detail=exc.reason.detail,
             path=request.url.path,
         )
-        return JSONResponse(
-            status_code=code.http_status,
-            content=_envelope(
-                code, exc.reason.detail or code.safe_message, request_id=_request_id(request)
-            ),
-        )
+        return _failure(request, code, exc.reason.detail or code.safe_message)
 
     @app.exception_handler(RequestValidationError)
     async def _validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
@@ -62,10 +106,7 @@ def install_error_handlers(app: FastAPI) -> None:
         }
         code = ErrorCode.VALIDATION_ERROR
         log.warning("request.invalid", path=request.url.path, field_count=len(exc.errors()))
-        return JSONResponse(
-            status_code=code.http_status,
-            content=_envelope(code, code.safe_message, details, request_id=_request_id(request)),
-        )
+        return _failure(request, code, code.safe_message, details)
 
     @app.exception_handler(Exception)
     async def _unexpected(request: Request, exc: Exception) -> JSONResponse:
@@ -77,7 +118,4 @@ def install_error_handlers(app: FastAPI) -> None:
             exc_type=type(exc).__name__,
             exc_info=exc,
         )
-        return JSONResponse(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            content=_envelope(code, code.safe_message, request_id=_request_id(request)),
-        )
+        return _failure(request, code, code.safe_message)
