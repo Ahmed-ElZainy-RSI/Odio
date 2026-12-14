@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Reading First · Backend decisions for contract V2</title>
+<style>
+:root{--ink:#132e39;--teal:#006c60;--line:#ccdcd9;--muted:#49616b;--mint:#e2f4ee;--amber:#92410a}
+*{box-sizing:border-box}body{margin:0;color:var(--ink);background:#f3f7f6;font:16px/1.55 system-ui,sans-serif}
+main,footer{max-width:935px;margin:auto;padding:0 24px}header{background:var(--ink);color:white}
+header>div{max-width:935px;margin:auto;padding:30px 24px 36px}header p{color:#d1e5e6;max-width:71ch;margin:.6em 0}
+.brand,.eyebrow,.num{font:700 12px/1.5 ui-monospace,monospace;letter-spacing:.09em;text-transform:uppercase}
+.brand{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;color:#93e2cd}
+h1,h2,h3{line-height:1.2;letter-spacing:-.025em}h1{font-size:clamp(30px,5vw,45px);margin:26px 0 14px}h2{font-size:25px;margin:6px 0 18px}h3{font-size:21px;margin:0 0 14px}
+a{color:var(--teal);text-underline-offset:3px}nav{display:flex;gap:12px 22px;flex-wrap:wrap;font-weight:650;font-size:14px;padding:18px 0;border-bottom:1px solid var(--line)}
+section{margin:34px 0}.eyebrow{color:var(--teal)}article,.panel{padding:24px 28px;background:white;border:1px solid var(--line);border-radius:12px;margin:16px 0}
+.num{color:var(--teal);margin-right:10px}.critical .num,.critical .eyebrow{color:var(--amber)}
+p{margin:10px 0}li{margin:6px 0}ul,ol{padding-left:1.35em;margin:8px 0 12px}
+code,pre{font: .91em/1.55 ui-monospace,monospace;overflow-wrap:anywhere}code{background:#eef4f4;padding:1px 4px;border-radius:4px}
+pre{background:#132e39;color:#ebfff8;padding:15px 18px;white-space:pre-wrap;border-radius:7px;font-size:13px}
+.check{background:var(--mint);padding:12px 15px;border-left:3px solid var(--teal);font-size:15px;margin-top:15px}
+.note{font-size:14px;color:var(--muted)}.answer{display:grid;grid-template-columns:minmax(160px,1fr) 2fr;gap:12px;border-top:1px solid var(--line);padding-top:14px;margin-top:18px}
+label{font-size:13px;font-weight:650}select,textarea,button{font:inherit;color:inherit}select,textarea{width:100%;margin-top:5px;background:white;border:1px solid #9eb5b4;border-radius:6px;padding:9px;font-size:14px;font-weight:400}textarea{resize:vertical;min-height:46px;display:block}
+button{cursor:pointer;border:1px solid var(--teal);border-radius:6px;padding:9px 15px;color:var(--teal);background:white;font-weight:650;font-size:14px}button.primary{background:var(--teal);color:white}
+.actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:15px 0}.actions strong{margin-right:auto}.paper{display:none}
+footer{padding-bottom:32px;color:var(--muted);font-size:13px}
+@media(max-width:620px){main,footer,header>div{padding-left:15px;padding-right:15px}article,.panel{padding:17px}.answer{grid-template-columns:1fr}h2{font-size:22px}.actions strong{width:100%}}
+@page{size:A4;margin:12mm 14mm}
+@media print{body,header,pre,.check{background:white;color:#132e39}body{font-size:9.5pt;line-height:1.32}header>div,main,footer{padding:0}header p,.brand,.note{color:#314d56}h1{font-size:23pt;margin:12px 0}h2{font-size:16pt;margin-bottom:10px}h3{font-size:13pt;margin:0 0 6px}article,.panel{padding:12px 14px;margin:10px 0;break-inside:avoid}nav,.actions,.answer,.online,#reply{display:none}.paper{display:block;white-space:pre-wrap;overflow-wrap:anywhere;font-size:9pt}#compat,#staging{break-before:page}section{margin:16px 0}p,li{margin:5px 0}.check,pre,.note{font-size:8.8pt;line-height:1.32}ul,ol{margin:4px 0}article,.panel{padding:8px 12px}.check,pre{padding:6px 10px;margin:7px 0}pre{border:1px solid var(--line)}}
+</style>
+</head>
+<body>
+<header><div>
+<div class="brand"><span>Reading First &nbsp; / &nbsp; AI engine + backend</span><span>Contract V2 · 14 Dec 2026</span></div>
+<h1>Backend decisions before rollout</h1>
+<p>For Rashad and the backend team · From Ahmed and Waleed, AI engine</p>
+<p>We recommend the one-page job design. Please resolve page identity and upload recovery first, then confirm the three integration details below. These proposals are open for review.</p>
+</div></header>
+<main>
+<nav aria-label="Sections"><a href="#decisions">01–02 &nbsp; Release decisions</a><a href="#compat">03–05 &nbsp; Integration details</a><a href="#staging">Staging checks</a><a href="#response">Prepare reply</a></nav>
+<p class="note online">Choose a response under each item and download your reply at the end. This file works offline. Nothing is sent or saved automatically. Use test identifiers only.</p>
+<section id="decisions" class="critical">
+<div class="eyebrow">Resolve before production</div><h2>Two decisions that affect correctness</h2>
+<article id="page" data-title="Page identity">
+<h3><span class="num">01</span>How does the reader identify a page?</h3>
+<p>The V2 examples omit <code>pageNumber</code>. The AI engine currently sets the timing JSON page to 1 for each job. Pages 2 and 7 can both contain <code>p001w000</code>. This works only if the reader scopes token IDs to the correct page.</p>
+<p><strong>Preferred if the reader uses book-wide IDs:</strong> add a one-based <code>pageNumber</code> to both OCR and audio submissions. Keep callback paths keyed by <code>jobId</code>.</p>
+<pre>{
+  "jobId": "&lt;guid&gt;",
+  "jobType": "PAGE_TEXT_EXTRACTION",
+  "fileId": "&lt;page-image-id&gt;",
+  "pageNumber": 7,
+  "sourceDownloadUrl": "&lt;presigned-url&gt;"
+}</pre>
+<p><strong>Alternative:</strong> keep the four existing fields and confirm how the reader maps local timing and token IDs to the book page.</p>
+<p class="note">Coordinate the change first. The current V2 request schema rejects an extra pageNumber field. OCR and audio use separate job IDs.</p>
+<div class="check"><b>Acceptance test</b> · Put identical text on pages 2 and 7. Play each recording and verify that only the selected page highlights.</div>
+</article>
+<article id="renewal" data-title="Upload replay and renewal">
+<h3><span class="num">02</span>How can we renew an expired upload URL?</h3>
+<p>V2 defines a download refresh endpoint. We also need a way to repair one upload after its original PUT URL expires, without regenerating audio or changing the completion payload.</p>
+<p><strong>Proposed behavior for</strong> <code>POST /api/files/initialize-upload/batch</code></p>
+<ul><li>For the same <code>jobId</code>, <code>clientRef</code> and metadata, return the original <code>fileId</code> with a fresh URL and required headers. Allow a subset of files.</li>
+<li>Reject conflicting metadata with an explicit error. Please specify the ticket lifetime and how long a file ID can be renewed.</li></ul>
+<p>If you prefer a dedicated renewal endpoint, please share its method, path, request and response. The AI team will implement the agreed flow.</p>
+<div class="check"><b>Acceptance test</b> · Lose the first batch response, retry it, then expire the timing ticket and truncate its object. Renew only timing, re-upload the original bytes and repeat completion. Audio remains untouched.</div>
+</article>
+</section>
+<section id="compat"><div class="eyebrow">Confirm together</div><h2>Three integration details</h2>
+<article id="retry" data-title="Retries and late results">
+<h3><span class="num">03</span>Which result wins after a retry?</h3>
+<p>We agree that repeating a valid enqueue returns 202 without a second run. A retry after failure gets a new job ID. Please confirm the following behavior for terminal callbacks.</p>
+<ul><li>Repeating an identical <code>PATCH /api/jobs/{jobId}/failed</code> returns 200, as an identical completion does.</li>
+<li>A late callback for a superseded job cannot overwrite its replacement. Define the HTTP status and error code for stale or conflicting results, and whether the AI should stop retrying.</li>
+<li>Specify how long duplicate job IDs and terminal results are remembered. Confirm the backend retries failed submissions with exponential backoff.</li></ul>
+<div class="check"><b>Acceptance test</b> · Fail job A, complete replacement B, then replay A’s failure and a late completion. The page must still reference B.</div>
+</article>
+<article id="images" data-title="Image and file format">
+<h3><span class="num">04</span>What will the backend send for OCR?</h3>
+<p>The backend now renders pages. We lose the embedded PDF text layer, so rendering affects Arabic letters, diacritics, accuracy and cost.</p>
+<ul><li><strong>Current AI limits:</strong> one JPEG or PNG up to 40 megapixels. Please confirm orientation, compression, maximum bytes and dimensions. We propose comparing 200 and 300 DPI on representative pages before choosing a default.</li>
+<li><strong>File exchange:</strong> confirm GUID-style file IDs, storage hostnames and signed URL lengths. The current URL field allows 4,096 characters. Please confirm the backend preserves UTF-8 <code>text/plain</code>, WAV and timing JSON without modifying bytes.</li>
+<li>Keep <code>artifacts: []</code> exclusive to successful empty OCR. Do not schedule audio for that page. An unreadable image must remain a failure.</li></ul>
+<div class="check"><b>Acceptance test</b> · Compare a digital PDF, a low-contrast scan, a page with Arabic marks and a blank illustration. Check false blanks and narration scheduling.</div>
+</article>
+<article id="diagnostics" data-title="Diagnostics and history">
+<h3><span class="num">05</span>Can the backend capture diagnostic context?</h3>
+<p><strong>AI extensions to the original HTML.</strong> Please confirm that the backend accepts additional response fields <code>code</code>, <code>stage</code>, <code>reason</code> and <code>requestId</code>, and its proxy forwards the following headers.</p>
+<pre>X-Request-ID: &lt;attempt-id&gt;
+X-AI-Job-ID: &lt;job-id&gt;
+X-AI-Stage: failed
+X-AI-Reason: SOURCE_INVALID: Source file is not valid for this job type</pre>
+<p>Record the actual HTTP status alongside the job and request IDs. A 200 on <code>/failed</code> acknowledges a failed job. The signed body carries the failure reason. Diagnostic headers are advisory and outside the signature.</p>
+<p>The AI service also provides signed <code>GET /api/jobs/{jobId}/history?after=0&amp;limit=50</code>. Confirm whether backend tooling will use it. Please note any need for per-job quality selection or the earlier status endpoint.</p>
+</article>
+</section>
+<section id="staging"><div class="eyebrow">Joint verification</div><h2>What to demonstrate in staging</h2>
+<div class="panel">
+<p><b>Keep the agreed V2 flow.</b> Backend owns page counts, images, storage location and audio scheduling. AI sends no metadata or image uploads. Match batch tickets by clientRef, PUT with required headers and confirm files through completion.</p>
+<ol>
+<li><b>Authentication.</b> Test both HMAC directions through the proxy. Preserve exact body bytes and encoded path and query. Invalid signatures and clock skew over 300 seconds return 401. Presigned storage calls carry no service HMAC.</li>
+<li><b>Submission.</b> Send the same job twice. Verify two 202 responses and a single run. Expire a source URL and verify signed download refresh.</li>
+<li><b>Completion.</b> Verify Text, empty OCR, and Audio plus JSON. Repeat successful completion for 200. Missing audio or timing must return 422 <code>MISSING_ARTIFACTS</code>.</li>
+<li><b>Storage repair.</b> Remove a test object, then separately truncate it. Check that the backend returns only affected IDs in the response below.</li>
+</ol>
+<pre>HTTP 422
+{"errorCode":"FILE_NOT_UPLOADED","fileIds":["&lt;timing-file-id&gt;"]}</pre>
+<p>Only timing should be re-uploaded. A completion 5xx should replay the same completion without another model call. Please share redacted job IDs, request IDs and observed statuses for any mismatch.</p>
+</div></section>
+<section id="response" class="online"><div class="eyebrow">Offline response</div><h2>Prepare your reply</h2>
+<div class="panel">
+<p>For each item, state your choice, any changes, and an owner or target date where useful. Leave unresolved decisions open. Download the text and share it with the AI team.</p>
+<noscript>JavaScript is disabled. Please reply manually using the five numbered headings.</noscript>
+<div id="tools" hidden>
+<div class="actions"><strong id="count" aria-live="polite"></strong><button type="button" id="print">Print / PDF</button><button type="button" class="primary" id="download">Download reply (.txt)</button></div>
+<label for="reply">Reply preview · updated from the answers above</label>
+<textarea id="reply" rows="13" readonly></textarea>
+<p class="note">Responses stay in this tab until you download or print them. Closing or reloading the page can discard them. Never include credentials, signing secrets, presigned URLs or book content.</p>
+</div></div></section>
+</main><footer>Reading First · Backend and AI integration · V2 decision request · 14 December 2026</footer>
+<script>
+const byId=id=>document.getElementById(id);
+const entries=Array.from(document.querySelectorAll('article[data-title]'),(article,i)=>{
+ const box=document.createElement('div');box.className='answer';
+ box.innerHTML='<label>Decision<select><option>Open</option><option>Agree</option><option>Change requested</option><option>Needs discussion</option></select></label><label>Details / alternative<textarea rows="2" maxlength="1500" placeholder="Proposed behavior, owner or test evidence"></textarea></label>';
+ const printed=document.createElement('div');printed.className='paper';
+ article.append(box,printed);
+ const select=box.querySelector('select'),notes=box.querySelector('textarea');
+ if(i===0){select.options[1].text='Add pageNumber'; select.add(new Option('Keep page-local IDs'),2)}
+ if(i===1)select.options[1].text='Reuse batch endpoint';
+ return {title:article.dataset.title,select,notes,printed};
+});
+function update(){
+ const lines=['Reading First | Backend V2 decisions','For Ahmed and Waleed',''];
+ let answered=0;
+ entries.forEach(({title,select,notes,printed},i)=>{
+ const answer=select.value+(notes.value.trim()?' — '+notes.value.trim():'');
+ if(select.selectedIndex>0)answered++;
+ printed.textContent='Response — '+answer;
+ lines.push('0'+(i+1)+'  '+title,answer,'');
+ });
+ byId('count').textContent=answered+' of 5 responses selected';
+ byId('reply').value=lines.join('\n');
+}
+document.addEventListener('input',update);document.addEventListener('change',update);update();
+byId('tools').hidden=false;
+byId('print').onclick=()=>window.print();
+byId('download').onclick=()=>{
+ update();
+ const url=URL.createObjectURL(new Blob([byId('reply').value],{type:'text/plain;charset=utf-8'}));
+ const a=document.createElement('a');a.href=url;a.download='reading-first-v2-backend-reply.txt';a.click();
+ setTimeout(()=>URL.revokeObjectURL(url),30000);
+};
+</script>
+</body></html>
