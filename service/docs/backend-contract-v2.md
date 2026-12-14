@@ -29,3 +29,27 @@ The SQLite ledger reuses the existing internal OCR and audio categories. Storage
 3. Exercise both job types against staging, including a duplicate, blank image, invalid image, expired download, reversed batch order, missing timing file, worker restart and callback outage. Verify the reader highlights the right words on a page other than page 1. Compare OCR accuracy and cost before switching traffic.
 4. Pause new V1 submissions and drain existing jobs and callbacks. Switch all roles and the backend together. Check pending callbacks, disk usage, failure rate and provider spend.
 5. To roll back, pause V2 submissions, drain or reconcile V2 work with the backend, restore V1 backend behavior and set BACKEND_CONTRACT_V2=false on every role. Preserve both state directories for reconciliation.
+
+## HTML coverage checklist
+
+Line references use the original HTML committed with the branch. The [offline tests](../tests/e2e/test_backend_v2.py) exercise all eight request examples in lines 120–127. The test backend simulates storage and responses. Live backend acceptance remains a rollout step.
+
+| HTML lines | Requirement | AI implementation and verification |
+|---|---|---|
+| 25–37, 41 | Remove V1 behavior in V2 | Worker selects the V2 adapter without Keycloak. Tests reject legacy input fields and job type. Unexpected metadata, confirm, image uploads, per-file initialization or page-scoped callback requests fail the HTTP fake. |
+| 42–47, 131, 147–151 | Separate secrets, UTC seconds, lowercase hex HMAC-SHA256 over method, encoded target, timestamp and SHA-256 of exact bytes joined by LF | Settings reject missing or identical secrets. SignedRoute verifies before parsing. BackendV2 signs the built request on each attempt. Frozen Web Crypto vectors cover an empty GET and UTF-8 PATCH with query. |
+| 48–50 | Reject invalid signatures and clock skew over five minutes with 401. Use constant time. Exclude presigned storage | domain/signature.py uses compare_digest. Tests exercise offsets ±300 and ±301, missing headers, changed query, altered body, malformed JSON and wrong secret. Storage GET and PUT carry neither HMAC header. |
+| 52–59, 120 | One image job, 202 and deduplication by job ID | Test claims exactly one SQLite row after repeated submissions, including a changed file ID. The backend owns exponential backoff on failed submissions. |
+| 60–65, 121–122 | One text-file job for audio. Refresh expired download via signed GET returning url | Test both four-field request bodies, a storage 403, signed refresh and unsigned replacement GET. Empty text fails before synthesis. |
+| 67–78, 123 | One batch with jobId, clientRef, fileName, contentType and sizeInBytes. Match returned fileId and upload by clientRef | Tests reverse batch order, verify exact field sets, file extensions, MIME types, byte lengths and required headers on each PUT. File names are job-local. The HTML names are examples. |
+| 80–90, 124–126 | Job-level PATCH completed with Text only, no artifacts for blank OCR, or Audio plus JSON | Tests check exact ordered bodies, no batch or PUT for blanks and no image artifact. |
+| 91–93, 135–138 | Audio cannot complete empty. MISSING_ARTIFACTS is distinct from FILE_NOT_UPLOADED. Repeated completion returns 200 | Local guards prevent empty audio completion. Tests simulate rejection without re-upload and replay identical bytes twice after acceptance. Backend owns actual storage checks and idempotent acceptance. |
+| 94–96 | Repair only missing or wrong-size files. Replay completion on 5xx without regeneration | Tests request only timing repair by file ID, compare bytes, and check one OCR call and one upload across 503 and 599. Outbox retries persist beyond the bounded HTTP retry loop. |
+| 97–100, 127 | PATCH failed with reason. Only a new ID retries failed work | Invalid image test checks the job-only failure path and reason, then reuses the failed ID and verifies only the new ID can be claimed. |
+| 102–155 | Local simulator and signing examples | Use test secrets only. Replace placeholders with real IDs and URLs in staging. The simulator sends no HTTP requests and cannot verify delivery. |
+
+### Backend acceptance still required
+
+- Verify the backend creates and counts page images, derives storage from jobId, retries enqueue with exponential backoff and skips audio for blank OCR.
+- Confirm independent signing in both directions using staging secrets and actual proxy paths. Check clock synchronization.
+- Check actual S3 existence and byte-size validation, including deliberately missing and truncated test files. Confirm 422 error bodies, repeated 200 completion, rejection of empty audio and a fresh ID after failure.

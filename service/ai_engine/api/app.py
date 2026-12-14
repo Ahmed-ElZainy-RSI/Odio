@@ -140,7 +140,12 @@ def create_app(
     app = FastAPI(
         title="Reading First AI Engine",
         version=resolved_settings.ai_engine_version,
-        description=DESCRIPTION,
+        description=(
+            "Backend V2. Sign POST /api/jobs with X-Timestamp and X-Signature. "
+            "Each job processes one image or one text file."
+            if resolved_settings.backend_contract_v2
+            else DESCRIPTION
+        ),
         lifespan=lifespan,
     )
 

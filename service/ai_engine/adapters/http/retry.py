@@ -201,6 +201,7 @@ async def send_with_retry(
     policy: RetryPolicy,
     operation: str,
     code: ErrorCode,
+    retry_all_5xx: bool = False,
     on_unauthorized: Callable[[], Awaitable[None]] | None = None,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     clock: Callable[[], float] | None = None,
@@ -248,6 +249,9 @@ async def send_with_retry(
             can_refresh=on_unauthorized is not None,
             already_refreshed=refreshed,
         )
+
+        if retry_all_5xx and last_status is not None and 500 <= last_status < 600:
+            disposition = Disposition.RETRY
 
         if disposition is Disposition.SUCCEED:
             assert response is not None

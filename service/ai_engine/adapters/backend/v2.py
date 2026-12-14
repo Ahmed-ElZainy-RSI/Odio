@@ -50,7 +50,13 @@ class BackendV2:
             )
             return await self.client.send(req, follow_redirects=False)
 
-        return await send_with_retry(attempt, policy=self.policy, operation="backend.v2", code=code)
+        return await send_with_retry(
+            attempt,
+            policy=self.policy,
+            operation="backend.v2",
+            code=code,
+            retry_all_5xx=method == "PATCH",
+        )
 
     async def get_download_url(self, file_id: str) -> str:
         try:
@@ -144,6 +150,15 @@ class BackendV2:
         if envelope.kind is CallbackKind.METADATA:
             raise CallbackFailedError("metadata is not supported in V2")
         completed = envelope.kind is CallbackKind.PAGE_COMPLETED
+        if completed:
+            types = tuple(kind for kind, _ in envelope.artifacts)
+            allowed = (
+                ((), (ArtifactType.TEXT,))
+                if envelope.image_input
+                else ((ArtifactType.AUDIO, ArtifactType.JSON),)
+            )
+            if types not in allowed:
+                raise CallbackFailedError("unexpected V2 completion artifacts")
         suffix = "completed" if completed else "failed"
         path = f"/api/jobs/{envelope.job_id}/{suffix}"
         directory = self.spool / str(envelope.job_id)
@@ -157,6 +172,8 @@ class BackendV2:
         response = await report()
         if completed and response.status_code == 422:
             error = response.json()
+            if error.get("errorCode") == "MISSING_ARTIFACTS":
+                raise CallbackFailedError("backend rejected completion: MISSING_ARTIFACTS")
             if error.get("errorCode") == "FILE_NOT_UPLOADED":
                 missing = set(error["fileIds"])
                 if not missing or not missing.issubset({i for _, i in envelope.artifacts}):

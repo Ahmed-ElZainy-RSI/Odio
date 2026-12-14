@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Coroutine
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request, status
+from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi.routing import APIRoute
 
 from ai_engine.api.deps import (
     authenticate,
@@ -32,7 +34,21 @@ from ai_engine.ports.job_store import JobStore
 
 router = APIRouter(prefix="/api", tags=["jobs"])
 
-v2_router = APIRouter(prefix="/api", tags=["jobs"])
+
+class SignedRoute(APIRoute):
+    """Verify the original bytes before FastAPI attempts JSON parsing."""
+
+    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
+        handle = super().get_route_handler()
+
+        async def signed(request: Request) -> Response:
+            await authenticate(request)
+            return await handle(request)
+
+        return signed
+
+
+v2_router = APIRouter(prefix="/api", tags=["jobs"], route_class=SignedRoute)
 
 
 @v2_router.post("/jobs", status_code=202, response_model=JobAccepted)
@@ -40,7 +56,6 @@ async def create_page_job(
     body: PageJobRequest,
     accept_job: Annotated[AcceptJob, Depends(get_accept_job)],
     settings: Annotated[Settings, Depends(get_settings_dep)],
-    _caller: Annotated[str | None, Depends(authenticate)] = None,
 ) -> JobAccepted:
     validate_source_url(body.source_download_url, settings)
     audio = body.job_type == JobType.PAGE_AUDIO_AND_TEXT_TIMING_GENERATION.value
