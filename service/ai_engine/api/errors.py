@@ -44,7 +44,7 @@ def _failure(
         stage = {
             ErrorCode.AUTHENTICATION_ERROR: "authenticate",
             ErrorCode.VALIDATION_ERROR: "validate",
-        }.get(code, "enqueue")
+        }.get(code, "history" if request.url.path.endswith("/history") else "enqueue")
         reason = message
         if details and details.get("fields"):
             field = details["fields"][0]
@@ -65,7 +65,7 @@ def install_error_handlers(app: FastAPI) -> None:
             return await http_exception_handler(request, exc)
         code, reason = {
             404: ("NOT_FOUND", "Unknown AI API endpoint. Use POST /api/jobs."),
-            405: ("METHOD_NOT_ALLOWED", "This endpoint accepts POST /api/jobs."),
+            405: ("METHOD_NOT_ALLOWED", "Use POST for submission or GET for job history."),
         }.get(exc.status_code, ("REQUEST_ERROR", "The AI API could not handle this request."))
         rid = _request_id(request)
         return JSONResponse(

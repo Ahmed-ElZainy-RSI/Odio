@@ -11,6 +11,7 @@ from uuid import UUID
 
 from ai_engine.domain.enums import JobState, JobType, QualityTier
 from ai_engine.domain.errors import AiEngineError, ConflictError, ExternalServiceError
+from ai_engine.domain.history import Admission
 from ai_engine.domain.job import Job, canonical_payload_hash
 from ai_engine.observability.logging import get_logger
 from ai_engine.observability.metrics import JOBS_ACCEPTED, Metrics
@@ -32,6 +33,7 @@ class AcceptJobCommand:
     page_number: int | None = None
     quality_tier: QualityTier = QualityTier.FAST
     deduplicate_by_id: bool = False
+    admission: Admission | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,7 +81,10 @@ class AcceptJob:
         )
 
         try:
-            outcome = await self._store.accept(job)
+            if command.admission:
+                outcome = await self._store.accept(job, admission=command.admission)
+            else:
+                outcome = await self._store.accept(job)
         except AiEngineError:
             raise
         except Exception as exc:

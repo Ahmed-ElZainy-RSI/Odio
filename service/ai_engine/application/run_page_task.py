@@ -44,7 +44,7 @@ from ai_engine.domain.job import Artifact, ArtifactDescriptor, Job
 from ai_engine.domain.preservation import check_letters_preserved, diacritic_ratio
 from ai_engine.domain.tokens import Token
 from ai_engine.domain.verification import VerifierContractViolation, contract_violations
-from ai_engine.observability import usage
+from ai_engine.observability import history, usage
 from ai_engine.observability.context import bind
 from ai_engine.observability.logging import get_logger
 from ai_engine.observability.metrics import DIACRITIZATION_TOTAL, PAGES_TOTAL, Metrics
@@ -215,7 +215,8 @@ class PageTaskExecutor:
         verdicts: list = []  # filled by _verify in the worker thread
         try:
             with usage.collecting(page=spec.page_number, stage="extraction") as used:
-                descriptors = await asyncio.to_thread(self._produce, spec, verdicts)
+                async with history.stage("ocr", "Page recognition finished."):
+                    descriptors = await asyncio.to_thread(self._produce, spec, verdicts)
         finally:
             if self._meter is not None:
                 await self._meter.save(spec.job, used)

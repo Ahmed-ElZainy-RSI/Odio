@@ -41,7 +41,7 @@ Paths below are relative to [service/ai_engine](../../service/ai_engine/).
 | D1 | Each job uses local page 1 for timing and token IDs. | Backend and reader teams must verify highlighting on page 2 or later, or agree on an explicit page field. |
 | D2 | Single JPEG or PNG up to 40 MP. Auto selects Gemini. Successful whitespace-only OCR counts as blank. | Backend and AI teams agree on rendering, DPI, size, orientation, false-blank checks and Arabic quality and cost thresholds. |
 | D3 | Reuse original tickets for repair. Protect shared scratch and remove saved results on acknowledgement. | Backend and AI teams define expired-ticket renewal, ID stability, retention and parked-delivery recovery. |
-| D4 | Deployment selects quality tier. V2 exposes only the contract job submission route. | Confirm whether optional V1 status and per-job quality extensions are needed. |
+| D4 | Deployment selects quality tier. V2 supports submission and [signed job history](../040-job-history/spec.md). | Confirm whether optional V1 status and per-job quality extensions are needed. |
 
 ## Deployment
 

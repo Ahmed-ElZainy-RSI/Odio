@@ -141,7 +141,8 @@ def create_app(
         title="Reading First AI Engine",
         version=resolved_settings.ai_engine_version,
         description=(
-            "Backend V2. Sign POST /api/jobs with X-Timestamp and X-Signature. "
+            "Backend V2. Sign POST /api/jobs and GET /api/jobs/{job_id}/history "
+            "with X-Timestamp and X-Signature. "
             "Each job processes one image or one text file."
             if resolved_settings.backend_contract_v2
             else DESCRIPTION

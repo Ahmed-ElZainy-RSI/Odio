@@ -21,6 +21,7 @@ from ai_engine.domain.errors import (
 )
 from ai_engine.domain.job import ArtifactDescriptor
 from ai_engine.domain.signature import signature
+from ai_engine.observability import history
 from ai_engine.observability.context import current_context
 from ai_engine.observability.logging import get_logger
 
@@ -104,17 +105,37 @@ class BackendV2:
             fields = dict(
                 stage=stage, request_id=request_id, job_id=job, attempt=attempts, action=reason
             )
+            start = time.monotonic()
             try:
                 response = await self.client.send(req, follow_redirects=False)
             except httpx.HTTPError as exc:
+                await history.record(
+                    stage,
+                    "failed",
+                    type(exc).__name__,
+                    start,
+                    attempt=attempts,
+                    request_id=request_id,
+                    code=type(exc).__name__,
+                )
                 log.warning("backend.exchange", **fields, status=None, reason=type(exc).__name__)
                 raise
+            result = _response_reason(response, stage)
+            await history.record(
+                stage,
+                "succeeded" if response.status_code == 200 else "failed",
+                f"{reason} {result}",
+                start,
+                http_status=response.status_code,
+                request_id=request_id,
+                attempt=attempts,
+            )
             record = log.info if response.status_code == 200 else log.warning
             record(
                 "backend.exchange",
                 **fields,
                 status=response.status_code,
-                reason=_response_reason(response, stage),
+                reason=result,
             )
             return response
 
@@ -236,7 +257,8 @@ class BackendV2:
             item = by_ref[ref]
             (directory / ref).write_bytes(d.payload)
             (directory / (ref + ".json")).write_text(json.dumps(item))
-            await self._put(item["upload"], d.payload)
+            async with history.stage(f"upload_{ref}", f"Uploaded {ref} artifact."):
+                await self._put(item["upload"], d.payload)
             ids[d.artifact_type] = item["fileId"]
         return ids
 
@@ -297,7 +319,10 @@ class BackendV2:
                     if ticket.exists():
                         item = json.loads(ticket.read_text())
                         if item["fileId"] in missing:
-                            await self._put(item["upload"], (directory / ref).read_bytes())
+                            async with history.stage(
+                                f"repair_{ref}", f"Re-uploaded {ref} artifact."
+                            ):
+                                await self._put(item["upload"], (directory / ref).read_bytes())
                             missing.remove(item["fileId"])
                 if missing:
                     raise CallbackFailedError("missing local upload ticket")

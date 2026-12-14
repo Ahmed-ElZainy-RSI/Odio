@@ -30,6 +30,7 @@ import asyncio
 import json
 import sqlite3
 from collections.abc import Iterable
+from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -45,6 +46,7 @@ from ai_engine.domain.enums import (
     QualityTier,
 )
 from ai_engine.domain.errors import ErrorCode, FailureReason
+from ai_engine.domain.history import Admission, HistoryEvent
 from ai_engine.domain.job import Artifact, Job, PageTask
 from ai_engine.observability.logging import get_logger
 from ai_engine.ports.job_store import AcceptOutcome, TerminalPageError
@@ -160,6 +162,13 @@ CREATE INDEX IF NOT EXISTS jobs_claimable   ON jobs (created_at) WHERE state = '
 CREATE INDEX IF NOT EXISTS jobs_running     ON jobs (lease_until) WHERE state = 'RUNNING';
 CREATE INDEX IF NOT EXISTS jobs_terminal_age ON jobs (updated_at)
     WHERE state IN ('COMPLETED','FAILED','DEAD_LETTER');
+
+CREATE TABLE IF NOT EXISTS job_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_id TEXT NOT NULL REFERENCES jobs(job_id) ON DELETE CASCADE,
+    payload TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS history_by_job ON job_history(job_id,id);
 
 -- job_pages: the INVARIANT-1 ledger. One row per page, enforced by the PRIMARY KEY.
 CREATE TABLE IF NOT EXISTS job_pages (
@@ -329,7 +338,7 @@ class SqliteJobStore:
 
     # ── Jobs ──────────────────────────────────────────────────────────────────────
 
-    async def accept(self, job: Job) -> AcceptOutcome:
+    async def accept(self, job: Job, *, admission: Admission | None = None) -> AcceptOutcome:
         def work(connection: sqlite3.Connection) -> AcceptOutcome:
             now = _iso(_now())
             connection.execute("BEGIN IMMEDIATE")
@@ -360,6 +369,9 @@ class SqliteJobStore:
                     ),
                 )
                 created = cursor.fetchone() is not None
+                if admission:
+                    for event in admission.events(created):
+                        self._append(connection, job.job_id, event)
                 row = connection.execute(
                     "SELECT * FROM jobs WHERE job_id = ?", (str(job.job_id),)
                 ).fetchone()
@@ -376,6 +388,33 @@ class SqliteJobStore:
                 created=False,
                 conflict=existing.payload_hash != job.payload_hash,
             )
+
+        return await self._run(work)
+
+    @staticmethod
+    def _append(connection: sqlite3.Connection, job_id: UUID, event: HistoryEvent) -> None:
+        data = asdict(event)
+        del data["id"]
+        data["at"] = event.at.isoformat()
+        connection.execute(
+            "INSERT INTO job_history(job_id,payload) VALUES (?,?)", (str(job_id), json.dumps(data))
+        )
+
+    async def append_history(self, job_id: UUID, event: HistoryEvent) -> None:
+        await self._run(self._append, job_id, event)
+
+    async def history(self, job_id: UUID, *, after: int, limit: int) -> list[HistoryEvent]:
+        def work(connection: sqlite3.Connection) -> list[HistoryEvent]:
+            rows = connection.execute(
+                "SELECT id,payload FROM job_history WHERE job_id=? AND id>? ORDER BY id LIMIT ?",
+                (str(job_id), after, limit),
+            )
+            events = []
+            for row in rows:
+                data = json.loads(row["payload"])
+                data["at"] = datetime.fromisoformat(data["at"])
+                events.append(HistoryEvent(id=row["id"], **data))
+            return events
 
         return await self._run(work)
 

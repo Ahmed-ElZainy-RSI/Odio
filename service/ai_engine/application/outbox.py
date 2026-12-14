@@ -12,9 +12,12 @@ book is being stranded right now.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from time import monotonic
 
 from ai_engine.domain.callbacks import OutboxRecord
 from ai_engine.domain.enums import CallbackKind
+from ai_engine.observability.history import record as record_event
+from ai_engine.observability.history import tracking
 from ai_engine.observability.logging import get_logger
 from ai_engine.observability.metrics import OUTBOX_PENDING, Metrics
 from ai_engine.ports.job_store import JobStore
@@ -37,7 +40,9 @@ class OutboxDrainer:
         sender: object,  # BackendJobsClient, or any object with .send(envelope)
         metrics: Metrics,
         max_attempts: int = 10,
+        history_enabled: bool = False,
     ) -> None:
+        self._history_enabled = history_enabled
         self._store = store
         self._sender = sender
         self._metrics = metrics
@@ -53,9 +58,23 @@ class OutboxDrainer:
                 self._park(record)
                 continue
             try:
-                await self._sender.send(record.envelope)  # type: ignore[attr-defined]
+                start = monotonic()
+                with tracking(self._store, record.envelope.job_id, self._history_enabled):
+                    await self._sender.send(record.envelope)  # type: ignore[attr-defined]
             except Exception as exc:
                 failed += 1
+                with tracking(self._store, record.envelope.job_id, self._history_enabled):
+                    parked_now = record.attempt + 1 >= self._max_attempts
+                    await record_event(
+                        "delivery",
+                        "parked" if parked_now else "retry_pending",
+                        "Callback attempt limit reached."
+                        if parked_now
+                        else "Callback delivery failed. Retry pending.",
+                        start,
+                        attempt=record.attempt + 1,
+                        code=type(exc).__name__,
+                    )
                 await self._store.mark_callback_failed(record.id, f"{type(exc).__name__}")
                 log.warning(
                     "outbox.delivery_failed",

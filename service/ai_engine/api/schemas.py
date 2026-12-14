@@ -119,6 +119,30 @@ class PageJobAccepted(JobAccepted):
     request_id: str = Field(serialization_alias="requestId")
 
 
+class HistoryItem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    at: datetime
+    stage: str
+    outcome: str
+    reason: str
+    code: str | None
+    duration_ms: int = Field(serialization_alias="durationMs")
+    http_status: int | None = Field(serialization_alias="httpStatus")
+    request_id: str | None = Field(serialization_alias="requestId")
+    attempt: int | None
+
+
+class JobHistory(BaseModel):
+    job_id: UUID = Field(serialization_alias="jobId")
+    request_id: str = Field(serialization_alias="requestId")
+    code: Literal["HISTORY_READ"] = "HISTORY_READ"
+    stage: Literal["history"] = "history"
+    reason: str
+    events: list[HistoryItem]
+    next_after: int | None = Field(serialization_alias="nextAfter")
+
+
 class PageSummary(BaseModel):
     reported_completed: int = Field(serialization_alias="reportedCompleted")
     reported_failed: int = Field(serialization_alias="reportedFailed")

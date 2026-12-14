@@ -256,6 +256,88 @@ async def test_v2(tmp_path, case):
         assert reports == [{"artifacts": [{"fileId": "text", "artifactType": "Text"}]}] * 3
     assert not (settings.scratch_dir / "pending-v2" / str(job_id)).exists()
     await store.close()
+    # A new API process can read the same timeline without the worker's in-memory state.
+    async with SqliteJobStore(settings.job_store_path) as reopened:
+        events = await read_history(settings, reopened, job_id)
+        assert [e["outcome"] for e in events if e["stage"] == "enqueue"][:2] == [
+            "accepted",
+            "duplicate",
+        ]
+        assert [e["httpStatus"] for e in events if e["stage"] == "storage.get"] == [403, 200]
+        assert events[0]["requestId"] == accepted.headers["x-request-id"]
+        assert events[0]["httpStatus"] is None
+        assert all(e["durationMs"] >= 0 and e["at"] and e["reason"] for e in events)
+        assert len(events) == len(await reopened.history(job_id, after=0, limit=200))
+        if audio:
+            assert {"synthesis", "alignment", "upload_audio", "upload_timing", "repair_timing"} <= {
+                e["stage"] for e in events
+            }
+            assert [e["httpStatus"] for e in events if e["stage"] == "completed"] == [422, 200]
+            assert "repair_audio" not in {e["stage"] for e in events}
+        elif case == "text":
+            attempts = [e for e in events if e["stage"] == "completed"]
+            assert [e["httpStatus"] for e in attempts] == [503, 599, 200]
+            assert [e["attempt"] for e in attempts] == [1, 2, 3]
+            assert len({e["requestId"] for e in attempts}) == 3
+            assert sum(e["stage"] == "ocr" for e in events) == 1
+        elif case == "empty":
+            assert "Skip audio" in events[-1]["reason"]
+        else:
+            assert any(
+                e["stage"] == "ocr" and e["outcome"] == "failed" and e["code"] == "SOURCE_INVALID"
+                for e in events
+            )
+            assert any(
+                e["stage"] == "failed"
+                and e["httpStatus"] == 200
+                and "failure report" in e["reason"]
+                for e in events
+            )
+            assert not any(e["stage"] == "completed" for e in events)
+            assert len(await reopened.history(retry_id, after=0, limit=200)) == 2
+        await reopened.clear()
+        assert not await reopened.history(job_id, after=0, limit=100)
+
+
+async def read_history(settings, store, job_id):
+    app = create_app(settings=settings, store=store)
+    root = f"/api/jobs/{job_id}/history"
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="https://ai.test"
+    ) as api:
+
+        async def get(target):
+            return await api.get(target, headers=headers(b"in", "GET", target, b""))
+
+        assert (await api.get(root)).status_code == 401
+        assert (
+            await api.get(root + "?limit=2", headers=headers(b"in", "GET", root, b""))
+        ).status_code == 401
+        unknown = await get(f"/api/jobs/{uuid4()}/history")
+        assert unknown.status_code == 404 and unknown.json()["stage"] == "history"
+        for invalid in ("limit=0", "limit=201", "after=-1"):
+            assert (await get(root + "?" + invalid)).status_code == 422
+        events = []
+        cursor = 0
+        for _ in range(30):
+            response = await get(f"{root}?after={cursor}&limit=3")
+            assert response.status_code == 200
+            data = response.json()
+            assert data["jobId"] == str(job_id) and data["code"] == "HISTORY_READ"
+            assert data["requestId"] == response.headers["x-request-id"]
+            assert len(data["events"]) <= 3
+            assert ARABIC_TEXT not in response.text and BACKEND not in response.text
+            for event in data["events"]:
+                assert event["id"] > cursor
+                cursor = event["id"]
+                events.append(event)
+            if data["nextAfter"] is None:
+                break
+            assert data["nextAfter"] == cursor
+        else:
+            pytest.fail("History pagination did not terminate")
+        assert (await get(root + f"?after={cursor}")).json()["events"] == []
+        return events
 
 
 def test_v2_is_explicit_and_isolated(tmp_path):
@@ -329,7 +411,7 @@ async def test_v2_route_and_persistence_diagnostics(tmp_path):
     from ai_engine.api.deps import get_accept_job
 
     class Unavailable(InMemoryJobStore):
-        async def accept(self, job):
+        async def accept(self, job, **kwargs):
             raise RuntimeError("private database details")
 
     settings = Settings(

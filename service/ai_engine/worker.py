@@ -7,6 +7,7 @@ concrete types, which is what lets every layer above it stay testable with fakes
 from __future__ import annotations
 
 from dataclasses import dataclass
+from time import monotonic
 
 import httpx
 
@@ -38,8 +39,9 @@ from ai_engine.application.usage_meter import UsageMeter
 from ai_engine.application.verdicts import VerdictRecorder
 from ai_engine.application.worker_loop import WorkerLoop
 from ai_engine.config.settings import Settings, load_price_table
-from ai_engine.domain.enums import JobType
+from ai_engine.domain.enums import JobState, JobType
 from ai_engine.domain.job import Job
+from ai_engine.observability.history import record, tracking
 from ai_engine.observability.logging import get_logger
 from ai_engine.observability.metrics import Metrics
 from ai_engine.ports.job_store import JobStore
@@ -65,10 +67,32 @@ class WorkerContext:
 
     async def run_job(self, job: Job) -> JobOutcome | AudioJobOutcome:
         """Run one job of either type to a terminal state, then drain callbacks."""
-        if job.job_type is JobType.PAGES_IMG_AND_TEXT_EXTRACTION:
-            outcome: JobOutcome | AudioJobOutcome = await self.extraction(job)
-        else:
-            outcome = await self.audio(job)
+        with tracking(self.store, job.job_id, self.settings.backend_contract_v2):
+            start = monotonic()
+            await record(
+                "worker", "started", "Worker started processing.", start, attempt=job.attempt or 1
+            )
+            if job.job_type is JobType.PAGES_IMG_AND_TEXT_EXTRACTION:
+                outcome: JobOutcome | AudioJobOutcome = await self.extraction(job)
+            else:
+                outcome = await self.audio(job)
+            error = outcome.error_code
+            if isinstance(outcome, JobOutcome) and outcome.pages:
+                error = error or outcome.pages[0].error_code
+            if error:
+                await record(
+                    "processing",
+                    "deferred" if outcome.state is JobState.RUNNING else "failed",
+                    error.safe_message,
+                    start,
+                    code=error.value,
+                )
+            elif isinstance(outcome, JobOutcome) and not outcome.pages:
+                await record("processing", "skipped", "Page already has a terminal report.", start)
+            else:
+                await record(
+                    "processing", "succeeded", "Processing finished. Completion queued.", start
+                )
         await self.drainer.drain()
         return outcome
 
@@ -304,6 +328,7 @@ def build_worker(
         sender=jobs_client,
         metrics=metrics,
         max_attempts=settings.callback_max_attempts,
+        history_enabled=settings.backend_contract_v2,
     )
     extraction = RunExtractionJob(
         store=store,

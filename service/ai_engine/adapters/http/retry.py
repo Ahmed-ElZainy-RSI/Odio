@@ -28,10 +28,12 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from email.utils import parsedate_to_datetime
 from enum import StrEnum
+from time import monotonic as attempt_clock
 
 import httpx
 
 from ai_engine.domain.errors import ErrorCode
+from ai_engine.observability import history
 from ai_engine.observability.logging import get_logger
 
 log = get_logger(__name__)
@@ -229,6 +231,7 @@ async def send_with_retry(
         transport_error = False
         response: httpx.Response | None = None
         try:
+            attempt_start = attempt_clock()
             response = await send()
         except httpx.HTTPError as exc:
             transport_error = True
@@ -244,21 +247,30 @@ async def send_with_retry(
             last_error = f"HTTP {response.status_code}"
 
         if operation in ("storage.get", "storage.put"):
-            record = (
-                log.info if last_status is not None and 200 <= last_status < 300 else log.warning
-            )
+            ok = last_status is not None and 200 <= last_status < 300
+            if transport_error:
+                reason = last_error
+            elif ok:
+                reason = "Source downloaded." if operation == "storage.get" else "File uploaded."
+            elif last_status == 403:
+                reason = "Storage rejected the presigned request."
+            else:
+                reason = "Storage request did not succeed."
+            record = log.info if ok else log.warning
             record(
                 "storage.exchange",
                 stage=operation,
                 attempt=attempt,
                 status=last_status,
-                reason=last_error
-                if transport_error
-                else "Storage accepted the request"
-                if last_status is not None and 200 <= last_status < 300
-                else "Storage rejected the presigned request"
-                if last_status == 403
-                else "Storage request did not succeed",
+                reason=reason,
+            )
+            await history.record(
+                operation,
+                "succeeded" if ok else "failed",
+                reason,
+                attempt_start,
+                http_status=last_status,
+                attempt=attempt,
             )
         disposition = classify(
             status=last_status,

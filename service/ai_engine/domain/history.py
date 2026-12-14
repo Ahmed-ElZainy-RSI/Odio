@@ -1,0 +1,49 @@
+"""Safe job timeline entries. Only fixed messages and typed identifiers belong here."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from time import monotonic
+
+
+@dataclass(frozen=True, slots=True)
+class HistoryEvent:
+    stage: str
+    outcome: str
+    reason: str
+    duration_ms: int
+    http_status: int | None = None
+    request_id: str | None = None
+    attempt: int | None = None
+    code: str | None = None
+    at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    id: int = 0
+
+    def __post_init__(self) -> None:
+        if self.request_id and not re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", self.request_id):
+            object.__setattr__(self, "request_id", None)
+
+
+def elapsed(start: float) -> int:
+    return max(0, round((monotonic() - start) * 1000))
+
+
+@dataclass(frozen=True, slots=True)
+class Admission:
+    authentication: HistoryEvent
+    started: float
+
+    def events(self, created: bool) -> tuple[HistoryEvent, HistoryEvent]:
+        return self.authentication, HistoryEvent(
+            "enqueue",
+            "accepted" if created else "duplicate",
+            "Job saved and queued for processing."
+            if created
+            else "This job ID already exists. No additional work was queued.",
+            elapsed(self.started),
+            202,
+            self.authentication.request_id,
+            code="JOB_ACCEPTED" if created else "JOB_DUPLICATE",
+        )

@@ -39,7 +39,7 @@ from ai_engine.domain.errors import (
 )
 from ai_engine.domain.job import Artifact, ArtifactDescriptor, Job
 from ai_engine.domain.tokens import PageProvenance
-from ai_engine.observability import usage
+from ai_engine.observability import history, usage
 from ai_engine.observability.context import bind
 from ai_engine.observability.logging import get_logger
 from ai_engine.observability.metrics import ALIGNMENT_ANCHOR_RATIO, PAGES_TOTAL, Metrics
@@ -164,16 +164,17 @@ class RunAudioJob:
             file_id=job.file_id,
             destination_dir=str(scratch),
         )
-        raw = Path(source.local_path).read_bytes()
-        try:
-            text = raw.decode("utf-8")
-        except UnicodeDecodeError as exc:
-            raise SourceInvalidError("page text is not valid UTF-8") from exc
+        async with history.stage("tokenize", "Text decoded and tokenized."):
+            raw = Path(source.local_path).read_bytes()
+            try:
+                text = raw.decode("utf-8")
+            except UnicodeDecodeError as exc:
+                raise SourceInvalidError("page text is not valid UTF-8") from exc
 
-        # 2. Reproduce Job A's token ids from the text alone.
-        tokens = tokenize(text, page)
-        if not tokens:
-            raise SourceInvalidError("page text contained no tokens")
+            # 2. Reproduce Job A's token ids from the text alone.
+            tokens = tokenize(text, page)
+            if not tokens:
+                raise SourceInvalidError("page text contained no tokens")
         log.info("audio_job.tokenized", tokens=len(tokens))
 
         # 3. Synthesize, then 4. align. These stay in one task: alignment consumes the
@@ -186,19 +187,21 @@ class RunAudioJob:
         used: list = []
         try:
             with usage.collecting(page=page, stage="audio") as used:
-                audio, audio_format, duration_ms = await asyncio.to_thread(
-                    self._tts.synthesize, text, voice=self._voice
-                )
+                async with history.stage("synthesis", "Narration generated."):
+                    audio, audio_format, duration_ms = await asyncio.to_thread(
+                        self._tts.synthesize, text, voice=self._voice
+                    )
         finally:
             if self._meter is not None:
                 await self._meter.save(job, used)
-        timed, report = await asyncio.to_thread(
-            self._aligner.align,
-            audio=audio,
-            audio_format=audio_format,
-            duration_ms=duration_ms,
-            tokens=tokens,
-        )
+        async with history.stage("alignment", "Word timing generated."):
+            timed, report = await asyncio.to_thread(
+                self._aligner.align,
+                audio=audio,
+                audio_format=audio_format,
+                duration_ms=duration_ms,
+                tokens=tokens,
+            )
         self._metrics.observe(
             ALIGNMENT_ANCHOR_RATIO,
             report.anchor_ratio,

@@ -13,6 +13,7 @@ from uuid import UUID
 from ai_engine.domain.callbacks import CallbackEnvelope, OutboxRecord
 from ai_engine.domain.enums import ArtifactType, JobState, PageState
 from ai_engine.domain.errors import FailureReason
+from ai_engine.domain.history import Admission, HistoryEvent
 from ai_engine.domain.job import Artifact, Job, PageTask
 
 
@@ -47,7 +48,7 @@ class JobStore(Protocol):
     optional infrastructure -- it is a requirement.
     """
 
-    async def accept(self, job: Job) -> AcceptOutcome:
+    async def accept(self, job: Job, *, admission: Admission | None = None) -> AcceptOutcome:
         """Insert the job if its id is unused; otherwise return the existing one.
 
         MUST be atomic. Two concurrent calls with the same ``job_id`` must produce exactly
@@ -55,6 +56,10 @@ class JobStore(Protocol):
         ``INSERT ... ON CONFLICT (job_id) DO NOTHING``, not a check-then-insert.
         """
         ...
+
+    async def append_history(self, job_id: UUID, event: HistoryEvent) -> None: ...
+
+    async def history(self, job_id: UUID, *, after: int, limit: int) -> list[HistoryEvent]: ...
 
     async def get(self, job_id: UUID) -> Job | None: ...
 

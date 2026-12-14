@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Callable, Coroutine
 from datetime import UTC, datetime
+from time import monotonic
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from fastapi.routing import APIRoute
 
 from ai_engine.api.deps import (
@@ -19,7 +20,9 @@ from ai_engine.api.deps import (
 )
 from ai_engine.api.schemas import (
     ErrorResponse,
+    HistoryItem,
     JobAccepted,
+    JobHistory,
     JobRequest,
     JobStatus,
     PageJobAccepted,
@@ -31,6 +34,7 @@ from ai_engine.application.accept_job import AcceptJob, AcceptJobCommand
 from ai_engine.config.settings import Settings
 from ai_engine.domain.enums import JobType, PageState
 from ai_engine.domain.errors import NotFoundError
+from ai_engine.domain.history import Admission, HistoryEvent, elapsed
 from ai_engine.observability.context import bind
 from ai_engine.ports.job_store import JobStore
 
@@ -44,7 +48,18 @@ class SignedRoute(APIRoute):
         handle = super().get_route_handler()
 
         async def signed(request: Request) -> Response:
+            start = monotonic()
             await authenticate(request)
+            request.state.admission = Admission(
+                HistoryEvent(
+                    "authenticate",
+                    "succeeded",
+                    "Request signature verified.",
+                    elapsed(start),
+                    request_id=request.state.request_id,
+                ),
+                monotonic(),
+            )
             return await handle(request)
 
         return signed
@@ -81,6 +96,7 @@ async def create_page_job(
             page_number=1 if audio else None,
             quality_tier=settings.default_quality_tier,
             deduplicate_by_id=True,
+            admission=request.state.admission,
         )
     )
     request.state.result_code = "JOB_DUPLICATE" if result.duplicate else "JOB_ACCEPTED"
@@ -94,6 +110,32 @@ async def create_page_job(
         status=result.state.value,
         duplicate=result.duplicate,
         accepted_at=datetime.now(UTC),
+    )
+
+
+@v2_router.get(
+    "/jobs/{job_id}/history",
+    response_model=JobHistory,
+    responses={status_code: {"model": PageJobError} for status_code in (401, 404, 422, 500)},
+)
+async def job_history(
+    job_id: UUID,
+    request: Request,
+    store: Annotated[JobStore, Depends(get_store)],
+    after: Annotated[int, Query(ge=0, le=9223372036854775807)] = 0,
+    limit: Annotated[int, Query(ge=1, le=200)] = 100,
+) -> JobHistory:
+    """Read events in insertion order. Pass nextAfter as after to fetch another page."""
+    if await store.get(job_id) is None:
+        raise NotFoundError("No job exists for this ID.")
+    rows = await store.history(job_id, after=after, limit=limit + 1)
+    request.state.result_code = "HISTORY_READ"
+    return JobHistory(
+        job_id=job_id,
+        request_id=request.state.request_id,
+        reason="Job history retrieved." if rows else "No events available after this cursor.",
+        events=[HistoryItem.model_validate(row) for row in rows[:limit]],
+        next_after=rows[limit - 1].id if len(rows) > limit else None,
     )
 
 

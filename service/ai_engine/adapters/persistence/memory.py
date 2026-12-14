@@ -19,12 +19,14 @@ really is atomic:
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from ai_engine.domain.callbacks import CallbackEnvelope, OutboxRecord
 from ai_engine.domain.enums import ArtifactType, JobState, PageState
 from ai_engine.domain.errors import FailureReason
+from ai_engine.domain.history import Admission, HistoryEvent
 from ai_engine.domain.job import Artifact, Job, PageTask
 from ai_engine.ports.job_store import AcceptOutcome, TerminalPageError
 
@@ -37,6 +39,7 @@ class InMemoryJobStore:
     """Non-durable JobStore. Local development and tests only."""
 
     def __init__(self, *, lease_seconds: int = 300, callback_backoff_base: float = 2.0) -> None:
+        self._history: dict[UUID, list[HistoryEvent]] = {}
         self._jobs: dict[UUID, Job] = {}
         self._pages: dict[UUID, dict[int, PageTask]] = {}
         self._artifacts: dict[tuple[UUID, int, ArtifactType], Artifact] = {}
@@ -50,9 +53,12 @@ class InMemoryJobStore:
 
     # ── Jobs ──────────────────────────────────────────────────────────────────────
 
-    async def accept(self, job: Job) -> AcceptOutcome:
+    async def accept(self, job: Job, *, admission: Admission | None = None) -> AcceptOutcome:
         async with self._lock:
             existing = self._jobs.get(job.job_id)
+            if admission:
+                for event in admission.events(existing is None):
+                    self._append(job.job_id, event)
             if existing is not None:
                 # Same id, same payload -> a Backend retry. REQ-IDEM-01: return 202.
                 # Same id, different payload -> a caller bug we surface rather than hide,
@@ -68,6 +74,20 @@ class InMemoryJobStore:
             self._jobs[job.job_id] = job
             self._pages.setdefault(job.job_id, {})
             return AcceptOutcome(job=job, created=True)
+
+    def _append(self, job_id: UUID, event: HistoryEvent) -> None:
+        events = self._history.setdefault(job_id, [])
+        events.append(replace(event, id=len(events) + 1))
+
+    async def append_history(self, job_id: UUID, event: HistoryEvent) -> None:
+        async with self._lock:
+            if job_id not in self._jobs:
+                raise KeyError(job_id)
+            self._append(job_id, event)
+
+    async def history(self, job_id: UUID, *, after: int, limit: int) -> list[HistoryEvent]:
+        async with self._lock:
+            return self._history.get(job_id, [])[after : after + limit]
 
     async def get(self, job_id: UUID) -> Job | None:
         return self._jobs.get(job_id)
@@ -272,6 +292,7 @@ class InMemoryJobStore:
 
     async def clear(self) -> None:
         async with self._lock:
+            self._history.clear()
             self._jobs.clear()
             self._pages.clear()
             self._artifacts.clear()

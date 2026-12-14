@@ -53,3 +53,36 @@ Line references use the original HTML committed with the branch. The [offline te
 - Verify the backend creates and counts page images, derives storage from jobId, retries enqueue with exponential backoff and skips audio for blank OCR.
 - Confirm independent signing in both directions using staging secrets and actual proxy paths. Check clock synchronization.
 - Check actual S3 existence and byte-size validation, including deliberately missing and truncated test files. Confirm 422 error bodies, repeated 200 completion, rejection of empty audio and a fresh ID after failure.
+
+## Job history
+
+[Feature 040](../../specs/040-job-history/spec.md) extends V2 with a read-only timeline. Sign the GET with BACKEND_TO_AI_SECRET, the exact encoded path and query, and the SHA-256 hash of zero bytes. Use the same timestamp rules as submission. Do not send a JSON body.
+
+```http
+GET /api/jobs/6f2627b9-b395-4ad7-baf6-71cb49c65ad4/history?after=0&limit=50
+X-Timestamp: <current Unix seconds>
+X-Signature: <hex HMAC>
+```
+
+Example of a single event inside the response's events array
+
+```json
+{
+  "id": 18,
+  "at": "2026-12-14T09:00:05Z",
+  "stage": "completed",
+  "outcome": "failed",
+  "reason": "Narration and timing files were uploaded. FILE_NOT_UPLOADED: storage is missing a file or its size differs",
+  "durationMs": 53,
+  "httpStatus": 422,
+  "requestId": "e8e55a1ee70247c89b56a4b586b473cb",
+  "attempt": 1,
+  "code": null
+}
+```
+
+- A 200 response includes jobId, requestId, code, stage, reason, events and nextAfter. Pass nextAfter as after until null. To poll for subsequent events, retain the last event ID. IDs can have gaps. The default limit is 100 and the maximum is 200.
+- The processing event describes the worker result. A failed stage with outcome succeeded and HTTP 200 means the backend acknowledged a failure report. Check the preceding processing error. Internal stages and transport failures have null httpStatus.
+- Durations use a monotonic clock. Parent stages include child activity, so adding all durations overcounts. Attempt numbers restart for each HTTP retry loop. Each backend attempt gets a fresh request ID.
+- Read access requires the backend signing secret. Invalid signatures return 401, unknown jobs 404 and invalid pagination 422. Reads and rejected submissions do not create events.
+- SQLite events follow parent job retention. Memory mode loses history at restart. Existing jobs have no backfill. Worker events are best effort after admission. Monitor history.write_failed and database growth. A crash or failed event write can leave a gap.

@@ -58,6 +58,7 @@ docs/pipeline-vs-walidapro-report.md     the comparison behind the walidapro fea
 | 037 | [cast-voices-auto-attribution](037-cast-voices-auto-attribution/) | TTS (cast) | P1 draft | 001, 008, 025 | ~2 text calls/page + 1/book (≈ $0.15/book, projection) |
 | 038 | [backend-contract-v2](038-backend-contract-v2/) | Backend integration | P1 implemented, staging pending | 003, 029, 031 | image OCR per page, audio for nonempty pages |
 | 039 | [backend-response-reasons](039-backend-response-reasons/) | V2 response diagnostics | P1 before 038 rollout | 003 | no model calls |
+| 040 | [job-history](040-job-history/) | Signed job timelines | P1 implemented, staging pending | 038, 039 | no model calls |
 
 ## Suggested build order
 
@@ -90,7 +91,7 @@ Finally:               027 / 012 / 013 / 014 / 015 / 028 as capacity allows
 | `src/pipeline/` | core pipeline library + drivers | 001, 006, 008–010, 012–015 |
 | `src/tests/` | hermetic tests for 001/002 | — |
 | `tools/` | OCR correction chain | 002, 017–019, 025 |
-| `service/` | production AI engine, the only one (walidapro retired, 033) | 003, 007, 016, 020–033, 038–039 |
+| `service/` | production AI engine, the only one (walidapro retired, 033) | 003, 007, 016, 020–033, 038–040 |
 | `docs/backend-v1/` | V1 analysis, ADRs, roadmap | 003, 026, 033 |
 | `demo/` | benchmark / pricing / POC HTML | — |
 | `tmp/` | abandoned vendor spikes | — |
