@@ -4,7 +4,7 @@
 
 [Specification](spec.md) · [Plan](plan.md) · [Acceptance checklist](checklist.md)
 
-Checked tasks have branch evidence in commits `994db06` and `153f0bb`. Open tasks require further tests, team decisions or staging access.
+Checked tasks have branch evidence in commits `5abc097` and `df9b112`. Open tasks require further tests, team decisions or staging access.
 
 ## Implemented and tested locally
 
