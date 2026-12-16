@@ -86,3 +86,17 @@ Example of a single event inside the response's events array
 - Durations use a monotonic clock. Parent stages include child activity, so adding all durations overcounts. Attempt numbers restart for each HTTP retry loop. Each backend attempt gets a fresh request ID.
 - Read access requires the backend signing secret. Invalid signatures return 401, unknown jobs 404 and invalid pagination 422. Reads and rejected submissions do not create events.
 - SQLite events follow parent job retention. Memory mode loses history at restart. Existing jobs have no backfill. Worker events are best effort after admission. Monitor history.write_failed and database growth. A crash or failed event write can leave a gap.
+
+## Recovery operations
+
+**Callback queue (041).** Keep CALLBACK_MAX_ATTEMPTS consistent across roles. The pending gauge includes all undelivered records. The parked gauge counts the exhausted subset. Monitor the worker or reconciler process. Exhausted rows no longer occupy delivery slots. MISSING_ARTIFACTS consumes the retry budget immediately because replaying an incomplete artifact set cannot repair it. FILE_NOT_UPLOADED still triggers selective repair.
+
+To retry one parked delivery, locate its record_id in the outbox.parked log and confirm the job ID, backend state and cause first. After fixing the cause, an operator using the connected job store can call `await store.redrive_callback(record_id, max_attempts=settings.callback_max_attempts)`. True means the original callback is eligible for delivery again. False means it was missing, already delivered or still active. This internal operation never submits a new job. An incorrect artifact set requires a corrected result before replay. Retention leaves undelivered jobs intact.
+
+**Worker ownership (042).** Active claims renew every third of WORKER_LEASE_SECONDS, normally 100 seconds. Renewal stops on exit. A quota deferral clears active ownership. An expired claim cannot publish new callbacks or overwrite the replacement job state. Monitor worker.renew_failed events. A provider call already in flight can still consume quota if a worker dies.
+
+**V2 upload recovery (043).** All worker and reconciler instances need the same private SCRATCH_DIR and SQLite storage. The pending-v2 directory contains generated content and temporary credentials. Keep it out of logs and public storage. A reclaimed job checks the existing terminal intent first, then the saved manifest, checksums, batch tickets and successful PUT markers. Empty OCR also has a checkpoint. Acknowledgement removes the job's upload directory.
+
+A crash before publishing the manifest may leave a .preparing- directory and require inference again. Review abandoned directories only with writers stopped. A crash between storage acceptance and saving a marker may repeat one PUT. Lost batch responses require the backend to handle identical initialization safely. The backend selected the batch endpoint for renewal. Ticket lifetimes, subset renewal and stable IDs still require confirmation. Expired PUT URLs are not automatically renewed.
+
+Run the offline checks from service with `.venv/bin/python -m pytest tests/unit/test_v2_reliability.py tests/e2e/test_upload_restart.py tests/e2e/test_backend_v2.py -q`.

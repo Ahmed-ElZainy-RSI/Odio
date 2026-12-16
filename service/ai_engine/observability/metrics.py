@@ -36,6 +36,7 @@ INFERENCE_FAILURES = "ai_engine_inference_failures_total"
 INFERENCE_CALLS = "ai_engine_inference_calls_total"
 EXTERNAL_CALL_DURATION = "ai_engine_external_call_duration_seconds"
 CALLBACK_ATTEMPTS = "ai_engine_callback_attempts_total"
+OUTBOX_PARKED = "ai_engine_outbox_parked"
 OUTBOX_PENDING = "ai_engine_outbox_pending"
 TOKEN_REFRESH = "ai_engine_token_refresh_total"
 ALIGNMENT_ANCHOR_RATIO = "ai_engine_alignment_anchor_ratio"
@@ -146,6 +147,11 @@ class Metrics:
                     TOKEN_REFRESH,
                     "Backend token refreshes",
                     ["outcome"],
+                    registry=self._registry,
+                ),
+                OUTBOX_PARKED: Gauge(
+                    OUTBOX_PARKED,
+                    "Callbacks requiring operator intervention",
                     registry=self._registry,
                 ),
                 OUTBOX_PENDING: Gauge(

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import shutil
 import time
@@ -10,12 +11,14 @@ from uuid import UUID, uuid4
 
 import httpx
 
+from ai_engine.adapters.backend.upload_checkpoint import UploadCheckpoint
 from ai_engine.adapters.http.retry import RetryExhausted, RetryPolicy, send_with_retry
 from ai_engine.domain.callbacks import CallbackEnvelope
 from ai_engine.domain.enums import ArtifactType, CallbackKind
 from ai_engine.domain.errors import (
     CallbackFailedError,
     ErrorCode,
+    MissingArtifactsError,
     SourceUnavailableError,
     UploadFailedError,
 )
@@ -24,6 +27,7 @@ from ai_engine.domain.signature import signature
 from ai_engine.observability import history
 from ai_engine.observability.context import current_context
 from ai_engine.observability.logging import get_logger
+from ai_engine.ports.job_store import JobStore, LeaseLost, active_claim
 
 log = get_logger(__name__)
 
@@ -66,7 +70,9 @@ class BackendV2:
         secret: str,
         scratch: Path,
         policy: RetryPolicy,
+        store: JobStore | None = None,
     ):
+        self.store = store
         self.base = base_url.rstrip("/")
         self.client = client
         self.secret = secret
@@ -88,6 +94,8 @@ class BackendV2:
 
         async def attempt() -> httpx.Response:
             nonlocal attempts
+            if method == "POST":
+                await self._check_claim()
             attempts += 1
             request_id = uuid4().hex
             req = self.client.build_request(method, self.base + path, json=body)
@@ -174,6 +182,7 @@ class BackendV2:
 
     async def _put(self, ticket: dict, data: bytes) -> None:
         async def attempt() -> httpx.Response:
+            await self._check_claim()
             return await self.client.put(
                 ticket["url"],
                 headers=ticket["requiredHeaders"],
@@ -195,12 +204,57 @@ class BackendV2:
     async def upload_batch(
         self, job_id: UUID, descriptors: dict[ArtifactType, ArtifactDescriptor]
     ) -> dict[ArtifactType, str]:
-        if not descriptors:
-            return {}
+        await self._check_claim()
         refs = {
             ("timing" if k is ArtifactType.JSON else k.value.lower()): d
             for k, d in descriptors.items()
         }
+        checkpoint = UploadCheckpoint(self.spool, job_id)
+        await asyncio.to_thread(checkpoint.prepare, refs)
+        return await self._continue_upload(job_id, checkpoint, refs)
+
+    async def _check_claim(self) -> None:
+        claim = active_claim.get()
+        if claim and self.store and not await self.store.renew_job(claim):
+            raise LeaseLost(str(claim.job_id))
+
+    async def resume_upload(self, job_id: UUID, *, audio: bool) -> dict[ArtifactType, str] | None:
+        checkpoint = UploadCheckpoint(self.spool, job_id)
+        if not checkpoint.directory.exists():
+            return None
+        refs = await asyncio.to_thread(checkpoint.load)
+        if audio != ("audio" in refs):
+            raise UploadFailedError("checkpoint does not match job type")
+        return await self._continue_upload(job_id, checkpoint, refs)
+
+    async def _continue_upload(
+        self, job_id: UUID, checkpoint: UploadCheckpoint, refs: dict[str, ArtifactDescriptor]
+    ) -> dict[ArtifactType, str]:
+        if not refs:
+            return {}
+        await self._check_claim()
+        if checkpoint.progress.exists():
+            tickets, done = checkpoint.read()
+            if tickets.keys() != refs.keys():
+                raise UploadFailedError("saved tickets do not match artifacts")
+        else:
+            tickets = await self._initialize(job_id, refs)
+            await self._check_claim()
+            done = set()
+            checkpoint.save(tickets, done)
+        ids = {}
+        for ref, d in refs.items():
+            item = tickets[ref]
+            if ref not in done:
+                async with history.stage(f"upload_{ref}", f"Uploaded {ref} artifact."):
+                    await self._put(item["upload"], d.payload)
+                await self._check_claim()
+                done.add(ref)
+                checkpoint.save(tickets, done)
+            ids[d.artifact_type] = item["fileId"]
+        return ids
+
+    async def _initialize(self, job_id: UUID, refs: dict[str, ArtifactDescriptor]) -> dict:
         body = {
             "jobId": str(job_id),
             "files": [
@@ -222,7 +276,7 @@ class BackendV2:
                 stage="initialize_upload",
                 job_id=str(job_id),
                 reason="OCR produced text for upload."
-                if ArtifactType.TEXT in descriptors
+                if "text" in refs
                 else "Narration and word timing are ready for upload.",
             )
             if response.status_code != 200:
@@ -249,18 +303,7 @@ class BackendV2:
             ) from exc
         except (ValueError, KeyError, TypeError) as exc:
             raise UploadFailedError("invalid batch upload response") from exc
-        # The reconciler can retry after a worker restart. Use only local, known refs as paths.
-        directory = self.spool / str(job_id)
-        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-        ids = {}
-        for ref, d in refs.items():
-            item = by_ref[ref]
-            (directory / ref).write_bytes(d.payload)
-            (directory / (ref + ".json")).write_text(json.dumps(item))
-            async with history.stage(f"upload_{ref}", f"Uploaded {ref} artifact."):
-                await self._put(item["upload"], d.payload)
-            ids[d.artifact_type] = item["fileId"]
-        return ids
+        return by_ref
 
     async def send(self, envelope: CallbackEnvelope) -> None:
         if envelope.kind is CallbackKind.METADATA:
@@ -309,27 +352,45 @@ class BackendV2:
         if completed and response.status_code == 422:
             error = response.json()
             if error.get("errorCode") == "MISSING_ARTIFACTS":
-                raise CallbackFailedError("backend rejected completion: MISSING_ARTIFACTS")
+                raise MissingArtifactsError("backend rejected completion: MISSING_ARTIFACTS")
             if error.get("errorCode") == "FILE_NOT_UPLOADED":
                 missing = set(error["fileIds"])
                 if not missing or not missing.issubset({i for _, i in envelope.artifacts}):
                     raise CallbackFailedError("invalid missing file IDs")
+                checkpoint = UploadCheckpoint(self.spool, envelope.job_id)
+                if checkpoint.progress.exists():
+                    tickets, _ = checkpoint.read()
+                    payloads = await asyncio.to_thread(checkpoint.load)
+                else:
+                    # Already-enqueued callbacks from the previous release have per-file tickets.
+                    tickets = {
+                        ref: json.loads((directory / (ref + ".json")).read_bytes())
+                        for ref in ("text", "audio", "timing")
+                        if (directory / (ref + ".json")).exists()
+                    }
+                    payloads = None
                 for ref in ("text", "audio", "timing"):
-                    ticket = directory / (ref + ".json")
-                    if ticket.exists():
-                        item = json.loads(ticket.read_text())
-                        if item["fileId"] in missing:
-                            async with history.stage(
-                                f"repair_{ref}", f"Re-uploaded {ref} artifact."
-                            ):
-                                await self._put(item["upload"], (directory / ref).read_bytes())
-                            missing.remove(item["fileId"])
+                    item = tickets.get(ref)
+                    if item and item["fileId"] in missing:
+                        data = (
+                            payloads[ref].payload
+                            if payloads is not None
+                            else (directory / ref).read_bytes()
+                        )
+                        async with history.stage(f"repair_{ref}", f"Re-uploaded {ref} artifact."):
+                            await self._put(item["upload"], data)
+                        missing.remove(item["fileId"])
                 if missing:
                     raise CallbackFailedError("missing local upload ticket")
                 reason = (
                     "Re-uploaded the files identified by FILE_NOT_UPLOADED. Retrying completion."
                 )
                 response = await report()
+                if (
+                    response.status_code == 422
+                    and response.json().get("errorCode") == "MISSING_ARTIFACTS"
+                ):
+                    raise MissingArtifactsError("backend rejected completion: MISSING_ARTIFACTS")
         if response.status_code != 200:
             raise CallbackFailedError(f"V2 callback returned {response.status_code}")
         shutil.rmtree(directory, ignore_errors=True)

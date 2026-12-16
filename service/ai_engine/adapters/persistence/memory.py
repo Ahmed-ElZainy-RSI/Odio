@@ -28,7 +28,7 @@ from ai_engine.domain.enums import ArtifactType, JobState, PageState
 from ai_engine.domain.errors import FailureReason
 from ai_engine.domain.history import Admission, HistoryEvent
 from ai_engine.domain.job import Artifact, Job, PageTask
-from ai_engine.ports.job_store import AcceptOutcome, TerminalPageError
+from ai_engine.ports.job_store import AcceptOutcome, LeaseLost, TerminalPageError, active_claim
 
 
 def _now() -> datetime:
@@ -111,8 +111,32 @@ class InMemoryJobStore:
                 job.claimed_by = worker
                 job.lease_until = now + timedelta(seconds=self._lease_seconds)
                 job.updated_at = now
-                return job
+                return replace(job)
             return None
+
+    def _owns(self, claim: Job) -> bool:
+        job = self._jobs.get(claim.job_id)
+        return bool(
+            job
+            and job.state is JobState.RUNNING
+            and job.attempt == claim.attempt
+            and job.claimed_by
+            and job.claimed_by == claim.claimed_by
+            and not self._lease_expired(job, _now())
+        )
+
+    def _check_owner(self, job_id: UUID) -> None:
+        claim = active_claim.get()
+        if claim and claim.job_id == job_id and not self._owns(claim):
+            raise LeaseLost(str(job_id))
+
+    async def renew_job(self, claim: Job) -> bool:
+        async with self._lock:
+            if not self._owns(claim):
+                return False
+            job = self._jobs[claim.job_id]
+            job.lease_until = _now() + timedelta(seconds=self._lease_seconds)
+            return True
 
     def _lease_expired(self, job: Job, now: datetime) -> bool:
         return job.lease_until is None or job.lease_until <= now
@@ -128,11 +152,13 @@ class InMemoryJobStore:
         defer_seconds: float | None = None,
     ) -> Job:
         async with self._lock:
+            self._check_owner(job_id)
             job = self._jobs[job_id]
             job.state = state
             job.updated_at = _now()
             if defer_seconds is not None:
                 # See the port docstring: holding the lease is the deferral mechanism.
+                job.claimed_by = None
                 job.lease_until = _now() + timedelta(seconds=defer_seconds)
             if pages_count is not None:
                 job.pages_count = pages_count
@@ -153,6 +179,7 @@ class InMemoryJobStore:
         if pages_count < 1:
             raise ValueError(f"pages_count must be >= 1, got {pages_count}")
         async with self._lock:
+            self._check_owner(job_id)
             job = self._jobs.get(job_id)
             if job is None:
                 raise KeyError(f"unknown job {job_id}")
@@ -172,6 +199,7 @@ class InMemoryJobStore:
         if page_number < 1:
             raise ValueError(f"page_number must be >= 1, got {page_number}")
         async with self._lock:
+            self._check_owner(job_id)
             if job_id not in self._jobs:
                 raise KeyError(f"unknown job {job_id}")
             ledger = self._pages.setdefault(job_id, {})
@@ -205,6 +233,7 @@ class InMemoryJobStore:
         reason: FailureReason | None = None,
     ) -> PageTask:
         async with self._lock:
+            self._check_owner(job_id)
             page = self._pages.setdefault(job_id, {}).get(page_number)
             if page is None:
                 raise KeyError(f"unknown page {job_id}/{page_number}")
@@ -243,8 +272,19 @@ class InMemoryJobStore:
 
     # ── Callback outbox ───────────────────────────────────────────────────────────
 
+    async def terminal_callback(self, job_id: UUID) -> CallbackEnvelope | None:
+        return next(
+            (
+                r.envelope
+                for r in self._outbox.values()
+                if r.envelope.job_id == job_id and r.envelope.kind.value != "metadata"
+            ),
+            None,
+        )
+
     async def enqueue_callback(self, envelope: CallbackEnvelope) -> OutboxRecord:
         async with self._lock:
+            self._check_owner(envelope.job_id)
             key = envelope.dedupe_key
             existing_id = self._outbox_keys.get(key)
             if existing_id is not None:
@@ -259,12 +299,29 @@ class InMemoryJobStore:
             self._next_outbox_id += 1
             return record
 
-    async def pending_callbacks(self, limit: int = 100) -> list[OutboxRecord]:
+    async def callback_counts(self, max_attempts: int) -> tuple[int, int]:
+        active = [r for r in self._outbox.values() if not r.delivered]
+        return len(active), sum(r.attempt >= max_attempts for r in active)
+
+    async def redrive_callback(self, record_id: int, *, max_attempts: int) -> bool:
+        async with self._lock:
+            item = self._outbox.get(record_id)
+            if not item or item.delivered or item.attempt < max_attempts:
+                return False
+            item.attempt = 0
+            item.next_attempt_at = _now()
+            item.last_error = None
+            return True
+
+    async def pending_callbacks(
+        self, limit: int = 100, *, max_attempts: int | None = None
+    ) -> list[OutboxRecord]:
         now = _now()
         ready = [
             record
             for record in self._outbox.values()
             if not record.delivered
+            and (max_attempts is None or record.attempt < max_attempts)
             and (record.next_attempt_at is None or record.next_attempt_at <= now)
         ]
         return sorted(ready, key=lambda r: r.id)[:limit]
@@ -273,10 +330,10 @@ class InMemoryJobStore:
         async with self._lock:
             self._outbox[record_id].delivered_at = _now()
 
-    async def mark_callback_failed(self, record_id: int, error: str) -> None:
+    async def mark_callback_failed(self, record_id: int, error: str, *, park_at: int = 0) -> None:
         async with self._lock:
             record = self._outbox[record_id]
-            record.attempt += 1
+            record.attempt = max(record.attempt + 1, park_at)
             record.last_error = error
             # Exponential backoff with a cap; jitter is applied by the drainer.
             delay = min(self._callback_backoff_base**record.attempt, 600)

@@ -6,6 +6,7 @@ The application layer talks only to this. Two adapters are planned: an in-memory
 
 from __future__ import annotations
 
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 from uuid import UUID
@@ -15,6 +16,13 @@ from ai_engine.domain.enums import ArtifactType, JobState, PageState
 from ai_engine.domain.errors import FailureReason
 from ai_engine.domain.history import Admission, HistoryEvent
 from ai_engine.domain.job import Artifact, Job, PageTask
+
+
+class LeaseLost(RuntimeError):
+    """A worker attempted to write after expiry or reassignment."""
+
+
+active_claim: ContextVar[Job | None] = ContextVar("active_claim", default=None)
 
 
 class TerminalPageError(RuntimeError):
@@ -80,6 +88,8 @@ class JobStore(Protocol):
         """Create exactly one ledger row, for a single-page job."""
         ...
 
+    async def renew_job(self, claim: Job) -> bool: ...
+
     async def claim_job(self, worker: str) -> Job | None:
         """Take the next queued job, or None. Must be safe for concurrent workers."""
         ...
@@ -128,12 +138,24 @@ class JobStore(Protocol):
         """Jobs in RUNNING state, for the reconciler to examine."""
         ...
 
+    async def terminal_callback(self, job_id: UUID) -> CallbackEnvelope | None: ...
+
     async def enqueue_callback(self, envelope: CallbackEnvelope) -> OutboxRecord:
         """Store a callback intent. At most one row per (job, page, kind)."""
         ...
 
-    async def pending_callbacks(self, limit: int = 100) -> list[OutboxRecord]: ...
+    async def callback_counts(self, max_attempts: int) -> tuple[int, int]:
+        """Undelivered and parked counts, including callbacks waiting for backoff."""
+        ...
+
+    async def redrive_callback(self, record_id: int, *, max_attempts: int) -> bool: ...
+
+    async def pending_callbacks(
+        self, limit: int = 100, *, max_attempts: int | None = None
+    ) -> list[OutboxRecord]: ...
 
     async def mark_callback_delivered(self, record_id: int) -> None: ...
 
-    async def mark_callback_failed(self, record_id: int, error: str) -> None: ...
+    async def mark_callback_failed(
+        self, record_id: int, error: str, *, park_at: int = 0
+    ) -> None: ...

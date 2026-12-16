@@ -51,6 +51,12 @@ class DownloadUrls(Protocol):
     async def get_download_url(self, file_id: str) -> str: ...
 
 
+class UploadRecovery(Protocol):
+    async def resume_upload(
+        self, job_id: UUID, *, audio: bool
+    ) -> dict[ArtifactType, str] | None: ...
+
+
 @runtime_checkable
 class BatchUploader(Protocol):
     async def upload_batch(

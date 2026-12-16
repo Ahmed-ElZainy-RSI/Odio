@@ -49,7 +49,7 @@ from ai_engine.domain.errors import ErrorCode, FailureReason
 from ai_engine.domain.history import Admission, HistoryEvent
 from ai_engine.domain.job import Artifact, Job, PageTask
 from ai_engine.observability.logging import get_logger
-from ai_engine.ports.job_store import AcceptOutcome, TerminalPageError
+from ai_engine.ports.job_store import AcceptOutcome, LeaseLost, TerminalPageError, active_claim
 
 log = get_logger(__name__)
 
@@ -437,6 +437,53 @@ class SqliteJobStore:
 
         return await self._run(work)
 
+    async def renew_job(self, claim: Job) -> bool:
+        def work(connection: sqlite3.Connection) -> bool:
+            now = _now()
+            return (
+                connection.execute(
+                    """UPDATE jobs SET lease_until=?
+            WHERE job_id=? AND state='RUNNING' AND claimed_by=? AND attempt=? AND lease_until>?""",
+                    (
+                        _iso(now + timedelta(seconds=self._lease_seconds)),
+                        str(claim.job_id),
+                        claim.claimed_by,
+                        claim.attempt,
+                        _iso(now),
+                    ),
+                ).rowcount
+                == 1
+            )
+
+        return await self._run(work)
+
+    @staticmethod
+    def _check_owner(connection: sqlite3.Connection, job_id: UUID) -> None:
+        claim = active_claim.get()
+        if (
+            claim
+            and claim.job_id == job_id
+            and connection.execute(
+                """SELECT 1 FROM jobs WHERE job_id=? AND state='RUNNING' AND claimed_by=?
+            AND attempt=? AND lease_until>?""",
+                (str(job_id), claim.claimed_by, claim.attempt, _iso(_now())),
+            ).fetchone()
+            is None
+        ):
+            raise LeaseLost(str(job_id))
+
+    async def _owned_write(self, work: Any, job_id: UUID) -> Any:
+        if active_claim.get() is None:
+            return await self._run(work)
+
+        def guarded(connection: sqlite3.Connection) -> Any:
+            with connection:
+                connection.execute("BEGIN IMMEDIATE")
+                self._check_owner(connection, job_id)
+                return work(connection)
+
+        return await self._run(guarded)
+
     async def claim_job(self, worker: str) -> Job | None:
         def work(connection: sqlite3.Connection) -> Job | None:
             now = _now()
@@ -499,7 +546,7 @@ class SqliteJobStore:
             if defer_seconds is not None:
                 # Hold the lease instead of releasing it: `claim_job` skips RUNNING jobs
                 # whose lease is still in the future, so this is a "come back later".
-                assignments.append("lease_until = ?")
+                assignments.extend(["lease_until = ?", "claimed_by = NULL"])
                 values.append(_iso(moment + timedelta(seconds=defer_seconds)))
             if pages_count is not None:
                 assignments.append("pages_count = ?")
@@ -522,7 +569,7 @@ class SqliteJobStore:
             ).fetchone()
             return _row_to_job(row)
 
-        return await self._run(work)
+        return await self._owned_write(work, job_id)
 
     # ── Page ledger ───────────────────────────────────────────────────────────────
 
@@ -544,6 +591,7 @@ class SqliteJobStore:
             now = _iso(_now())
             connection.execute("BEGIN IMMEDIATE")
             try:
+                self._check_owner(connection, job_id)
                 if (
                     connection.execute(
                         "SELECT 1 FROM jobs WHERE job_id = ?", (str(job_id),)
@@ -584,6 +632,7 @@ class SqliteJobStore:
             now = _iso(_now())
             connection.execute("BEGIN IMMEDIATE")
             try:
+                self._check_owner(connection, job_id)
                 if (
                     connection.execute(
                         "SELECT 1 FROM jobs WHERE job_id = ?", (str(job_id),)
@@ -709,7 +758,7 @@ class SqliteJobStore:
             ).fetchone()
             return _row_to_page(row)
 
-        return await self._run(work)
+        return await self._owned_write(work, job_id)
 
     # ── Artifact ledger ───────────────────────────────────────────────────────────
 
@@ -760,11 +809,23 @@ class SqliteJobStore:
 
     # ── Callback outbox ───────────────────────────────────────────────────────────
 
+    async def terminal_callback(self, job_id: UUID) -> CallbackEnvelope | None:
+        def work(connection: sqlite3.Connection) -> CallbackEnvelope | None:
+            row = connection.execute(
+                """SELECT * FROM callback_outbox WHERE job_id=? AND kind!='metadata'
+                ORDER BY id LIMIT 1""",
+                (str(job_id),),
+            ).fetchone()
+            return _row_to_outbox(row).envelope if row else None
+
+        return await self._run(work)
+
     async def enqueue_callback(self, envelope: CallbackEnvelope) -> OutboxRecord:
         def work(connection: sqlite3.Connection) -> OutboxRecord:
             now = _iso(_now())
             connection.execute("BEGIN IMMEDIATE")
             try:
+                self._check_owner(connection, envelope.job_id)
                 connection.execute(
                     """
                     INSERT INTO callback_outbox (
@@ -807,16 +868,42 @@ class SqliteJobStore:
 
         return await self._run(work)
 
-    async def pending_callbacks(self, limit: int = 100) -> list[OutboxRecord]:
+    async def callback_counts(self, max_attempts: int) -> tuple[int, int]:
+        def work(connection: sqlite3.Connection) -> tuple[int, int]:
+            row = connection.execute(
+                """SELECT COUNT(*),COUNT(*) FILTER (WHERE attempt>=?)
+              FROM callback_outbox WHERE delivered_at IS NULL""",
+                (max_attempts,),
+            ).fetchone()
+            return row[0], row[1]
+
+        return await self._run(work)
+
+    async def redrive_callback(self, record_id: int, *, max_attempts: int) -> bool:
+        def work(connection: sqlite3.Connection) -> bool:
+            return (
+                connection.execute(
+                    """UPDATE callback_outbox SET attempt=0,last_error=NULL,next_attempt_at=?
+                WHERE id=? AND delivered_at IS NULL AND attempt>=?""",
+                    (_iso(_now()), record_id, max_attempts),
+                ).rowcount
+                == 1
+            )
+
+        return await self._run(work)
+
+    async def pending_callbacks(
+        self, limit: int = 100, *, max_attempts: int | None = None
+    ) -> list[OutboxRecord]:
         def work(connection: sqlite3.Connection) -> list[OutboxRecord]:
             rows = connection.execute(
                 """
                 SELECT * FROM callback_outbox
-                WHERE delivered_at IS NULL AND next_attempt_at <= ?
+                WHERE delivered_at IS NULL AND next_attempt_at <= ? AND (? IS NULL OR attempt < ?)
                 ORDER BY id
                 LIMIT ?
                 """,
-                (_iso(_now()), limit),
+                (_iso(_now()), max_attempts, max_attempts, limit),
             ).fetchall()
             return [_row_to_outbox(row) for row in rows]
 
@@ -831,14 +918,14 @@ class SqliteJobStore:
 
         await self._run(work)
 
-    async def mark_callback_failed(self, record_id: int, error: str) -> None:
+    async def mark_callback_failed(self, record_id: int, error: str, *, park_at: int = 0) -> None:
         def work(connection: sqlite3.Connection) -> None:
             row = connection.execute(
                 "SELECT attempt FROM callback_outbox WHERE id = ?", (record_id,)
             ).fetchone()
             if row is None:
                 raise KeyError(f"unknown outbox record {record_id}")
-            attempt = row["attempt"] + 1
+            attempt = max(row["attempt"] + 1, park_at)
             delay = min(self._callback_backoff_base**attempt, 600)
             connection.execute(
                 """
@@ -870,6 +957,8 @@ class SqliteJobStore:
                 DELETE FROM jobs
                 WHERE state IN ('COMPLETED','FAILED','DEAD_LETTER')
                   AND updated_at < ?
+                  AND NOT EXISTS (SELECT 1 FROM callback_outbox c
+                                  WHERE c.job_id=jobs.job_id AND c.delivered_at IS NULL)
                 """,
                 (cutoff,),
             )

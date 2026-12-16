@@ -260,5 +260,9 @@ class CallbackFailedError(AiEngineError):
     code = ErrorCode.CALLBACK_FAILED
 
 
+class MissingArtifactsError(CallbackFailedError):
+    """The backend rejected the artifact set. Replaying the same body cannot fix it."""
+
+
 class ExternalServiceError(AiEngineError):
     code = ErrorCode.EXTERNAL_SERVICE_ERROR

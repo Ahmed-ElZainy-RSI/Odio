@@ -30,8 +30,10 @@ from ai_engine.adapters.persistence.rate_budget import build_rate_budget
 from ai_engine.adapters.persistence.usage_store import build_usage_sink
 from ai_engine.adapters.persistence.verdict_store import build_verdict_store
 from ai_engine.adapters.storage.source_fetcher import PresignedSourceFetcher, SourcePolicy
+from ai_engine.application.lease import maintain_claim
 from ai_engine.application.outbox import OutboxDrainer
 from ai_engine.application.reconcile import Reconciler
+from ai_engine.application.recover_upload import recover_upload
 from ai_engine.application.run_audio_job import AudioJobOutcome, RunAudioJob
 from ai_engine.application.run_extraction_job import JobOutcome, RunExtractionJob
 from ai_engine.application.run_page_task import PageTaskExecutor
@@ -62,16 +64,34 @@ class WorkerContext:
     drainer: OutboxDrainer
     reconciler: Reconciler
     budget: RateBudget
+    uploads: BackendV2 | None = None
     usage: object = None  # the UsageSink; closed by the process that owns the worker
     verdicts: object = None  # the VerdictStore; likewise
 
     async def run_job(self, job: Job) -> JobOutcome | AudioJobOutcome:
         """Run one job of either type to a terminal state, then drain callbacks."""
+        async with maintain_claim(self.store, job, self.settings.worker_lease_seconds):
+            outcome = await self._process(job)
+        await self.drainer.drain()
+        return outcome
+
+    async def _process(self, job: Job) -> JobOutcome | AudioJobOutcome:
         with tracking(self.store, job.job_id, self.settings.backend_contract_v2):
             start = monotonic()
             await record(
                 "worker", "started", "Worker started processing.", start, attempt=job.attempt or 1
             )
+            if self.uploads and job.attempt > 1:
+                recovered = await recover_upload(job, self.store, self.uploads)
+                if recovered:
+                    error_code = recovered.reason.code if recovered.reason else None
+                    if job.job_type is JobType.PAGE_AUDIO_AND_TEXT_TIMING_GENERATION:
+                        return AudioJobOutcome(JobState.COMPLETED, 1, error_code=error_code)
+                    return JobOutcome(
+                        JobState.FAILED if recovered.page_number is None else JobState.COMPLETED,
+                        job.pages_count,
+                        error_code=error_code,
+                    )
             if job.job_type is JobType.PAGES_IMG_AND_TEXT_EXTRACTION:
                 outcome: JobOutcome | AudioJobOutcome = await self.extraction(job)
             else:
@@ -93,7 +113,6 @@ class WorkerContext:
                 await record(
                     "processing", "succeeded", "Processing finished. Completion queued.", start
                 )
-        await self.drainer.drain()
         return outcome
 
     def loop(self, **kwargs: object) -> WorkerLoop:
@@ -177,6 +196,7 @@ def build_worker(
             settings.ai_to_backend_secret.get_secret_value(),
             settings.scratch_dir,
             policy,
+            store=store,
         )
         jobs_client = files
     else:
@@ -363,6 +383,7 @@ def build_worker(
         job_deadline_seconds=settings.job_deadline_seconds,
     )
     return WorkerContext(
+        uploads=files if isinstance(files, BackendV2) else None,
         settings=settings,
         store=store,
         budget=budget,

@@ -59,6 +59,9 @@ docs/pipeline-vs-walidapro-report.md     the comparison behind the walidapro fea
 | 038 | [backend-contract-v2](038-backend-contract-v2/) | Backend integration | P1 implemented, staging pending | 003, 029, 031 | image OCR per page, audio for nonempty pages |
 | 039 | [backend-response-reasons](039-backend-response-reasons/) | V2 response diagnostics | P1 before 038 rollout | 003 | no model calls |
 | 040 | [job-history](040-job-history/) | Signed job timelines | P1 implemented, staging pending | 038, 039 | no model calls |
+| 041 | [callback-queue-recovery](041-callback-queue-recovery/) | Deliver healthy callbacks past exhausted retries | P0 local tests passed, staging pending | 038, 040 | no new model calls |
+| 042 | [worker-lease-renewal](042-worker-lease-renewal/) | Keep long jobs under one worker | P0 local tests passed, staging pending | 038, 040 | no new model calls |
+| 043 | [artifact-recovery](043-artifact-recovery/) | Resume V2 uploads from saved artifacts | P0 local tests passed, staging pending | 038, 040 | no new model calls |
 
 ## Suggested build order
 
@@ -91,7 +94,7 @@ Finally:               027 / 012 / 013 / 014 / 015 / 028 as capacity allows
 | `src/pipeline/` | core pipeline library + drivers | 001, 006, 008–010, 012–015 |
 | `src/tests/` | hermetic tests for 001/002 | — |
 | `tools/` | OCR correction chain | 002, 017–019, 025 |
-| `service/` | production AI engine, the only one (walidapro retired, 033) | 003, 007, 016, 020–033, 038–040 |
+| `service/` | production AI engine, the only one (walidapro retired, 033) | 003, 007, 016, 020–033, 038–043 |
 | `docs/backend-v1/` | V1 analysis, ADRs, roadmap | 003, 026, 033 |
 | `demo/` | benchmark / pricing / POC HTML | — |
 | `tmp/` | abandoned vendor spikes | — |

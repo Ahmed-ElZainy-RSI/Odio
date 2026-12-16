@@ -41,6 +41,6 @@ Use staging data and secrets. The HTML simulator only prepares a signed request.
 - [ ] Incorrect signatures and timestamps beyond ±300 seconds return 401 in both directions through the actual proxy.
 - [ ] Independently remove and truncate a staging object. Each case returns 422 FILE_NOT_UPLOADED with the affected IDs. Confirm only those bytes are resent.
 - [ ] Simulate a completion outage and restart. Confirm the reconciler completes from persisted state with no additional inference charges.
-- [ ] Record decisions D1–D4, Arabic OCR results and owner approval. Validate rollback with both queues reconciled.
+- [ ] Record decisions D1–D5, Arabic OCR results and owner approval. Validate rollback with both queues reconciled.
 
 **Release record** — Build and environment pending. Backend, AI and reader sign-off pending.

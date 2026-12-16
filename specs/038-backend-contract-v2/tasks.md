@@ -20,8 +20,10 @@ Checked tasks have branch evidence in commits `5abc097` and `df9b112`. Open task
 ## Remaining engineering and acceptance
 
 - [ ] T009 (FR-003, FR-006, FR-011) Backend team demonstrates page creation, backoff, blank-page scheduling, S3 size checks and idempotent acknowledgement.
-- [ ] T010 (FR-012, FR-013) AI team restarts the worker after enqueueing completion, reopens SQLite and verifies a separate reconciler repairs from shared scratch without model calls. Include a missing local ticket and document recovery.
+- [ ] T010 (FR-012, FR-013) Offline tests passed in [043](../043-artifact-recovery/spec.md). In staging the AI team restarts the worker after enqueueing completion, reopens SQLite and verifies a separate reconciler repairs from shared scratch without model calls. Include a missing local ticket and document recovery.
 - [ ] T011 (FR-005, FR-006, FR-010) AI, reader and backend teams close D1 and D2 with a multi-page Arabic sample, repeated text and blank pages.
-- [ ] T012 (FR-009, FR-012, FR-014) Agree D3 and D4, test ticket expiry and document escalation when delivery parks.
+- [ ] T012 (FR-009, FR-012, FR-014) Confirm D4 with the backend and document escalation when delivery parks.
 - [ ] T013 (FR-001, FR-002, FR-015) Run the eight examples through staging proxies using staging credentials. Record redacted traces and resolve mismatches.
 - [ ] T014 (FR-003, FR-004, FR-013) Rehearse drain, cutover and rollback with isolated state. Verify spend counters, open callbacks and duplicate prevention before release.
+- [ ] T015 (FR-008, FR-009, FR-012) D3: confirm replay semantics and implement renewal through the selected batch endpoint. Expire only the timing URL, request a fresh ticket with identical metadata, check file ID stability and replay completion without another synthesis or audio PUT.
+- [ ] T016 (FR-004, FR-014) D5: verify duplicate failed callbacks return 200. Agree on stale and conflicting response codes, retry disposition and retention. Fail A, complete replacement B and verify that late results from A cannot replace B.

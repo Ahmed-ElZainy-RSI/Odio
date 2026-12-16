@@ -161,12 +161,12 @@ class Settings(BaseSettings):
     worker_job_concurrency: int = 2
     worker_page_concurrency: int = 4
     job_page_concurrency: int = 4
-    worker_lease_seconds: int = 300
+    worker_lease_seconds: int = Field(default=300, ge=1)
     page_task_timeout_seconds: int = 900
     job_deadline_seconds: int = 86_400
     page_max_attempts: int = 3
     job_max_attempts: int = 3
-    callback_max_attempts: int = 10
+    callback_max_attempts: int = Field(default=10, ge=1)
     reconcile_interval_seconds: int = 60
     retry_max_attempts: int = 5
     retry_base_delay_seconds: float = 0.5

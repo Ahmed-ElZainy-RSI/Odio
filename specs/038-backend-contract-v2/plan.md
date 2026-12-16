@@ -27,12 +27,24 @@ Paths below are relative to [service/ai_engine](../../service/ai_engine/).
 | II. Stable token anchoring | Text and audio share the tokenizer. Book-wide disambiguation remains open under D1. |
 | III. Preserve uncertain text | Existing verification policy remains in force. Sample false blanks under D2. |
 | IV. Stage boundaries | OCR emits Text. Narration emits Audio and JSON. Tests check exact completion shapes. |
-| V. Isolation and resumability | One page per job. Durable callbacks survive restarts. A crash before callback persistence can repeat processing. Test recovery under T010. |
+| V. Isolation and resumability | One page per job. Durable callbacks survive restarts. Saved V2 checkpoints allow recovery before callback persistence. A crash before checkpoint publication can repeat processing. See [043](../043-artifact-recovery/spec.md). |
 | VI. Prefer the free exact path | Image-only inputs lack a PDF text layer. Compare quality and cost under D2. The standalone pipeline retains its text-layer path. |
 | VII. Cost | Keep provider limits and usage metering. Separate databases reset budget counters at cutover. Reconcile existing spend first. |
 | VIII. Test without paying | Mock HTTP, injected OCR, synthetic narration and fixed signature vectors run offline. |
 | IX. Layering | Signing is pure domain code. Backend I/O stays in adapters. Worker wiring selects V1 or V2. |
 | X. Honest reporting | Distinguish local evidence from staging and keep unconfirmed assumptions explicit. |
+
+## Backend response received 16 December 2026
+
+Source: `reading-first-v2-backend-reply.txt`, using the [five decision prompts](../../service/docs/reading-first-v2-backend-decisions.html). The reply contains selections only. The numbers below follow the form, while D1–D4 below follow the original plan.
+
+| Form item | Backend response | Effect on the plan |
+|---|---|---|
+| 01 · Page identity (D1) | Needs discussion | Keep the four-field request for now. Test identical text on pages 2 and 7 before deciding whether to add pageNumber. |
+| 02 · Upload replay and renewal (D3) | Reuse batch endpoint | Use POST /api/files/initialize-upload/batch for renewal. Verify subset support, stable fileId, fresh URLs and headers, conflicting metadata behavior and expiry windows before relying on them. |
+| 03 · Retries and late results (D5) | Agree | Expect 200 on identical failed callbacks and protect replacement jobs from stale results. Confirm the exact response and retry rules before changing the outbox. |
+| 04 · Image and file format (D2) | Needs discussion | Rendering settings, limits and file exchange details remain open. |
+| 05 · Diagnostics and history (D4) | Needs discussion | Response fields, header forwarding and signed history are AI extensions pending backend review. |
 
 ## Decisions before production
 
@@ -40,8 +52,9 @@ Paths below are relative to [service/ai_engine](../../service/ai_engine/).
 |---|---|---|
 | D1 | Each job uses local page 1 for timing and token IDs. | Backend and reader teams must verify highlighting on page 2 or later, or agree on an explicit page field. |
 | D2 | Single JPEG or PNG up to 40 MP. Auto selects Gemini. Successful whitespace-only OCR counts as blank. | Backend and AI teams agree on rendering, DPI, size, orientation, false-blank checks and Arabic quality and cost thresholds. |
-| D3 | Reuse original tickets for repair. Protect shared scratch and remove saved results on acknowledgement. | Backend and AI teams define expired-ticket renewal, ID stability, retention and parked-delivery recovery. |
-| D4 | Deployment selects quality tier. V2 supports submission and [signed job history](../040-job-history/spec.md). | Confirm whether optional V1 status and per-job quality extensions are needed. |
+| D3 | Reuse original tickets for repair. Protect shared scratch and remove saved results on acknowledgement. | Batch renewal selected. Confirm the replay guarantees and lifetimes in item 02, implement renewal and stage a timing-only repair. |
+| D4 | Deployment selects quality tier. V2 supports submission and [signed job history](../040-job-history/spec.md). | Confirm diagnostic fields, proxy forwarding and history use, plus any V1 status or quality needs. |
+| D5 | The outbox currently retries unsuccessful callbacks up to its configured limit. | Confirm the stale/conflict HTTP status, error code, stop-retry rule and duplicate retention window. Test replay after a replacement job succeeds. |
 
 ## Deployment
 
