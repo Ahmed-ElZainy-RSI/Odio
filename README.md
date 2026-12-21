@@ -1,5 +1,9 @@
 # ocr_review_models
 
+> **Audiobook pipeline (Dec 2026):** voice → Gemini listening review → fix → approve 5/5.
+> See [docs/audiobook-voice-review-pipeline.md](docs/audiobook-voice-review-pipeline.md) —
+> run `run_pipeline.bat <books>` (new books) or `run_fix.bat <book>` (voiced books).
+
 Scanned Arabic children's books → an interactive read-along library.
 
 A reader opens a book, sees the page, hovers or selects a passage, and hears it

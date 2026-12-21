@@ -21,12 +21,16 @@ SAMPLE_RATE = 24000
 MAX_ATTEMPTS = 3
 
 
+class ModelMismatch(RuntimeError):
+    """The API served another model than the one a candidate profile asked for: never accepted silently."""
+
+
 class NoAudioReturned(RuntimeError):
     """The model answered with no audio. Not a bug here: retried, then the page fails alone."""
 
 
 def synthesize(client: genai.Client, text: str, voice: str = VOICE, style: str = "",
-               seed: int | None = None, temperature: float | None = None):
+               seed: int | None = None, temperature: float | None = None, model: str | None = None):
     """Returns (pcm_bytes, duration_ms). `style` is how to read, sent ahead of the text.
 
     `seed` / `temperature` are passed to the model when given (the cast reader gives each role a
@@ -34,14 +38,18 @@ def synthesize(client: genai.Client, text: str, voice: str = VOICE, style: str =
 
     The preview model sometimes answers an ordinary request with an empty candidate (0 output
     tokens), and the same text then works, so an empty answer is tried again.
+
+    `model` None = MODEL (APPROVED_BASELINE_V1); a candidate profile passes its own (never a silent fallback).
     """
+    strict = model is not None
+    model = model or MODEL
     for attempt in range(MAX_ATTEMPTS):
         # an empty answer is tried again with the next seed: the same seed gives the same empty answer
         sampling = {k: v for k, v in (("seed", None if seed is None else seed + attempt),
                                       ("temperature", temperature)) if v is not None}
-        ratelimit.acquire("gemini", MODEL)
+        ratelimit.acquire("gemini", model)
         resp = client.models.generate_content(
-            model=MODEL,
+            model=model,
             contents=style + text,
             config=types.GenerateContentConfig(
                 response_modalities=["AUDIO"],
@@ -54,12 +62,16 @@ def synthesize(client: genai.Client, text: str, voice: str = VOICE, style: str =
             ),
         )
         units = usage.gemini_units(resp)
+        served = getattr(resp, "model_version", None)
+        if strict and served and model.replace("models/", "") not in served:
+            usage.record("gemini", model, "tts", chars=len(text), **units)
+            raise ModelMismatch(f"asked for {model}, the API answered with {served}")
         try:
             pcm = resp.candidates[0].content.parts[0].inline_data.data
         except (AttributeError, IndexError, TypeError):
-            usage.record("gemini", MODEL, "tts", chars=len(text), **units)  # billed, no audio
+            usage.record("gemini", model, "tts", chars=len(text), **units)  # billed, no audio
             continue
         duration_ms = len(pcm) / (2 * SAMPLE_RATE) * 1000
-        usage.record("gemini", MODEL, "tts", chars=len(text), audio_ms=int(duration_ms), **units)
+        usage.record("gemini", model, "tts", chars=len(text), audio_ms=int(duration_ms), **units)
         return pcm, duration_ms
     raise NoAudioReturned(f"no audio after {MAX_ATTEMPTS} attempts")

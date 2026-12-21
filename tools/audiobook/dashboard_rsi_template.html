@@ -1,0 +1,927 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RSI | Arabic Audiobook AI Engine</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Alexandria:wght@300;400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* RSI corporate identity (docs/backend-handbook-rsi.html): Alexandria, crimson #BF0031 as the one accent,
+   night-navy hero, white reading area, pill controls. Every number below is read from dashboard_data.json. */
+:root{color-scheme:light;--bg:#fff;--panel:#f6f6f8;--panel2:#fbfbfc;--ink:#1d1d27;--mute:#6b6b78;--rule:#e3e3e9;--code:#f1f1f4;
+  --mark:#BF0031;--mark-soft:#fbe9ee;--hero:#10111c;
+  --s1:#BF0031;--s2:#2D5B9A;--s3:#1F8A70;          /* categorical series (validated: dataviz validate_palette, light) */
+  --ok:#1F7A4D;--ok-soft:#e7f4ec;--warn:#9A5B00;--warn-soft:#fdf2e1;--bad:#8E1B2C;--bad-soft:#f9e6e9;--stg:#5d6070;--stg-soft:#eef0f4;
+  --r:14px;--shadow:0 1px 2px #10111c0d,0 8px 24px -12px #10111c26}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:16px}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.7 Alexandria,"Segoe UI",Tahoma,Arial,sans-serif;overflow-x:clip}
+a{color:inherit;text-decoration-color:var(--mark);text-underline-offset:3px}
+h1{font-size:clamp(30px,4vw,50px);line-height:1.12;margin:0 0 16px;font-weight:700;letter-spacing:-.01em;text-wrap:balance}
+h2{font-size:clamp(24px,2.6vw,32px);line-height:1.25;font-weight:600;margin:0 0 8px;text-wrap:balance}
+h3{font-size:18px;line-height:1.35;margin:0 0 8px;font-weight:600}
+p{margin:0 0 12px;max-width:78ch}
+code,.mono{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.84em;overflow-wrap:anywhere}
+code{background:var(--code);padding:1px 5px;border-radius:5px;direction:ltr;unicode-bidi:isolate;display:inline-block}
+.mute{color:var(--mute)}.small{font-size:13.5px}.tiny{font-size:12px}
+.num{font-variant-numeric:tabular-nums;direction:ltr;unicode-bidi:isolate}
+[hidden]{display:none!important}
+/* ---------- hero ---------- */
+.hero{--ink:#fff;--mute:#c3c5d6;background:radial-gradient(ellipse at 75% -10%,#2a2c4a 0,transparent 60%),linear-gradient(#0b0c16,#171829);color:#fff;padding:clamp(24px,4vw,44px) max(4vw,16px) clamp(32px,5vw,64px)}
+.bar{max-width:1320px;margin:0 auto clamp(28px,5vw,56px);display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.logo{width:clamp(170px,19vw,230px);height:auto;display:block}
+.bar .tools{display:flex;gap:8px;flex-wrap:wrap}
+.pill{font:inherit;font-size:13px;font-weight:500;color:#fff;background:transparent;border:1px solid #ffffff55;border-radius:999px;padding:8px 16px;cursor:pointer;min-height:38px;display:inline-flex;align-items:center;gap:8px;text-decoration:none}
+.pill:hover{border-color:#fff;background:#ffffff12}
+.pill:focus-visible,button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #ff4d6d;outline-offset:2px}
+.hero .in{max-width:1320px;margin:0 auto;display:grid;grid-template-columns:minmax(0,6fr) minmax(0,6fr);gap:clamp(24px,4vw,56px);align-items:center}
+.eyebrow{display:inline-flex;gap:8px;align-items:center;font-size:13px;font-weight:500;color:#ffb3c2;letter-spacing:.02em;margin-bottom:14px}
+.eyebrow i{width:8px;height:8px;border-radius:50%;background:var(--mark);box-shadow:0 0 0 4px #bf003133}
+.lede{font-size:17.5px;color:#e4e5ef;max-width:62ch}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
+.chip{font-size:12.5px;border:1px solid #ffffff2e;border-radius:999px;padding:4px 12px;color:#d9dbe8}
+.heropanel{background:#1b1c2e;border:1px solid #2e3049;border-radius:18px;padding:clamp(16px,2.4vw,26px);box-shadow:0 30px 60px -30px #000}
+.heropanel .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.hk{background:#22243a;border-radius:12px;padding:14px 16px}
+.hk b{display:block;font-size:clamp(26px,3vw,36px);font-weight:700;line-height:1.1;color:#fff}
+.hk span{font-size:13px;color:#c3c5d6}
+.hk em{font-style:normal;font-size:12px;color:#ff8fa6}
+.target{margin-top:16px}
+.target .lab{display:flex;justify-content:space-between;font-size:12.5px;color:#c3c5d6;margin-bottom:6px;gap:8px}
+.track{position:relative;height:12px;background:#2c2e48;border-radius:999px;overflow:hidden}
+.track i{position:absolute;inset-block:0;inset-inline-start:0;border-radius:999px}
+/* ---------- layout ---------- */
+.doc{max-width:1320px;margin:0 auto;padding:0 max(4vw,16px);display:grid;grid-template-columns:220px minmax(0,1fr);gap:44px}
+.toc{position:sticky;top:0;align-self:start;max-height:100vh;overflow:auto;padding:32px 0}
+.toc ol{list-style:none;margin:0;padding:0;counter-reset:t}
+.toc li{counter-increment:t}
+.toc a{display:flex;gap:10px;padding:7px 12px;border-radius:999px;text-decoration:none;font-size:14.5px;color:var(--mute)}
+.toc a::before{content:counter(t);font-variant-numeric:tabular-nums;min-width:1.3em;color:var(--mute)}
+.toc a:hover{color:var(--ink);background:var(--panel)}
+.toc a.on{color:#fff;background:var(--mark);font-weight:500}.toc a.on::before{color:#fff}
+main>section{padding:52px 0 40px;border-bottom:1px solid var(--rule)}
+main>section:last-child{border-bottom:0}
+.kicker{font-size:12.5px;font-weight:600;color:var(--mark);letter-spacing:.06em;text-transform:uppercase;margin-bottom:6px}
+.lead{font-size:16.5px;color:#3a3a48}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.card{background:#fff;border:1px solid var(--rule);border-radius:var(--r);padding:18px 20px;box-shadow:var(--shadow)}
+.card.flat{box-shadow:none;background:var(--panel2)}
+.card h3 .tag{margin-inline-start:6px}
+.sub{font-size:13px;color:var(--mute);margin:-4px 0 12px}
+/* KPI tiles */
+.kgroup{margin-top:22px}
+.kgroup>h3{font-size:13px;color:var(--mute);font-weight:600;letter-spacing:.04em;text-transform:uppercase;margin-bottom:10px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px}
+.kpi{background:#fff;border:1px solid var(--rule);border-radius:12px;padding:14px 16px;position:relative;transition:transform .2s,box-shadow .2s}
+.kpi:hover{transform:translateY(-2px);box-shadow:var(--shadow)}
+.kpi b{display:block;font-size:28px;font-weight:700;line-height:1.15}
+.kpi span{display:block;font-size:13.5px;color:#3a3a48}
+.kpi small{display:block;font-size:12px;color:var(--mute);margin-top:4px}
+.kpi.acc{border-color:#bf003155;background:linear-gradient(#fff,#fff),var(--mark-soft)}
+.kpi.acc::before{content:"";position:absolute;inset-block:12px;inset-inline-start:0;width:3px;border-radius:3px;background:var(--mark)}
+/* tags & status */
+.tag{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;border-radius:999px;padding:3px 10px;white-space:nowrap;line-height:1.5}
+.tag.ok{background:var(--ok-soft);color:var(--ok)}.tag.warn{background:var(--warn-soft);color:var(--warn)}
+.tag.bad{background:var(--bad-soft);color:var(--bad)}.tag.stg{background:var(--stg-soft);color:var(--stg)}
+.tag.acc{background:var(--mark-soft);color:var(--mark)}.tag.val{background:#e8eef8;color:#2D5B9A}
+.tag.auto{background:#e8eef8;color:#2D5B9A}.tag.human{background:var(--ok-soft);color:var(--ok)}
+/* controls */
+button,.btn{font:inherit;font-weight:500;font-size:14px;min-height:40px;padding:0 18px;border-radius:999px;border:1px solid var(--rule);background:#fff;color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;gap:8px;text-decoration:none;justify-content:center}
+button:hover,.btn:hover{border-color:var(--ink)}
+.btn.pri,button.pri{background:var(--mark);border-color:var(--mark);color:#fff;font-weight:600}
+.btn.pri:hover,button.pri:hover{background:#a3002a}
+.btn.dis{opacity:.5;pointer-events:none}
+button[aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
+input[type=search],select{font:inherit;font-size:14px;min-height:40px;border:1px solid var(--rule);border-radius:999px;padding:0 16px;background:#fff;color:var(--ink)}
+input[type=search]{min-width:240px;flex:1}
+.ctrls{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:18px 0}
+.ctrls .count{margin-inline-start:auto;font-size:13.5px;color:var(--mute)}
+/* library */
+.lib{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:18px}
+.book{background:#fff;border:1px solid var(--rule);border-radius:16px;overflow:hidden;display:flex;flex-direction:column;box-shadow:var(--shadow);transition:transform .25s,box-shadow .25s}
+.book:hover{transform:translateY(-3px);box-shadow:0 2px 4px #10111c12,0 18px 36px -16px #10111c40}
+.cover{position:relative;aspect-ratio:4/3;background:#eef0f4;overflow:hidden}
+.cover img{width:100%;height:100%;object-fit:cover;object-position:top;display:block;transition:transform .5s}
+.book:hover .cover img{transform:scale(1.04)}
+.cover .tag{position:absolute;top:10px;inset-inline-start:10px;box-shadow:0 2px 8px #0003}
+.cover .gold{position:absolute;top:10px;inset-inline-end:10px;background:#10111ccc;color:#fff}
+.bbody{padding:14px 16px 16px;display:flex;flex-direction:column;gap:10px;flex:1}
+.bbody h3{font-size:20px;margin:0}
+.facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:0}
+.facts div{background:var(--panel);border-radius:8px;padding:6px 8px}
+.facts dt{font-size:11px;color:var(--mute)}.facts dd{margin:0;font-weight:600;font-size:14.5px}
+.bbody .small{overflow-wrap:anywhere}
+.qrow{display:flex;justify-content:space-between;gap:8px;font-size:13px;border-top:1px dashed var(--rule);padding-top:8px;align-items:center}
+.qrow span:first-child{color:var(--mute)}
+.bbody .acts{margin-top:auto;display:flex;gap:8px;flex-wrap:wrap}
+.bbody .acts .btn{flex:1}
+.mini{display:grid;grid-template-columns:72px minmax(0,1fr);gap:12px;align-items:center;padding:10px;border:1px solid var(--rule);border-radius:12px;background:#fff}
+.mini img{width:72px;height:72px;object-fit:cover;object-position:top;border-radius:8px;background:#eef0f4}
+.mini h4{margin:0;font-size:15px;font-weight:600}
+.minis{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}
+/* architecture */
+.archwrap{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;align-items:start}
+.arch svg{width:100%;height:auto;display:block;direction:ltr}
+.arch svg text{unicode-bidi:plaintext}
+.arch .node{cursor:pointer}
+.arch .node rect{fill:#fff;stroke:var(--rule);stroke-width:1.5;transition:fill .2s,stroke .2s}
+.arch .node:hover rect{stroke:var(--mark)}
+.arch .node.on rect{fill:var(--mark);stroke:var(--mark)}
+.arch .node.on text{fill:#fff}
+.arch .node text{font-size:13.5px;fill:var(--ink);font-family:Alexandria,sans-serif}
+.arch .node .n{font-size:11px;fill:var(--mute)}
+.arch .node.on .n{fill:#ffd0da}
+.arch .edge{stroke:#c9cad6;stroke-width:1.6;fill:none}
+.arch .flow{stroke:var(--mark);stroke-width:2;fill:none;stroke-dasharray:6 10;animation:flow 1.6s linear infinite;opacity:.55}
+@keyframes flow{to{stroke-dashoffset:-32}}
+.detail{position:static}
+.detail dl{grid-template-columns:auto 1fr}
+.detail dl{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:10px 0 0;font-size:14px}
+.detail dt{color:var(--mute);font-weight:500}.detail dd{margin:0}
+.files{display:flex;flex-direction:column;gap:4px;margin-top:6px}
+.files code{font-size:12px}
+/* charts */
+.chart{width:100%;height:auto;display:block;overflow:visible;direction:ltr}
+.chart text{unicode-bidi:plaintext}
+.chart text{font-family:Alexandria,sans-serif;font-size:12.5px;fill:#6b6b78}
+.chart .ax{stroke:#d9d9e1;stroke-width:1}
+.chart .grid{stroke:#eeeef3;stroke-width:1}
+.chart .thr{stroke:#1d1d27;stroke-width:1.2;stroke-dasharray:4 4}
+.chart .hit{fill:transparent;cursor:pointer}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:12.5px;color:var(--mute);margin:6px 0 4px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-inline-end:6px;vertical-align:-1px}
+.legend i.line{width:16px;height:0;border-top:2px dashed #1d1d27;border-radius:0}
+.tip{position:fixed;z-index:50;pointer-events:none;background:#10111c;color:#fff;font-size:12.5px;line-height:1.5;padding:8px 10px;border-radius:8px;max-width:300px;box-shadow:0 8px 24px #0005;opacity:0;transition:opacity .12s}
+.tip.on{opacity:1}
+.tbl{width:100%;border-collapse:collapse;font-size:13.5px}
+.tbl th{font-weight:600;text-align:start;color:var(--mute);font-size:12px;border-bottom:1px solid var(--rule);padding:8px 8px}
+.tbl td{border-bottom:1px solid #f0f0f4;padding:8px 8px;vertical-align:middle}
+.tbl tr:hover td{background:#fafafc}
+.tbl .mono{white-space:nowrap}
+.kpi .of{font-style:normal;font-size:16px;color:var(--mute);font-weight:500}
+.scroll{overflow-x:auto}
+.strip{display:flex;flex-wrap:wrap;gap:3px}
+.strip i{width:18px;height:18px;border-radius:4px;display:inline-grid;place-items:center;font-style:normal;font-size:10px;color:#fff;cursor:default}
+.strip i.ok{background:var(--ok)}.strip i.bad{background:var(--warn)}.strip i.na{background:#d9dbe3}
+.play{width:34px;height:34px;min-height:34px;padding:0;border-radius:50%;flex:0 0 auto}
+.play svg{width:14px;height:14px}
+audio{width:100%;height:36px}
+.ab{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.ab .card{padding:14px}
+.callout{border-inline-start:3px solid var(--mark);background:var(--mark-soft);padding:12px 16px;border-radius:0 10px 10px 0;margin:14px 0;font-size:14.5px}
+[dir=rtl] .callout{border-radius:10px 0 0 10px}
+.callout.info{border-color:var(--s2);background:#eef3fa}
+.bars{display:flex;flex-direction:column;gap:8px}
+.brow{display:grid;grid-template-columns:120px minmax(0,1fr) 80px;gap:10px;align-items:center;font-size:13.5px}
+.brow .b{height:14px;background:var(--panel);border-radius:4px;overflow:hidden;position:relative}
+.brow .b i{position:absolute;inset-block:0;inset-inline-start:0;border-radius:4px;transition:width .8s cubic-bezier(.2,.8,.2,1)}
+.brow .v{text-align:end}
+.gauge{height:18px;border-radius:999px;background:var(--panel);overflow:hidden;position:relative;margin:10px 0 6px}
+.gauge i{position:absolute;inset-block:0;inset-inline-start:0}
+/* achievements */
+.ach{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
+.ach .card{display:flex;flex-direction:column;gap:8px}
+.ach .metric{font-size:22px;font-weight:700;color:var(--ink)}
+.ach .ev{margin-top:auto;display:flex;flex-wrap:wrap;gap:4px}
+.ach .ev code{font-size:11px}
+/* demo */
+.demo{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:18px;align-items:start}
+.pageimg{background:#eef0f4;border-radius:12px;overflow:hidden;border:1px solid var(--rule)}
+.pageimg img{width:100%;display:block}
+.words{font-size:24px;line-height:2.1;direction:rtl;text-align:right;font-family:Alexandria,sans-serif;background:var(--panel2);border:1px solid var(--rule);border-radius:12px;padding:14px 18px;min-height:160px}
+.words span{border-radius:5px;padding:0 3px;transition:background .15s,color .15s;cursor:pointer}
+.words span.on{background:var(--mark);color:#fff}
+.words span.r1{box-shadow:inset 0 -2px 0 #2D5B9A66}
+.now{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}
+.now div{background:var(--panel);border-radius:10px;padding:8px 12px}
+.now dt{font-size:11.5px;color:var(--mute)}.now dd{margin:0;font-weight:600}
+/* roadmap */
+.road{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+.road .col{background:var(--panel);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:8px}
+.road .col h3{font-size:14.5px;display:flex;gap:8px;align-items:center}
+.road .it{overflow-wrap:anywhere;background:#fff;border:1px solid var(--rule);border-radius:10px;padding:8px 10px;font-size:13px}
+.road .it b{display:block;font-weight:600;font-size:13.5px}
+footer{background:#0b0c16;color:#c3c5d6;padding:28px max(4vw,16px);font-size:13px}
+footer .in{max-width:1320px;margin:0 auto;display:flex;flex-wrap:wrap;gap:16px;justify-content:space-between;align-items:center}
+footer code{background:#1f2034;color:#e4e5ef}
+/* reveal */
+.rv{opacity:0;transform:translateY(14px);transition:opacity .6s,transform .6s}
+.rv.in{opacity:1;transform:none}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.rv{opacity:1;transform:none}}
+/* presentation mode */
+body.present .toc{display:none}
+body.present .doc{grid-template-columns:minmax(0,1fr);max-width:1400px}
+body.present main>section{min-height:100vh;padding-top:40px}
+body.present .hero{min-height:100vh;display:flex;flex-direction:column;justify-content:center}
+.pnav{position:fixed;bottom:18px;inset-inline-end:18px;z-index:40;display:none;gap:8px;background:#10111ce6;padding:8px;border-radius:999px;box-shadow:0 10px 30px #0005}
+body.present .pnav{display:flex}
+.pnav button{background:transparent;color:#fff;border-color:#ffffff40;min-height:36px}
+.pnav span{color:#fff;font-size:13px;align-self:center;padding:0 8px}
+/* responsive */
+@media (max-width:1080px){.hero .in{grid-template-columns:1fr}.doc{grid-template-columns:1fr}.toc{display:none}.archwrap,.demo{grid-template-columns:1fr}.detail{position:static}.road{grid-template-columns:repeat(2,minmax(0,1fr))}.grid3{grid-template-columns:1fr 1fr}}
+@media (max-width:680px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.kpi b{font-size:23px}.grid2,.grid3,.ab{grid-template-columns:1fr}.road{grid-template-columns:1fr}.heropanel .grid{grid-template-columns:1fr 1fr}.facts{grid-template-columns:repeat(2,minmax(0,1fr))}.brow{grid-template-columns:90px minmax(0,1fr) 64px}input[type=search]{min-width:0;width:100%}.now{grid-template-columns:1fr 1fr}.words{font-size:20px}h1{font-size:28px}}
+@media print{.toc,.pnav,.bar .tools{display:none}.doc{grid-template-columns:1fr}.rv{opacity:1;transform:none}}
+</style>
+</head>
+<body>
+<header class="hero" id="top">
+  <div class="bar">
+    <!--__LOGO__-->
+    <div class="tools">
+      <button class="pill" id="langBtn" type="button" aria-label="Switch language"></button>
+      <button class="pill" id="presentBtn" type="button"></button>
+    </div>
+  </div>
+  <div class="in">
+    <div id="heroText"></div>
+    <div class="heropanel" id="heroPanel"></div>
+  </div>
+</header>
+<div class="doc">
+  <nav class="toc" aria-label="Sections"><ol id="toc"></ol></nav>
+  <main>
+    <section id="overview"></section>
+    <section id="library"></section>
+    <section id="architecture"></section>
+    <section id="voices"></section>
+    <section id="models"></section>
+    <section id="qa"></section>
+    <section id="costs"></section>
+    <section id="achievements"></section>
+    <section id="demo"></section>
+    <section id="roadmap"></section>
+  </main>
+</div>
+<footer><div class="in" id="foot"></div></footer>
+<div class="pnav" aria-label="Presentation controls"><button type="button" id="pPrev">‹</button><span id="pPos"></span><button type="button" id="pNext">›</button><button type="button" id="pExit">✕</button></div>
+<div class="tip" id="tip" role="tooltip"></div>
+<script>
+const D = /*__DATA__*/null;
+let lang = new URLSearchParams(location.search).get('lang') || localStorage.getItem('rsi-dash-lang') || 'ar';
+const L = (en, ar) => lang === 'ar' ? ar : en;
+const N = (x, d = 0) => x == null || isNaN(x) ? '—' : Number(x).toLocaleString('en-US', {maximumFractionDigits: d, minimumFractionDigits: d});
+const USD = (x, d = 2) => x == null ? '—' : '$' + N(x, d);
+const MIN = s => N((s || 0) / 60, 1);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const day = iso => iso ? iso.slice(0, 10) : '—';
+const K = D.kpi;
+
+const SECTIONS = [
+  ['overview', 'Executive overview', 'النظرة التنفيذية'],
+  ['library', 'Book library', 'مكتبة الكتب'],
+  ['architecture', 'AI architecture', 'معمارية النظام'],
+  ['voices', 'Voice intelligence', 'ذكاء الأصوات'],
+  ['models', 'Model evaluation', 'تقييم النماذج'],
+  ['qa', 'Quality assurance', 'ضمان الجودة'],
+  ['costs', 'Cost analytics', 'تحليل التكلفة'],
+  ['achievements', 'Engineering', 'الإنجازات الهندسية'],
+  ['demo', 'Live demonstration', 'عرض حي'],
+  ['roadmap', 'Roadmap', 'خارطة الطريق'],
+];
+const STATUS = {
+  approved: ['Approved', 'معتمد', 'ok', '✓'],
+  validated: ['Auto-validated', 'تحقق آلي', 'val', '◆'],
+  review: ['Under review', 'قيد المراجعة', 'warn', '!'],
+  staged: ['Staged', 'مُجهَّز', 'stg', '○'],
+  pending: ['Pending', 'قيد الانتظار', 'stg', '○'],
+  extracted: ['Text extracted', 'نص مستخرج', 'stg', '○'],
+};
+const tagS = s => { const x = STATUS[s] || STATUS.pending; return `<span class="tag ${x[2]}" aria-label="${esc(L(x[0], x[1]))}">${x[3]} ${esc(L(x[0], x[1]))}</span>`; };
+const pass = ok => ok ? `<span class="tag ok">✓ ${L('pass', 'ناجح')}</span>` : `<span class="tag warn">! ${L('flagged', 'مُعلَّم')}</span>`;
+function statusDetail(b) {
+  if (b.golden) return L('Golden reference · APPROVED_BASELINE_V1', 'المرجع الذهبي · APPROVED_BASELINE_V1');
+  if (b.status === 'approved') return L(`Approved after human listening (${b.approved_marker.split('_').pop()})`, `معتمد بعد الاستماع البشري (${b.approved_marker.split('_').pop()})`);
+  if (b.status === 'review' && b.flagged.length) return L(`${b.flagged.length} narrator segment(s) flagged for listening review`, `${b.flagged.length} جزء راوٍ مُعلَّم للمراجعة بالاستماع`);
+  if (b.status === 'review' && b.verify) { const p = b.verify.issues.map(i => i.page).join(', '); return L(`Automated playback check flagged page ${p}; awaiting listening approval`, `الفحص الآلي علّم صفحة ${p}؛ في انتظار اعتماد الاستماع`); }
+  if (b.status === 'validated') return L('Automated QA passed; awaiting listening approval', 'اجتاز الفحص الآلي؛ في انتظار اعتماد الاستماع');
+  if (b.status === 'staged') return L('Text staged & pronunciation reviewed; audio not produced', 'النص مُجهَّز ومراجعة النطق تمت؛ الصوت لم يُنتج بعد');
+  return '';
+}
+
+/* ---------- tooltip ---------- */
+const tip = $('#tip');
+document.addEventListener('mousemove', e => {
+  const t = e.target.closest('[data-tip]');
+  if (!t) { tip.classList.remove('on'); return; }
+  tip.innerHTML = t.getAttribute('data-tip');
+  tip.classList.add('on');
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  let x = e.clientX + 14, y = e.clientY + 14;
+  if (x + w > innerWidth - 8) x = e.clientX - w - 14;
+  if (y + h > innerHeight - 8) y = e.clientY - h - 14;
+  tip.style.left = x + 'px'; tip.style.top = y + 'px';
+});
+document.addEventListener('scroll', () => tip.classList.remove('on'), {passive: true});
+
+/* ---------- small SVG helpers ---------- */
+function scale(d0, d1, r0, r1) { return v => r0 + (v - d0) / ((d1 - d0) || 1) * (r1 - r0); }
+const rtl = () => lang === 'ar';
+/* plot frame with mirrored margins: in Arabic the value axis sits on the right and x runs right-to-left */
+function frame(W, pl, pr) { const a = rtl() ? pr : pl, b = rtl() ? W - pl : W - pr;
+  return {a, b, xs: (d0, d1) => rtl() ? scale(d0, d1, b, a) : scale(d0, d1, a, b), ly: rtl() ? [b + 6, 'start'] : [a - 6, 'end']}; }
+
+/* ---------- hero ---------- */
+function renderHero() {
+  $('#langBtn').innerHTML = L('العربية', 'English');
+  $('#presentBtn').innerHTML = (document.body.classList.contains('present') ? '✕ ' : '▶ ') + L('Presentation mode', 'وضع العرض التقديمي');
+  const pctOcr = K.ocr_pages / K.target_pages * 100, pctAud = K.audiobook_pages / K.target_pages * 100;
+  $('#heroText').innerHTML = `
+    <div class="eyebrow"><i></i>${L('Research Science Investment · AI Engine', 'ريسيرش ساينس إنفستمنت · محرك الذكاء الاصطناعي')}</div>
+    <h1>${L('Arabic Audiobook AI Engine', 'محرك الكتب الصوتية العربية بالذكاء الاصطناعي')}</h1>
+    <p class="lede">${L(
+      `From scanned Arabic children's books to fully narrated, word-synchronised interactive audiobooks: OCR, diacritization, character casting, Gemini TTS, speaker-identity validation and page-accurate playback. Every figure on this page is read from the project's own files (${esc(day(D.generated_at))}).`,
+      `من كتب الأطفال العربية الممسوحة ضوئيًا إلى كتب صوتية تفاعلية مروية بالكامل ومتزامنة كلمةً بكلمة: تعرّف ضوئي، تشكيل، توزيع أصوات الشخصيات، تحويل النص إلى كلام عبر Gemini، تحقق من هوية المتحدث، وتشغيل دقيق لحدود الصفحات. كل رقم في هذه الصفحة مقروء من ملفات المشروع نفسها (${esc(day(D.generated_at))}).`)}</p>
+    <div class="chips">
+      <span class="chip">${L('Publisher series', 'سلسلة الناشر')}: ${esc(D.publisher)}</span>
+      <span class="chip">${L('Narrator', 'الراوي')}: Puck · V001</span>
+      <span class="chip">${L('Production profile', 'ملف الإنتاج')}: ${esc(D.voices.v1.profile)}</span>
+      <span class="chip">NARRATOR_CONSISTENCY_V2 ${esc(D.voices.v2.version)}</span>
+    </div>`;
+  $('#heroPanel').innerHTML = `
+    <div class="grid">
+      <div class="hk"><b class="num">${N(K.completed)}</b><span>${L('Audiobooks produced', 'كتب صوتية مُنتجة')}</span> <em>${N(K.approved)} ${L('approved', 'معتمدة')} · ${N(K.review)} ${L('in review', 'قيد المراجعة')}</em></div>
+      <div class="hk"><b class="num">${N(K.audio_s / 60, 1)}</b><span>${L('Minutes of narrated audio', 'دقيقة صوت مروي')}</span></div>
+      <div class="hk"><b class="num">${N(K.ocr_pages)}</b><span>${L('Pages processed by OCR', 'صفحة معالجة بالتعرف الضوئي')}</span> <em>${N(K.books_discovered)} ${L('books', 'كتابًا')}</em></div>
+      <div class="hk"><b class="num">${USD(K.spent_usd)}</b><span>${L('Production TTS spend', 'إنفاق إنتاج الصوت')}</span> <em>${L('of', 'من')} ${USD(D.costs.budget_usd)} ${L('budget', 'ميزانية')}</em></div>
+    </div>
+    <div class="target">
+      <div class="lab"><span>${L('Toward the 50,000-page target (planned)', 'نحو هدف 50,000 صفحة (مخطط)')}</span><span class="num">${N(K.target_pages)}</span></div>
+      <div class="track" data-tip="${esc(L(`OCR: ${N(K.ocr_pages)} pages (${N(pctOcr, 1)}%)<br>Audiobook: ${N(K.audiobook_pages)} pages (${N(pctAud, 2)}%)`, `تعرف ضوئي: ${N(K.ocr_pages)} صفحة (${N(pctOcr, 1)}%)<br>كتب صوتية: ${N(K.audiobook_pages)} صفحة (${N(pctAud, 2)}%)`))}">
+        <i style="width:${Math.max(pctOcr, .6)}%;background:#6f86b8"></i><i style="width:${Math.max(pctAud, .6)}%;background:var(--mark)"></i></div>
+      <div class="lab" style="margin-top:6px"><span><span style="color:#ff8fa6">■</span> ${L('Audiobook', 'كتب صوتية')} ${N(K.audiobook_pages)} · <span style="color:#9fb2dc">■</span> OCR ${N(K.ocr_pages)}</span><span>${N(pctOcr, 1)}% · ${N(pctAud, 2)}%</span></div>
+    </div>`;
+}
+
+/* ---------- 1. overview ---------- */
+function kpi(v, label, note, acc) { return `<div class="kpi${acc ? ' acc' : ''}"><b class="num">${v}</b><span>${label}</span>${note ? `<small>${note}</small>` : ''}</div>`; }
+function renderOverview() {
+  const T = D.tests;
+  $('#overview').innerHTML = `
+    <div class="kicker">01</div><h2>${L('Executive overview', 'النظرة التنفيذية')}</h2>
+    <p class="lead">${L('Actual project state, measured from the production artifacts. Backup folders are excluded from every count and cost.', 'الحالة الفعلية للمشروع محسوبة من ملفات الإنتاج. المجلدات الاحتياطية مستبعدة من كل عدّ وتكلفة.')}</p>
+    <div class="kgroup"><h3>${L('Books', 'الكتب')}</h3><div class="kpis">
+      ${kpi(N(K.books_discovered), L('Books discovered (OCR processed)', 'كتب مكتشفة (معالجة ضوئيًا)'), L(`${D.inventory.publishers.length} publisher folders`, `${D.inventory.publishers.length} مجلدات ناشرين`))}
+      ${kpi(N(K.completed), L('Audiobooks completed', 'كتب صوتية مكتملة'), L('built, playable HTML', 'مبنية وقابلة للتشغيل'), true)}
+      ${kpi(N(K.approved), L('Approved', 'معتمدة'), L('golden reference + human listening', 'المرجع الذهبي + استماع بشري'), true)}
+      ${kpi(N(K.review), L('Under quality review', 'قيد مراجعة الجودة'), L('awaiting listening approval', 'في انتظار اعتماد الاستماع'))}
+      ${kpi(N(K.remaining_series), L('Remaining in the series', 'متبقٍ في السلسلة'), L('staged, pronunciation reviewed', 'مُجهَّزة ومراجعة النطق تمت'))}
+      ${kpi(N(K.remaining_discovered), L('Remaining discovered books', 'كتب مكتشفة متبقية'), L('text extracted, no audiobook yet', 'نص مستخرج، بلا كتاب صوتي بعد'))}
+    </div></div>
+    <div class="kgroup"><h3>${L('Content', 'المحتوى')}</h3><div class="kpis">
+      ${kpi(N(K.ocr_pages), L('Pages processed (OCR)', 'صفحات معالجة (ضوئيًا)'))}
+      ${kpi(N(K.ocr_words), L('Words extracted', 'كلمات مستخرجة'), L('OCR word tokens', 'كلمات التعرف الضوئي'))}
+      ${kpi(N(K.audiobook_pages), L('Audiobook pages', 'صفحات كتب صوتية'), L(`${N(K.audiobook_words)} narrated words`, `${N(K.audiobook_words)} كلمة مروية`), true)}
+      ${kpi(N(K.audio_s / 60, 1) + ' ' + L('min', 'د'), L('Generated audio duration', 'مدة الصوت المُنتج'))}
+      ${kpi(N(K.characters), L('Characters detected', 'شخصيات مكتشفة'), L(`produced books · ${N(K.characters_series)} across the 8-book series`, `الكتب المنتجة · ${N(K.characters_series)} في سلسلة الكتب الثمانية`))}
+      ${kpi(`${N(K.voices_approved)}<i class="of"> / ${N(K.voices_total)}</i>`, L('Approved voice profiles', 'ملفات أصوات معتمدة'), L('registry; others pending audition', 'السجل؛ الباقي في انتظار الاختبار'))}
+      ${kpi(N(K.pronunciation_fixes), L('Pronunciation fixes', 'تصحيحات نطق'), L(`+ ${K.recast_lines} speaker re-assignments`, `+ ${K.recast_lines} إعادة إسناد متحدث`))}
+    </div></div>
+    <div class="kgroup"><h3>${L('Cost & quality', 'التكلفة والجودة')}</h3><div class="kpis">
+      ${kpi(USD(K.spent_usd), L('Production API spend', 'إنفاق واجهات الإنتاج'), L(`ledger since ${day(D.costs.started_at)} · cap ${USD(D.costs.cap_usd, 3)}`, `السجل منذ ${day(D.costs.started_at)} · الحد ${USD(D.costs.cap_usd, 3)}`), true)}
+      ${kpi(USD(K.per_book_usd), L('Average cost per produced book', 'متوسط تكلفة الكتاب المنتج'), L(`${D.costs.produced_books_priced.length} books on the ledger`, `${D.costs.produced_books_priced.length} كتب في السجل`))}
+      ${kpi(USD(K.per_page_usd, 3), L('Average cost per page', 'متوسط تكلفة الصفحة'), L('TTS only, incl. retries & evaluation', 'الصوت فقط، شاملة الإعادات والتقييم'))}
+      ${T ? kpi(`${N(T.passed)}<i class="of"> / ${N(T.tests)}</i>`, L('Automated tests passed', 'اختبارات آلية ناجحة'), L(`${T.failures + T.errors} pre-existing (Hume SDK not installed by policy) · ${day(T.run_at)}`, `${T.failures + T.errors} قائمة مسبقًا (Hume غير مثبت بقرار) · ${day(T.run_at)}`)) : ''}
+    </div></div>
+    <div class="callout info">${L(`<b>Target vs actual.</b> The 50,000-page figure is the planned scale. Actually completed: ${N(K.ocr_pages)} pages through OCR (${N(K.ocr_pages / K.target_pages * 100, 1)}%) and ${N(K.audiobook_pages)} pages as finished audiobooks (${N(K.audiobook_pages / K.target_pages * 100, 2)}%).`, `<b>المستهدف مقابل الفعلي.</b> رقم 50,000 صفحة هو الحجم المخطط. المُنجز فعليًا: ${N(K.ocr_pages)} صفحة عبر التعرف الضوئي (${N(K.ocr_pages / K.target_pages * 100, 1)}%) و${N(K.audiobook_pages)} صفحة ككتب صوتية مكتملة (${N(K.audiobook_pages / K.target_pages * 100, 2)}%).`)}</div>`;
+}
+
+/* ---------- 2. library ---------- */
+const libState = {q: '', status: 'all', sort: 'status', scope: 'series'};
+function bookCard(b) {
+  const idn = b.identity, ver = b.verify;
+  const idTxt = idn ? `${idn.takes.filter(t => t.ok).length}/${idn.takes.length} ${L('takes pass', 'أجزاء ناجحة')} · min ${N(Math.min(...idn.takes.map(t => t.score)), 3)}` : (b.status === 'approved' ? L('reference / approved by listening', 'مرجع / معتمد بالاستماع') : '—');
+  const verTxt = ver ? `${ver.ok}/${ver.pages} ${L('pages OK', 'صفحة سليمة')}` : (b.status === 'approved' ? L('human listening approval', 'اعتماد بالاستماع البشري') : L('not produced', 'لم يُنتج'));
+  const src = D.inventory.books.find(x => x.title === b.title && x.publisher === D.publisher);
+  return `<article class="book rv" data-title="${esc(b.title)}">
+    <div class="cover">${b.cover ? `<img loading="lazy" src="${b.cover}" alt="${esc(L('Cover of ', 'غلاف ') + b.title)}">` : ''}${tagS(b.status)}${b.golden ? `<span class="tag gold">★ ${L('Golden', 'ذهبي')}</span>` : ''}</div>
+    <div class="bbody">
+      <h3 dir="rtl">${esc(b.title)}</h3>
+      <div class="small mute">${esc(statusDetail(b))}</div>
+      <dl class="facts">
+        <div><dt>${L('Pages', 'صفحات')}</dt><dd class="num">${N(b.pages)}</dd></div>
+        <div><dt>${L('Words', 'كلمات')}</dt><dd class="num">${N(b.words)}</dd></div>
+        <div><dt>${L('Audio', 'الصوت')}</dt><dd class="num">${b.audio_s ? MIN(b.audio_s) + L(' min', ' د') : '—'}</dd></div>
+        <div><dt>${L('Stories', 'قصص')}</dt><dd class="num">${N(b.stories)}</dd></div>
+        <div><dt>${L('Characters', 'شخصيات')}</dt><dd class="num">${N(b.characters)}</dd></div>
+        <div><dt>${L('Voices', 'أصوات')}</dt><dd class="num">${N(b.voices.length)}</dd></div>
+      </dl>
+      <div class="qrow"><span>${L('Narrator consistency', 'ثبات الراوي')}</span><span>${idTxt}</span></div>
+      <div class="qrow"><span>${L('Audio validation', 'التحقق من الصوت')}</span><span>${verTxt}</span></div>
+      <div class="qrow"><span>${L('Processing cost', 'تكلفة المعالجة')}</span><span class="num">${b.cost ? USD(b.cost.usd, 3) : (b.golden ? L('earlier phase', 'مرحلة سابقة') : '—')}</span></div>
+      <div class="qrow"><span>${L('Last update', 'آخر تحديث')}</span><span class="num">${day(b.updated)}</span></div>
+      <div class="acts">${b.html ? `<a class="btn pri" href="${b.html}" target="_blank" rel="noopener">▶ ${L('Open interactive book', 'افتح الكتاب التفاعلي')}</a>` : `<span class="btn dis">${L('No audio yet', 'لا صوت بعد')}</span>`}
+        ${!b.html && src && src.ocr_check ? `<a class="btn" href="${src.ocr_check}" target="_blank" rel="noopener">${L('OCR check', 'مراجعة النص')}</a>` : ''}</div>
+    </div></article>`;
+}
+function miniCard(x) {
+  return `<div class="mini rv">${x.cover ? `<img loading="lazy" src="${x.cover}" alt="">` : '<img alt="">'}<div>
+    <h4 dir="rtl">${esc(x.title)}</h4><div class="tiny mute">${esc(x.publisher)} · ${N(x.pages)} ${L('pages', 'صفحة')} · ${N(x.words)} ${L('words', 'كلمة')}</div>
+    <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">${tagS('extracted')}${x.ocr_check ? `<a class="tag acc" href="${x.ocr_check}" target="_blank" rel="noopener">${L('Open OCR check', 'افتح مراجعة النص')} ↗</a>` : ''}</div></div></div>`;
+}
+function renderLibrary() {
+  const s = $('#library');
+  s.innerHTML = `<div class="kicker">02</div><h2>${L('Interactive book library', 'مكتبة الكتب التفاعلية')}</h2>
+    <p class="lead">${L('Production audiobooks of the series with their real covers and measured results. “Open interactive book” opens the actual playable reader, discovered automatically on disk.', 'كتب السلسلة الصوتية بأغلفتها الحقيقية ونتائجها المقاسة. زر «افتح الكتاب التفاعلي» يفتح القارئ الفعلي القابل للتشغيل، المكتشف تلقائيًا من الملفات.')}</p>
+    <div class="ctrls" role="search">
+      <input type="search" id="libQ" placeholder="${L('Search a title…', 'ابحث عن عنوان…')}" value="${esc(libState.q)}" aria-label="${L('Search', 'بحث')}">
+      <select id="libScope" aria-label="${L('Scope', 'النطاق')}">
+        <option value="series">${L('Production series', 'سلسلة الإنتاج')} (${D.books.length})</option>
+        <option value="all">${L('All discovered books', 'كل الكتب المكتشفة')} (${D.inventory.books.length})</option></select>
+      <select id="libStatus" aria-label="${L('Status', 'الحالة')}">
+        <option value="all">${L('All statuses', 'كل الحالات')}</option>
+        ${['approved', 'review', 'validated', 'staged', 'extracted'].map(k => `<option value="${k}">${L(STATUS[k][0], STATUS[k][1])}</option>`).join('')}</select>
+      <select id="libSort" aria-label="${L('Sort', 'الترتيب')}">
+        <option value="status">${L('Sort: status', 'ترتيب: الحالة')}</option><option value="title">${L('Sort: title', 'ترتيب: العنوان')}</option>
+        <option value="pages">${L('Sort: pages', 'ترتيب: الصفحات')}</option><option value="audio">${L('Sort: audio', 'ترتيب: مدة الصوت')}</option>
+        <option value="cost">${L('Sort: cost', 'ترتيب: التكلفة')}</option><option value="updated">${L('Sort: last update', 'ترتيب: آخر تحديث')}</option></select>
+      <span class="count" id="libCount"></span>
+    </div>
+    <div id="libGrid"></div>`;
+  $('#libScope').value = libState.scope; $('#libStatus').value = libState.status; $('#libSort').value = libState.sort;
+  $('#libQ').addEventListener('input', e => { libState.q = e.target.value; drawLib(); });
+  $('#libScope').addEventListener('change', e => { libState.scope = e.target.value; drawLib(); });
+  $('#libStatus').addEventListener('change', e => { libState.status = e.target.value; drawLib(); });
+  $('#libSort').addEventListener('change', e => { libState.sort = e.target.value; drawLib(); });
+  drawLib();
+}
+function drawLib() {
+  const q = libState.q.trim(), order = {approved: 0, validated: 1, review: 2, staged: 3, pending: 4, extracted: 5};
+  const series = D.books.map(b => ({...b, kind: 'series'}));
+  const titles = new Set(D.books.map(b => b.title));
+  const others = libState.scope === 'all' ? D.inventory.books.filter(x => !(x.publisher === D.publisher && titles.has(x.title))).map(x => ({...x, kind: 'mini', status: 'extracted', audio_s: 0})) : [];
+  let all = [...series, ...others].filter(b => (!q || b.title.includes(q)) && (libState.status === 'all' || b.status === libState.status));
+  const key = {status: b => order[b.status] * 1000 + (b.golden ? 0 : 1), title: b => b.title, pages: b => -b.pages, audio: b => -(b.audio_s || 0), cost: b => -((b.cost && b.cost.usd) || 0), updated: b => -(Date.parse(b.updated || 0) || 0)}[libState.sort];
+  all.sort((a, b) => { const x = key(a), y = key(b); return typeof x === 'string' ? x.localeCompare(y, 'ar') : x - y; });
+  const big = all.filter(b => b.kind === 'series'), small = all.filter(b => b.kind === 'mini');
+  $('#libGrid').innerHTML = (big.length ? `<div class="lib">${big.map(bookCard).join('')}</div>` : '') +
+    (small.length ? `<h3 style="margin:26px 0 10px">${L('Other discovered books (OCR stage)', 'كتب مكتشفة أخرى (مرحلة التعرف الضوئي)')}</h3><div class="minis">${small.map(miniCard).join('')}</div>` : '') +
+    (!all.length ? `<p class="mute">${L('No book matches.', 'لا يوجد كتاب مطابق.')}</p>` : '');
+  $('#libCount').textContent = L(`${all.length} shown`, `${all.length} معروض`);
+  reveal();
+}
+
+/* ---------- 3. architecture ---------- */
+const STAGE = {
+  pdf: [['Ingest the publisher PDFs and register each book (id, source hash, page list).', 'استقبال ملفات PDF الخاصة بالناشر وتسجيل كل كتاب (المعرّف، بصمة المصدر، قائمة الصفحات).'], ['Publisher PDF files', 'ملفات PDF للناشر'], ['book.json, page list', 'book.json وقائمة الصفحات'], ['PDF SHA-256 recorded per page record (pdf_sha256_16)', 'تسجيل بصمة PDF في كل سجل صفحة']],
+  inspect: [['Decide per page whether the embedded text layer can be trusted or the page must be read by OCR.', 'تحديد لكل صفحة إن كانت طبقة النص المدمجة موثوقة أم يجب قراءتها ضوئيًا.'], ['PDF pages', 'صفحات PDF'], ['Per-page path (keep / OCR) and rendered images', 'مسار كل صفحة (إبقاء / تعرف ضوئي) وصور الصفحات'], ['Text-layer trust score, ink-box fit', 'درجة الثقة في طبقة النص، ملاءمة صناديق الحبر']],
+  ocr: [['Read Arabic text with word boxes from each page image (Gemini vision, batch mode for scale).', 'قراءة النص العربي مع صناديق الكلمات من صورة كل صفحة (رؤية Gemini، ووضع الدُفعات للتوسع).'], ['Page images', 'صور الصفحات'], ['p###.json tokens with boxes', 'كلمات p###.json بصناديقها'], ['Box fit, diacritic ratio, usage.jsonl per call', 'ملاءمة الصناديق، نسبة التشكيل، سجل استخدام لكل طلب']],
+  verify: [['Human-reviewable OCR check pages, correction application, cover/TOC cleanup and TOC order.', 'صفحات مراجعة بشرية للنص، وتطبيق التصحيحات، وتنظيف الغلاف والفهرس وترتيبه.'], ['OCR tokens', 'كلمات التعرف الضوئي'], ['Corrected tokens, ocr_check.html', 'كلمات مصححة وocr_check.html'], ['Reviewed corrections, TOC order check', 'تصحيحات مُراجعة وفحص ترتيب الفهرس']],
+  tashkeel: [['Complete and correct Arabic diacritics; TTS-only spoken forms for misprints (printed text unchanged).', 'استكمال التشكيل العربي وتصحيحه؛ صيغ نطق خاصة بالصوت للأخطاء المطبعية (النص المطبوع لا يتغير).'], ['Tokens', 'الكلمات'], ['Diacritised tokens + say forms', 'كلمات مشكّلة + صيغ النطق'], [`${N(K.pronunciation_fixes)} pronunciation fixes in config/book_fixes`, `${N(K.pronunciation_fixes)} تصحيح نطق في config/book_fixes`]],
+  characters: [['Extract characters per story with aliases, role, gender and age group.', 'استخراج الشخصيات لكل قصة مع أسمائها البديلة ودورها وجنسها وفئتها العمرية.'], ['Story text', 'نص القصة'], ['character_manifest.json', 'character_manifest.json'], ['Hand-adjudicated decisions (characters_decisions.json)', 'قرارات مُحكَّمة يدويًا (characters_decisions.json)']],
+  dialogue: [['Split each page into narration, human dialogue, group speech and thoughts; attribute speakers.', 'تقسيم كل صفحة إلى سرد وحوار بشري وكلام جماعي وأفكار؛ وإسناد المتحدثين.'], ['Tokens + characters', 'الكلمات + الشخصيات'], ['dialogue_manifest.json, cast.json lines', 'dialogue_manifest.json وأسطر cast.json'], ['Narrator-first policy, lines checked by hand', 'سياسة أولوية الراوي، مراجعة الأسطر يدويًا']],
+  voices: [['Map each speaking character to an approved voice from the registry; one voice per character.', 'ربط كل شخصية متحدثة بصوت معتمد من السجل؛ صوت واحد لكل شخصية.'], ['Cast + registry', 'التوزيع + السجل'], ['cast.json roles', 'أدوار cast.json'], ['production_profile.check_cast (only approved voices, fixed prompts)', 'production_profile.check_cast (أصوات معتمدة فقط، توجيهات ثابتة)']],
+  tts: [['One take per character per book, recorded by Gemini TTS with a fixed seed and prompt; cut into lines.', 'تسجيل جزء واحد لكل شخصية في الكتاب عبر Gemini TTS ببذرة وتوجيه ثابتين؛ ثم تقطيعه إلى أسطر.'], ['Lines per role', 'الأسطر لكل دور'], ['takes/*.wav (content-addressed cache)', 'takes/*.wav (ذاكرة مخبأة بالمحتوى)'], ['Budget guard before every request, model-version check, empty-answer retry', 'حارس الميزانية قبل كل طلب، فحص إصدار النموذج، إعادة عند الرد الفارغ']],
+  identity: [['ECAPA-TDNN speaker embeddings: every narrator take is compared with the golden reference (cosine), as a whole and in 12-s windows.', 'تمثيلات المتحدث ECAPA-TDNN: كل جزء للراوي يُقارن بالمرجع الذهبي (جيب التمام) ككل وعلى نوافذ 12 ثانية.'], ['Narrator takes', 'أجزاء الراوي'], ['identity score, drift windows, FLAGGED takes', 'درجة الهوية، نوافذ الانحراف، الأجزاء المُعلَّمة'], [`Calibrated thresholds: take ${D.voices.reference.threshold}, window ${D.voices.reference.window_threshold}`, `حدود معايرة: الجزء ${D.voices.reference.threshold}، النافذة ${D.voices.reference.window_threshold}`]],
+  audio: [['Loudness levelling per take, page assembly with speaker pauses, audio QA.', 'توحيد مستوى الصوت لكل جزء، وتجميع الصفحة مع وقفات بين المتحدثين، وفحص جودة الصوت.'], ['Cut lines', 'الأسطر المقطوعة'], ['audio/p###.wav, finish_report.json', 'audio/p###.wav وfinish_report.json'], ['Target dBFS, clipping check', 'مستوى dBFS المستهدف، فحص التشبع']],
+  align: [['Whisper word times anchor every printed token to the audio; gaps are interpolated and repaired.', 'أزمنة كلمات Whisper تربط كل كلمة مطبوعة بالصوت؛ والفجوات تُستكمل وتُصلح.'], ['Page audio + tokens', 'صوت الصفحة + الكلمات'], ['token t=[start,end] in ms', 'زمن كل كلمة t=[بداية,نهاية] بالمللي ثانية'], ['Monotonic timing, anchored vs interpolated counts', 'تزامن متصاعد، عدد الكلمات المرتبطة مقابل المستكملة']],
+  boundary: [['Every page starts and ends cleanly: lead/tail silence and the final word complete before the page turn.', 'كل صفحة تبدأ وتنتهي بسلاسة: صمت البداية والنهاية واكتمال الكلمة الأخيرة قبل قلب الصفحة.'], ['Page audio', 'صوت الصفحة'], ['Margins 150 ms / 700 ms, html_verify.json', 'هوامش 150 / 700 مللي ثانية، html_verify.json'], ['Local Whisper re-listens to the real audio decoded from the HTML', 'Whisper محلي يعيد الاستماع للصوت الفعلي المستخرج من HTML']],
+  json: [['Every stage writes versioned, schema-checked JSON records: the single source of truth.', 'كل مرحلة تكتب سجلات JSON بإصدارات وفحص مخطط: المصدر الوحيد للحقيقة.'], ['All stages', 'كل المراحل'], ['p###.json, cast.json, takes.json, usage.jsonl', 'p###.json وcast.json وtakes.json وusage.jsonl'], ['page-record.schema.json', 'page-record.schema.json']],
+  reader: [['Self-contained HTML reader: page images, embedded audio, word highlighting in sync.', 'قارئ HTML مستقل: صور الصفحات وصوت مدمج وتظليل الكلمات بالتزامن.'], ['Records + audio', 'السجلات + الصوت'], ['<book>.html (works offline)', '<book>.html (يعمل دون اتصال)'], ['verify_html.py decodes the embedded MP3s and checks coverage & highlight timing', 'verify_html.py يفك ملفات MP3 المدمجة ويفحص التغطية وتوقيت التظليل']],
+};
+let archSel = 'identity';
+function renderArch() {
+  const P = D.pipeline, cols = 5, W = 920, bw = 158, bh = 64, gx = (W - cols * bw) / (cols - 1), gy = 46;
+  const pos = P.map((s, i) => { const r = Math.floor(i / cols), c0 = i % cols, c = r % 2 ? cols - 1 - c0 : c0; let x = c * (bw + gx); if (rtl()) x = W - bw - x; return [x, r * (bh + gy) + 10]; });
+  const H = Math.ceil(P.length / cols) * (bh + gy) + 10;
+  let edges = '';
+  for (let i = 0; i < P.length - 1; i++) {
+    const [x1, y1] = pos[i], [x2, y2] = pos[i + 1];
+    let d;
+    if (y1 === y2) { const a = x2 > x1 ? [x1 + bw, x2] : [x1, x2 + bw]; d = `M${a[0]},${y1 + bh / 2} L${a[1]},${y2 + bh / 2}`; }
+    else d = `M${x1 + bw / 2},${y1 + bh} L${x2 + bw / 2},${y2}`;
+    edges += `<path class="edge" d="${d}"/><path class="flow" d="${d}"/>`;
+  }
+  const nodes = P.map((s, i) => { const [x, y] = pos[i]; const name = L(s.en, s.ar); const words = name.length > 20 ? name.split(' ') : [name];
+    const half = Math.ceil(words.length / 2), l1 = words.length > 1 ? words.slice(0, half).join(' ') : name, l2 = words.length > 1 ? words.slice(half).join(' ') : '';
+    return `<g class="node${s.key === archSel ? ' on' : ''}" data-k="${s.key}" tabindex="0" role="button" aria-label="${esc(name)}">
+      <rect x="${x}" y="${y}" width="${bw}" height="${bh}" rx="12"/>
+      <text class="n" x="${x + bw / 2}" y="${y + 18}" text-anchor="middle">${String(i + 1).padStart(2, '0')} ${s.implemented ? '✓' : '…'}</text>
+      <text x="${x + bw / 2}" y="${y + (l2 ? 36 : 42)}" text-anchor="middle">${esc(l1)}</text>${l2 ? `<text x="${x + bw / 2}" y="${y + 52}" text-anchor="middle">${esc(l2)}</text>` : ''}</g>`; }).join('');
+  $('#architecture').innerHTML = `<div class="kicker">03</div><h2>${L('AI system architecture', 'معمارية نظام الذكاء الاصطناعي')}</h2>
+    <p class="lead">${L(`The implemented pipeline, ${P.filter(s => s.implemented).length} of ${P.length} stages verified against the source tree (each stage lists the actual files). Click a stage.`, `خط المعالجة المنفّذ: ${P.filter(s => s.implemented).length} من ${P.length} مرحلة تم التحقق منها في الكود المصدري (كل مرحلة تعرض ملفاتها الفعلية). اضغط على أي مرحلة.`)}</p>
+    <div class="archwrap"><div class="card arch"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${L('Pipeline diagram', 'مخطط خط المعالجة')}">${edges}${nodes}</svg></div><div class="card detail" id="archDetail" aria-live="polite"></div></div>`;
+  $$('#architecture .node').forEach(n => { const go = () => { archSel = n.dataset.k; renderArch(); }; n.addEventListener('click', go); n.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } }); });
+  const s = P.find(x => x.key === archSel), info = STAGE[s.key], i = P.indexOf(s);
+  $('#archDetail').innerHTML = `<div class="kicker">${L('Stage', 'المرحلة')} ${i + 1} / ${P.length}</div><h3>${esc(L(s.en, s.ar))} ${s.implemented ? `<span class="tag ok">✓ ${L('implemented', 'منفّذة')}</span>` : `<span class="tag warn">${L('partial', 'جزئية')}</span>`}</h3>
+    <p class="small">${esc(L(...info[0]))}</p>
+    <dl><dt>${L('Inputs', 'المدخلات')}</dt><dd>${esc(L(...info[1]))}</dd><dt>${L('Outputs', 'المخرجات')}</dt><dd>${esc(L(...info[2]))}</dd><dt>${L('Validation', 'التحقق')}</dt><dd>${esc(L(...info[3]))}</dd>
+    <dt>${L('Implementation', 'التنفيذ')}</dt><dd><div class="files">${s.files.map(f => `<code>${esc(f.file)}${f.lines ? ` · ${N(f.lines)} ${L('lines', 'سطر')}` : f.dir ? ' /' : ''}</code>`).join('')}${s.missing.map(f => `<code style="opacity:.5">${esc(f)} (${L('missing', 'غير موجود')})</code>`).join('')}</div></dd></dl>
+    <div style="display:flex;gap:8px;margin-top:14px"><button type="button" id="archPrev">${rtl() ? '→' : '←'} ${L('Previous', 'السابق')}</button><button type="button" id="archNext">${L('Next', 'التالي')} ${rtl() ? '←' : '→'}</button></div>`;
+  $('#archPrev').onclick = () => { archSel = P[(i - 1 + P.length) % P.length].key; renderArch(); };
+  $('#archNext').onclick = () => { archSel = P[(i + 1) % P.length].key; renderArch(); };
+}
+
+/* ---------- charts ---------- */
+function dotScoreChart(rows, opt) {
+  // rows: [{label, score, wmin, ok, tip}] horizontal dot plot on a fixed 0.4-1.0 cosine axis with thresholds
+  const W = opt.W || 640, rh = 30, top = 30, lw = opt.lw || 170, H = top + rows.length * rh + 26, x0 = opt.min ?? .4, x1 = 1;
+  const xs = rtl() ? scale(x0, x1, W - lw, 10) : scale(x0, x1, lw, W - 10);
+  let g = '';
+  for (let v = x0; v <= x1 + 1e-9; v += .1) { const x = xs(v); g += `<line class="grid" x1="${x}" x2="${x}" y1="${top - 6}" y2="${H - 22}"/><text x="${x}" y="${H - 6}" text-anchor="middle">${v.toFixed(1)}</text>`; }
+  const thr = (v, lab) => v == null ? '' : `<line class="thr" x1="${xs(v)}" x2="${xs(v)}" y1="${top - 14}" y2="${H - 22}"/><text x="${xs(v)}" y="${top - 16}" text-anchor="middle" style="fill:#1d1d27">${lab} ${v}</text>`;
+  g += thr(opt.thr, L('take', 'الجزء'));
+  rows.forEach((r, i) => {
+    const y = top + i * rh + rh / 2, lx = rtl() ? W - lw + 8 : lw - 8;
+    g += `<text x="${lx}" y="${y + 4}" text-anchor="${rtl() ? 'start' : 'end'}" style="fill:#3a3a48">${esc(r.label)}</text>`;
+    if (r.wmin != null) g += `<line x1="${xs(r.wmin)}" x2="${xs(r.score)}" y1="${y}" y2="${y}" stroke="#c9cad6" stroke-width="2"/><circle cx="${xs(r.wmin)}" cy="${y}" r="4.5" fill="#fff" stroke="${r.ok ? 'var(--ok)' : 'var(--warn)'}" stroke-width="2"/>`;
+    g += `<circle cx="${xs(r.score)}" cy="${y}" r="7" fill="${r.color || (r.ok ? 'var(--ok)' : 'var(--warn)')}" stroke="#fff" stroke-width="2"/>`;
+    g += `<rect class="hit" x="0" y="${y - rh / 2}" width="${W}" height="${rh}" data-tip="${esc(r.tip)}"/>`;
+  });
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(opt.aria || '')}">${g}</svg>`;
+}
+function lineChart(points, opt) {
+  // points: [[xValue(ms), y, tipHtml]]; one series + optional reference line
+  const W = opt.W || 560, H = 260, pt = 16, pb = 30, F = frame(W, 50, 14);
+  const xv = points.map(p => p[0]), x0 = Math.min(...xv), x1 = Math.max(...xv), y1 = opt.ymax;
+  const xs = F.xs(x0, x1), ys = scale(0, y1, H - pb, pt), pl = F.a, pr = W - F.b;
+  let g = '';
+  for (let k = 0; k <= 4; k++) { const v = y1 * k / 4, y = ys(v); g += `<line class="grid" x1="${F.a}" x2="${F.b}" y1="${y}" y2="${y}"/><text x="${F.ly[0]}" y="${y + 4}" text-anchor="${F.ly[1]}">${opt.fmt(v)}</text>`; }
+  (opt.xticks || []).forEach(t => { const x = xs(t[0]); g += `<line class="ax" x1="${x}" x2="${x}" y1="${H - pb}" y2="${H - pb + 4}"/><text x="${x}" y="${H - 10}" text-anchor="middle">${esc(t[1])}</text>`; });
+  if (opt.ref != null) g += `<line class="thr" x1="${F.a}" x2="${F.b}" y1="${ys(opt.ref)}" y2="${ys(opt.ref)}"/><text x="${rtl() ? F.a + 4 : F.b - 4}" y="${ys(opt.ref) - 6}" text-anchor="${rtl() ? 'start' : 'end'}" style="fill:#1d1d27">${esc(opt.refLabel)}</text>`;
+  const d = points.map((p, i) => `${i ? 'L' : 'M'}${xs(p[0]).toFixed(1)},${ys(p[1]).toFixed(1)}`).join(' ');
+  g += `<path d="${d} L${xs(points[points.length - 1][0])},${ys(0)} L${xs(points[0][0])},${ys(0)} Z" fill="${opt.color}" opacity=".08"/><path d="${d}" fill="none" stroke="${opt.color}" stroke-width="2" stroke-linejoin="round"/>`;
+  const last = points[points.length - 1]; g += `<circle cx="${xs(last[0])}" cy="${ys(last[1])}" r="5" fill="${opt.color}" stroke="#fff" stroke-width="2"/>`;
+  points.forEach((p, i) => { const x = xs(p[0]), a = i ? xs(points[i - 1][0]) : x, b = i < points.length - 1 ? xs(points[i + 1][0]) : x; const l = Math.min((a + x) / 2, (b + x) / 2), r = Math.max((a + x) / 2, (b + x) / 2); g += `<rect class="hit" x="${l - 2}" y="${pt}" width="${Math.max(4, r - l + 4)}" height="${H - pt - pb}" data-tip="${esc(p[2])}"/>`; });
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(opt.aria)}">${g}</svg>`;
+}
+function windowsChart(take, thr) {
+  const pts = take.windows.filter(w => w[1] != null);
+  if (!pts.length) return `<p class="mute">${L('No windows.', 'لا توجد نوافذ.')}</p>`;
+  const W = 560, H = 230, pt = 14, pb = 28, F = frame(W, 40, 12), x1 = Math.max(...pts.map(w => w[0])) + 12;
+  const xs = F.xs(0, x1), ys = scale(.3, 1, H - pb, pt);
+  let g = '';
+  [.4, .5, .6, .7, .8, .9, 1].forEach(v => g += `<line class="grid" x1="${F.a}" x2="${F.b}" y1="${ys(v)}" y2="${ys(v)}"/><text x="${F.ly[0]}" y="${ys(v) + 4}" text-anchor="${F.ly[1]}">${v.toFixed(1)}</text>`);
+  const step = x1 > 150 ? 60 : 30;
+  for (let s = 0; s <= x1; s += step) g += `<text x="${xs(s)}" y="${H - 8}" text-anchor="middle">${s} s</text>`;
+  g += `<line class="thr" x1="${F.a}" x2="${F.b}" y1="${ys(thr)}" y2="${ys(thr)}"/>`;
+  const d = pts.map((w, i) => `${i ? 'L' : 'M'}${xs(w[0] + 6).toFixed(1)},${ys(w[1]).toFixed(1)}`).join(' ');
+  g += `<path d="${d}" fill="none" stroke="var(--s2)" stroke-width="2"/>`;
+  pts.forEach(w => { const ok = w[1] >= thr; g += `<circle cx="${xs(w[0] + 6)}" cy="${ys(w[1])}" r="${ok ? 4 : 6}" fill="${ok ? 'var(--s2)' : 'var(--warn)'}" stroke="#fff" stroke-width="2" data-tip="${esc(`${w[0]}–${w[0] + 12} s · ${L('score', 'الدرجة')} ${w[1]} ${ok ? '✓' : L('! drift', '! انحراف')}`)}"/>`; });
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${L('Identity score per 12-second window', 'درجة الهوية لكل نافذة 12 ثانية')}">${g}</svg>`;
+}
+function hbars(rows, opt) {
+  const max = opt.max || Math.max(...rows.map(r => r.v), 1e-9);
+  return `<div class="bars">${rows.map(r => `<div class="brow" data-tip="${esc(r.tip || '')}"><span dir="auto">${esc(r.label)}</span><span class="b"><i style="width:${Math.max(r.v / max * 100, r.v > 0 ? 1.5 : 0)}%;background:${r.color || 'var(--s1)'}"></i></span><span class="v num">${opt.fmt(r.v)}</span></div>`).join('')}</div>`;
+}
+
+/* ---------- 4. voices ---------- */
+let driftSel = null;
+function allTakes() { const out = []; D.books.forEach(b => (b.identity ? b.identity.takes : []).forEach(t => out.push({...t, book: b.title, thr: b.identity.take_threshold, wthr: b.identity.window_threshold}))); return out; }
+function renderVoices() {
+  const V = D.voices, R = V.reference, nar = V.voices.find(v => v.id === 'V001');
+  const takes = allTakes();
+  if (!driftSel) { const worst = takes.slice().sort((a, b) => (a.window_min ?? 1) - (b.window_min ?? 1))[0]; driftSel = worst ? worst.book + '|' + worst.take : null; }
+  const genuine = Object.entries(R.genuine_take_scores || {}), imp = Object.entries(R.impostor_take_scores_by_voice || {}).flatMap(([k, vs]) => vs.map(v => [k, v]));
+  const calRows = [];
+  const W = 560, H = 160, x0 = .2, x1 = 1, CF = frame(W, 24, 24), xs = CF.xs(x0, x1);
+  let cg = '';
+  for (let v = .2; v <= 1.0001; v += .1) cg += `<line class="grid" x1="${xs(v)}" x2="${xs(v)}" y1="14" y2="${H - 26}"/><text x="${xs(v)}" y="${H - 8}" text-anchor="middle">${v.toFixed(1)}</text>`;
+  cg += `<line class="thr" x1="${xs(R.threshold)}" x2="${xs(R.threshold)}" y1="6" y2="${H - 26}"/><text x="${xs(R.threshold)}" y="12" text-anchor="middle" style="fill:#1d1d27">${L('threshold', 'الحد')} ${R.threshold}</text>`;
+  genuine.forEach(([k, v], i) => cg += `<circle cx="${xs(v)}" cy="${44 + (i % 3) * 7}" r="6" fill="var(--s3)" stroke="#fff" stroke-width="2" data-tip="${esc(`${L('Approved narrator take', 'جزء راوٍ معتمد')}<br>${k}: ${v}`)}"/>`);
+  imp.forEach(([k, v], i) => cg += `<circle cx="${xs(v)}" cy="${88 + (i % 4) * 7}" r="6" fill="var(--s1)" stroke="#fff" stroke-width="2" data-tip="${esc(`${L('Different voice (impostor)', 'صوت مختلف (منتحل)')}<br>${k}: ${v}`)}"/>`);
+  cg += `<text x="${rtl() ? W - 4 : 4}" y="30" text-anchor="${rtl() ? 'end' : 'start'}" style="fill:#1F8A70">${L('approved narrator takes', 'أجزاء الراوي المعتمدة')} (${genuine.length})</text><text x="${rtl() ? W - 4 : 4}" y="76" text-anchor="${rtl() ? 'end' : 'start'}" style="fill:#BF0031">${L('other voices', 'أصوات أخرى')} (${imp.length})</text>`;
+  // pitch vs identity scatter (all takes, all books)
+  const SW = 560, SH = 260, SF = frame(SW, 50, 14); const f0s = takes.filter(t => t.f0_hz && t.score != null);
+  const fx0 = Math.floor(Math.min(...f0s.map(t => t.f0_hz)) / 10) * 10 - 5, fx1 = Math.ceil(Math.max(...f0s.map(t => t.f0_hz)) / 10) * 10 + 5;
+  const sx = SF.xs(fx0, fx1);
+  const sy = scale(.7, 1, SH - 30, 14);
+  let sg = '';
+  for (let v = .7; v <= 1.0001; v += .05) sg += `<line class="grid" x1="${SF.a}" x2="${SF.b}" y1="${sy(v)}" y2="${sy(v)}"/><text x="${SF.ly[0]}" y="${sy(v) + 4}" text-anchor="${SF.ly[1]}">${v.toFixed(2)}</text>`;
+  for (let v = Math.ceil(fx0 / 10) * 10; v <= fx1; v += 10) sg += `<text x="${sx(v)}" y="${SH - 10}" text-anchor="middle">${v} Hz</text>`;
+  sg += `<line class="thr" x1="${SF.a}" x2="${SF.b}" y1="${sy(R.threshold)}" y2="${sy(R.threshold)}"/>`;
+  f0s.forEach(t => sg += `<circle cx="${sx(t.f0_hz)}" cy="${sy(Math.max(.7, t.score))}" r="7" fill="${t.ok ? 'var(--ok)' : 'var(--warn)'}" stroke="#fff" stroke-width="2" data-tip="${esc(`${t.book} · ${t.take}<br>${N(t.f0_hz, 0)} Hz · ${L('identity', 'الهوية')} ${t.score} ${t.ok ? '✓' : '!'}`)}"/>`);
+  const sel = takes.find(t => t.book + '|' + t.take === driftSel);
+  $('#voices').innerHTML = `<div class="kicker">04</div><h2>${L('Narrator & character voice intelligence', 'ذكاء أصوات الراوي والشخصيات')}</h2>
+    <p class="lead">${L('A narrator-first casting policy, a fixed and versioned voice registry, and acoustic identity checks on every narrator recording.', 'سياسة توزيع تبدأ بالراوي، وسجل أصوات ثابت بإصدارات، وفحص للهوية الصوتية على كل تسجيل للراوي.')}</p>
+    <div class="grid2">
+      <div class="card"><h3>${L('Approved narrator', 'الراوي المعتمد')} <span class="tag ok">✓ APPROVED</span></h3>
+        <p class="small">V001 · Puck · ${L('male adult, Modern Standard Arabic', 'ذكر بالغ، العربية الفصحى')} · <code>${esc(V.v1.model || '')}</code></p>
+        ${nar && nar.audio ? `<audio controls preload="none" src="${nar.audio}"></audio><div class="tiny mute">${L('Approved reference recording (config/voice_references)', 'تسجيل مرجعي معتمد (config/voice_references)')}</div>` : ''}
+        <h3 style="margin-top:16px">${L('Narrator-first policy', 'سياسة أولوية الراوي')}</h3>
+        <ul class="small" style="margin:0;padding-inline-start:18px">
+          <li>${L('The narrator reads everything except direct human speech: titles, contents, narration, attribution, morals.', 'الراوي يقرأ كل شيء عدا الكلام البشري المباشر: العناوين والفهرس والسرد وعبارات الإسناد والعِبر.')}</li>
+          <li>${L('Animals, birds, trees, wind and objects are read by the narrator.', 'الحيوانات والطيور والأشجار والرياح والأشياء يقرؤها الراوي.')}</li>
+          <li>${L('Collective speech uses the voice of one participant.', 'الكلام الجماعي بصوت أحد المشاركين.')}</li>
+          <li>${L('One voice per character; only approved voices; two characters in one story never share a voice.', 'صوت واحد لكل شخصية؛ أصوات معتمدة فقط؛ لا تشترك شخصيتان في قصة واحدة في صوت.')}</li></ul></div>
+      <div class="card"><h3>${L('Why a fixed voice ID is not enough', 'لماذا لا يكفي تثبيت معرّف الصوت')}</h3>
+        <p class="small">${L('Gemini rebuilds the voice on every request: the same voice name, prompt and seed can come out as a slightly different speaker, and drift inside one long take. Identity is therefore measured acoustically, not assumed.', 'يعيد Gemini بناء الصوت مع كل طلب: نفس اسم الصوت والتوجيه والبذرة قد تنتج متحدثًا مختلفًا قليلًا، وقد ينحرف الصوت داخل الجزء الطويل نفسه. لذلك تُقاس الهوية صوتيًا ولا تُفترض.')}</p>
+        <div class="callout">${L(`Measured: the same <b>Puck</b> voice scored ${N(Math.min(...takes.map(t => t.score)), 3)}–${N(Math.max(...takes.map(t => t.score)), 3)} across production takes, and only 0.62–0.67 on the newer TTS model. Pitch does not decide identity (chart below): takes at similar pitch both pass and fail.`, `المقاس: نفس الصوت <b>Puck</b> سجّل من ${N(Math.min(...takes.map(t => t.score)), 3)} إلى ${N(Math.max(...takes.map(t => t.score)), 3)} عبر أجزاء الإنتاج، و0.62–0.67 فقط على نموذج TTS الأحدث. طبقة الصوت لا تحدد الهوية (المخطط أدناه): أجزاء بطبقة متقاربة تنجح وأخرى تفشل.`)}</div>
+        <div class="legend"><span><i style="background:var(--ok)"></i>${L('passes identity', 'يجتاز الهوية')}</span><span><i style="background:var(--warn)"></i>${L('below threshold', 'تحت الحد')}</span><span><i class="line"></i>${L('take threshold', 'حد الجزء')}</span></div>
+        <svg class="chart" viewBox="0 0 ${SW} ${SH}" role="img" aria-label="${L('Pitch versus identity score per narrator take', 'طبقة الصوت مقابل درجة الهوية لكل جزء')}">${sg}</svg></div>
+    </div>
+    <div class="grid2" style="margin-top:18px">
+      <div class="card"><h3>${L('Speaker embedding validation · ECAPA-TDNN', 'التحقق بتمثيلات المتحدث · ECAPA-TDNN')}</h3>
+        <p class="small">${L(`<code>${esc(R.model)}</code> turns each recording into a 192-dimension speaker vector; cosine similarity against the golden reference (${R.segments} segments from ${R.books.join(' + ')}) gives the identity score. Thresholds were calibrated on real takes: approved narrator takes vs every other voice in the books separate completely.`, `<code>${esc(R.model)}</code> يحوّل كل تسجيل إلى متجه متحدث من 192 بُعدًا؛ وتشابه جيب التمام مع المرجع الذهبي (${R.segments} مقطعًا من ${R.books.join(' + ')}) يعطي درجة الهوية. الحدود عويرت على أجزاء حقيقية: أجزاء الراوي المعتمدة وكل الأصوات الأخرى في الكتب تنفصل تمامًا.`)}</p>
+        <svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${L('Calibration: genuine vs impostor scores', 'المعايرة: درجات الراوي مقابل الأصوات الأخرى')}">${cg}</svg>
+        <div class="tiny mute">${L(`Take: FRR ${R.take_calibration.frr}, FAR ${R.take_calibration.far} · Window (12 s): genuine min ${N(R.window_calibration.genuine.min, 3)} vs impostor max ${N(R.window_calibration.impostor.max, 3)}`, `الجزء: رفض خاطئ ${R.take_calibration.frr}، قبول خاطئ ${R.take_calibration.far} · النافذة (12 ث): أدنى راوٍ ${N(R.window_calibration.genuine.min, 3)} مقابل أعلى صوت آخر ${N(R.window_calibration.impostor.max, 3)}`)}</div></div>
+      <div class="card"><h3>${L('Internal voice drift detection', 'كشف الانحراف الداخلي للصوت')}</h3>
+        <p class="small">${L('A take can pass as a whole while one stretch drifts. Every take is also scored in 12-s windows (6-s hop); a window under the threshold flags the take for selective regeneration.', 'قد ينجح الجزء ككل بينما ينحرف مقطع منه. لذلك يُقيَّم كل جزء أيضًا على نوافذ 12 ثانية (بخطوة 6 ثوانٍ)؛ والنافذة تحت الحد تعلّم الجزء لإعادة التوليد الانتقائية.')}</p>
+        <select id="driftSel" aria-label="${L('Take', 'الجزء')}">${takes.map(t => `<option value="${esc(t.book + '|' + t.take)}">${esc(t.book)} · ${esc(t.take)} · ${t.score} / min ${t.window_min}</option>`).join('')}</select>
+        <div class="legend"><span><i style="background:var(--s2)"></i>${L('window score', 'درجة النافذة')}</span><span><i style="background:var(--warn)"></i>${L('drift window', 'نافذة انحراف')}</span><span><i class="line"></i>${L('window threshold', 'حد النافذة')} ${sel ? sel.wthr : ''}</span></div><div id="driftChart" style="margin-top:8px">${sel ? windowsChart(sel, sel.wthr) : ''}</div>
+        ${sel ? `<div class="tiny mute">${L('Pages', 'الصفحات')}: ${(sel.pages || []).join(', ')} · ${L('drift pages', 'صفحات الانحراف')}: ${(sel.drift_pages || []).join(', ') || '—'}</div>` : ''}</div>
+    </div>
+    <div class="card" style="margin-top:18px"><h3>${L('Character voice registry', 'سجل أصوات الشخصيات')} <span class="tag acc">${N(V.approved)} ${L('approved', 'معتمد')} · ${N(V.pending)} ${L('pending audition', 'في انتظار الاختبار')}</span></h3>
+      <p class="sub">config/voice_registry.json · v${esc(V.registry_version)} · ${L('golden book', 'الكتاب الذهبي')} ${esc(V.golden_book)} · ${L('playback uses existing approved reference recordings only (no API request)', 'التشغيل من التسجيلات المرجعية المعتمدة الموجودة فقط (دون أي طلب API)')}</p>
+      <div class="scroll"><table class="tbl"><thead><tr><th>ID</th><th>${L('Role', 'الدور')}</th><th>${L('Voice', 'الصوت')}</th><th>${L('Status', 'الحالة')}</th><th>${L('Sample', 'عينة')}</th></tr></thead><tbody>
+      ${V.voices.map(v => `<tr><td class="mono">${v.id}</td><td>${esc(v.role)}</td><td>${esc(v.voice)}</td><td>${v.approval === 'APPROVED' ? '<span class="tag ok">✓ APPROVED</span>' : `<span class="tag stg">○ ${esc(v.approval)}</span>`}</td>
+        <td>${v.audio ? `<button class="play" type="button" data-audio="${v.audio}" aria-label="${L('Play', 'تشغيل')} ${v.id}"><svg viewBox="0 0 10 10"><path d="M2 1l7 4-7 4z" fill="currentColor"/></svg></button>` : '<span class="mute tiny">—</span>'}</td></tr>`).join('')}</tbody></table></div></div>
+    <div class="grid2" style="margin-top:18px">
+      <div class="card"><h3>${L('Fixed production profiles', 'ملفات الإنتاج الثابتة')}</h3>
+        <table class="tbl"><tbody>
+          <tr><td>${L('Baseline', 'الأساس')}</td><td><code>${esc(V.v1.profile)}</code></td></tr>
+          <tr><td>${L('Model', 'النموذج')}</td><td><code>${esc(V.v1.model)}</code></td></tr>
+          <tr><td>${L('Takes', 'الأجزاء')}</td><td>${L('one take per character, max', 'جزء واحد لكل شخصية، بحد أقصى')} ${N(V.v1.generation.max_take_chars)} ${L('chars; narrator V2 takes', 'حرف؛ أجزاء الراوي V2')} ${N(V.v2.segmentation.narrator_take_max_chars)}</td></tr>
+          <tr><td>${L('Paid tries per take', 'محاولات مدفوعة لكل جزء')}</td><td>${N(V.v1.generation.max_paid_tries)}</td></tr>
+          <tr><td>${L('Page margins', 'هوامش الصفحة')}</td><td>${N(V.v1.page_boundaries.lead_ms)} / ${N(V.v1.page_boundaries.tail_ms)} ms</td></tr>
+          <tr><td>${L('Pitch', 'طبقة الصوت')}</td><td class="small">${L('supporting indicator only; never re-recorded for pitch alone; never pitch-shifted', 'مؤشر مساعد فقط؛ لا إعادة تسجيل بسبب الطبقة وحدها؛ ولا تعديل للطبقة')}</td></tr>
+        </tbody></table></div>
+      <div class="card"><h3>NARRATOR_CONSISTENCY_V2 · ${L('version history', 'سجل الإصدارات')}</h3>
+        <table class="tbl"><thead><tr><th>${L('Version', 'الإصدار')}</th><th>${L('Model', 'النموذج')}</th><th>${L('Prompt', 'التوجيه')}</th><th>${L('State', 'الحالة')}</th></tr></thead><tbody>
+        ${V.history.map(h => `<tr><td class="mono">${esc(h.version)}</td><td class="mono tiny">${esc(h.model)}</td><td class="mono tiny">${esc(h.prompt)}</td><td>${h.version === V.v2.version ? `<span class="tag ok">✓ ${L('active', 'فعّال')}</span>` : `<span class="tag stg">${L('superseded', 'مُستبدل')}</span>`}</td></tr>`).join('')}</tbody></table>
+        <p class="tiny mute" style="margin-top:8px">${L('Immutable: prompt and config SHA-256 are verified on load; any change requires a new version.', 'غير قابل للتعديل: يتم التحقق من بصمات SHA-256 للتوجيه والإعدادات عند التحميل؛ وأي تغيير يتطلب إصدارًا جديدًا.')} config ${esc(V.v2.config_sha256)}…</p>
+        <h3 style="margin-top:12px">${L('Selective regeneration & cache protection', 'إعادة التوليد الانتقائية وحماية الذاكرة المخبأة')}</h3>
+        <p class="small">${L(`Only failing narrator takes are re-recorded (at most ${V.v2.identity.max_paid_tries} paid tries, best identity kept, unresolved failures flagged). Cache keys include: ${(V.v2.cache_key_fields || []).join(', ')} — an old configuration is never reused by accident.`, `يُعاد تسجيل أجزاء الراوي الفاشلة فقط (بحد أقصى ${V.v2.identity.max_paid_tries} محاولات مدفوعة، والاحتفاظ بأفضل هوية، وتعليم ما لم يُحل). مفاتيح الذاكرة تشمل: ${(V.v2.cache_key_fields || []).join('، ')} — فلا يُعاد استخدام إعداد قديم بالخطأ.`)}</p></div>
+    </div>`;
+  $('#driftSel').value = driftSel;
+  $('#driftSel').onchange = e => { driftSel = e.target.value; renderVoices(); };
+}
+let curAudio = null;
+document.addEventListener('click', e => {
+  const b = e.target.closest('button[data-audio]'); if (!b) return;
+  if (curAudio && curAudio.dataset.src === b.dataset.audio && !curAudio.paused) { curAudio.pause(); return; }
+  if (curAudio) curAudio.pause();
+  curAudio = new Audio(b.dataset.audio); curAudio.dataset.src = b.dataset.audio; curAudio.play().catch(() => alert(L('This recording could not be played from disk.', 'تعذر تشغيل هذا التسجيل من القرص.')));
+});
+
+/* ---------- 5. models ---------- */
+function renderModels() {
+  const E = D.model_evaluation, ex = D.examples;
+  if (!E) { $('#models').innerHTML = `<div class="kicker">05</div><h2>${L('AI model evaluation', 'تقييم النماذج')}</h2><p class="mute">${L('No evaluation file found.', 'لا يوجد ملف تقييم.')}</p>`; return; }
+  const m31 = E.models.find(m => m.model.includes('3.1')), m38 = E.models.find(m => m.model.includes('3.8'));
+  const rows = [];
+  E.models.forEach(m => m.takes.forEach(t => rows.push({label: `${m.model.includes('3.1') ? '3.1' : '3.8'} · ${t.take} #${t.seed_try}`, score: t.score, wmin: t.window_min, ok: t.ok,
+    color: m.model.includes('3.1') ? (t.ok ? 'var(--ok)' : 'var(--warn)') : 'var(--bad)',
+    tip: `${m.model}<br>${t.take} · ${L('pages', 'صفحات')} ${t.pages.join(', ')} · ${L('try', 'محاولة')} ${t.seed_try}<br>${L('identity', 'الهوية')} ${t.score} · ${L('window min', 'أدنى نافذة')} ${t.window_min} · ${t.f0_hz} Hz${t.kept ? '<br>' + L('kept in the book', 'مستخدم في الكتاب') : ''}`})));
+  $('#models').innerHTML = `<div class="kicker">05</div><h2>${L('AI model evaluation · Gemini TTS', 'تقييم النماذج · Gemini TTS')}</h2>
+    <p class="lead">${L('A real, measured comparison on the same book, the same text and the same voice. The production decision follows the measurements, not the release date.', 'مقارنة حقيقية ومقاسة على نفس الكتاب ونفس النص ونفس الصوت. قرار الإنتاج يتبع القياسات، لا تاريخ الإصدار.')}</p>
+    <div class="grid2">
+      <div class="card"><h3><code>${esc(m31.model)}</code> <span class="tag ok">✓ ${L('production', 'الإنتاج')}</span></h3>
+        <p class="small">${L('Original production model (APPROVED_BASELINE_V1), now with the V2 validation system (profile 2.1.0).', 'نموذج الإنتاج الأصلي (APPROVED_BASELINE_V1)، الآن مع نظام التحقق V2 (الملف 2.1.0).')}</p>
+        <div class="tiny mute">${L('Approved narrator takes', 'أجزاء الراوي المعتمدة')}: ${E.reference.approved_narrator_takes_leave_one_out.join('–')} · ${L('new takes', 'الأجزاء الجديدة')}: ${m31.takes.map(t => t.score).join(', ')}</div>
+        ${ex.passed_31_v2 ? `<audio controls preload="none" src="${ex.passed_31_v2}" style="margin-top:10px"></audio><div class="tiny mute">${L('Passed take (الذكاء p6–8, identity 0.873)', 'جزء ناجح (الذكاء ص6–8، الهوية 0.873)')}</div>` : ''}</div>
+      <div class="card"><h3><code>${esc(m38.model)}</code> <span class="tag bad">✕ ${L('rejected for the narrator', 'مرفوض للراوي')}</span></h3>
+        <p class="small">${L('Tested alternative (newer release). Not used in production.', 'بديل مُختبر (إصدار أحدث). غير مستخدم في الإنتاج.')}</p>
+        <div class="tiny mute">${L('identity', 'الهوية')} ${m38.takes.map(t => t.score).join(', ')} · ${L('same text, two seeds', 'نفس النص ببذرتين')} ${m38.pairwise.same_text_two_seeds} · ${L('vs V1 narrator', 'مقابل راوي V1')} ${m38.pairwise.vs_v1_narrator_take_2.join('–')}</div>
+        ${ex.rejected_38 ? `<audio controls preload="none" src="${ex.rejected_38}" style="margin-top:10px"></audio><div class="tiny mute">${L('Rejected take (identity 0.669)', 'جزء مرفوض (الهوية 0.669)')}</div>` : ''}</div>
+    </div>
+    <div class="card" style="margin-top:18px"><h3>${L('Speaker similarity per take', 'تشابه المتحدث لكل جزء')}</h3>
+      <div class="legend"><span><i style="background:var(--ok)"></i>3.1 ${L('pass', 'ناجح')}</span><span><i style="background:var(--warn)"></i>3.1 ${L('flagged', 'مُعلَّم')}</span><span><i style="background:var(--bad)"></i>3.8</span><span><i style="background:#fff;border:2px solid var(--mute)"></i>${L('lowest 12-s window', 'أدنى نافذة 12 ث')}</span><span><i class="line"></i>${L('calibrated take threshold', 'حد الجزء المعاير')}</span></div>
+      ${dotScoreChart(rows, {W: 900, thr: E.reference.take_threshold, min: .4, lw: 220, aria: L('Identity score per take by model', 'درجة الهوية لكل جزء حسب النموذج')})}</div>
+    <div class="grid2" style="margin-top:18px">
+      <div class="card"><h3>${L('Observed limitations of the newer model', 'قيود ملاحظة في النموذج الأحدث')}</h3><ul class="small" style="margin:0;padding-inline-start:18px">
+        <li>${L('Arabic master prompt sent with the text was read aloud (≈108 s of instructions before the story); the take was rejected automatically by the word-count check.', 'التوجيه العربي المرسل مع النص قُرئ بصوت مسموع (≈108 ثانية من التعليمات قبل القصة)؛ ورُفض الجزء آليًا بفحص عدد الكلمات.')}</li>
+        <li>${L('A separate system instruction is refused by the API (400 INVALID_ARGUMENT).', 'التعليمات المنفصلة (system instruction) يرفضها الـAPI (خطأ 400).')}</li>
+        <li>${L(`With the English prompt: no instructions read, but identity ${m38.takes.map(t => t.score).join(' / ')} — below even the closest different voice (0.744) — and ${m38.pairwise.same_text_two_seeds} between two seeds of the same text.`, `مع التوجيه الإنجليزي: لا تُقرأ التعليمات، لكن الهوية ${m38.takes.map(t => t.score).join(' / ')} — أقل حتى من أقرب صوت مختلف (0.744) — و${m38.pairwise.same_text_two_seeds} بين بذرتين لنفس النص.`)}</li></ul>
+        ${ex.prompt_read_aloud_38 ? `<audio controls preload="none" src="${ex.prompt_read_aloud_38}" style="margin-top:10px"></audio><div class="tiny mute">${L('Evidence: the take that read the instructions aloud', 'الدليل: الجزء الذي قرأ التعليمات بصوت مسموع')}</div>` : ''}</div>
+      <div class="card"><h3>${L('Production decision', 'قرار الإنتاج')}</h3>
+        <div class="callout">${L('Measured quality decides, not the release date: the newer model produced a different and less stable narrator identity, so production stays on gemini-3.1-flash-tts-preview with the V2 validation system.', 'الجودة المقاسة هي التي تقرر، لا تاريخ الإصدار: النموذج الأحدث أنتج هوية راوٍ مختلفة وأقل ثباتًا، لذلك يبقى الإنتاج على gemini-3.1-flash-tts-preview مع نظام التحقق V2.')}</div>
+        <table class="tbl"><thead><tr><th>${L('Model', 'النموذج')}</th><th>${L('Input $/1M', 'الإدخال $/مليون')}</th><th>${L('Audio $/1M', 'الصوت $/مليون')}</th><th>${L('Status', 'الحالة')}</th></tr></thead><tbody>
+        ${D.costs.model_prices.map(p => `<tr><td class="mono tiny">${esc(p.model)}</td><td class="num">${USD(p.input_per_1m)}</td><td class="num">${USD(p.audio_per_1m)}</td><td class="small">${p.status === 'production' ? `<span class="tag ok">✓ ${L('production', 'الإنتاج')}</span>` : `<span class="tag bad">✕ ${L('rejected', 'مرفوض')}</span>`}${p.note ? `<div class="tiny mute">${esc(p.note)}</div>` : ''}</td></tr>`).join('')}</tbody></table>
+        <p class="tiny mute" style="margin-top:8px">${L('The cheaper model was rejected on quality: a lower price does not compensate for an inconsistent narrator.', 'رُفض النموذج الأرخص بسبب الجودة: السعر الأقل لا يعوّض راويًا غير ثابت.')}</p></div>
+    </div>`;
+}
+
+/* ---------- 6. QA ---------- */
+function renderQA() {
+  const prod = D.books.filter(b => b.html), T = D.tests, Q = D.qa;
+  const idRows = []; prod.forEach(b => (b.identity ? b.identity.takes : []).forEach(t => idRows.push({label: `${b.title} · ${t.take}`, score: t.score, wmin: t.window_min, ok: t.ok, tip: `${b.title} · ${t.take}<br>${L('pages', 'صفحات')} ${(t.pages || []).join(', ')}<br>${L('identity', 'الهوية')} ${t.score} · ${L('window min', 'أدنى نافذة')} ${t.window_min}${(t.drift_pages || []).length ? '<br>' + L('drift pages', 'صفحات انحراف') + ' ' + t.drift_pages.join(', ') : ''}`})));
+  const thr = (prod.find(b => b.identity) || {identity: {}}).identity.take_threshold;
+  const fixRows = Q.fixes.map(f => ({label: f.title, v: f.say, tip: `${f.title}: ${f.say} ${L('pronunciation fixes', 'تصحيح نطق')}, ${f.recast_lines} ${L('speaker re-assignments', 'إعادة إسناد')}`}));
+  const ex = Q.fixes.flatMap(f => f.examples.slice(0, 3).map(e => ({...e, title: f.title}))).slice(0, 12);
+  const syncRows = prod.filter(b => b.sync).map(b => ({b: b.title, w: b.sync.words, m: b.sync.measured_after, m0: b.sync.measured_before}));
+  $('#qa').innerHTML = `<div class="kicker">06</div><h2>${L('Quality assurance', 'ضمان الجودة')}</h2>
+    <p class="lead">${L('Automated validation runs on every build; human listening approval is a separate, explicit step. The two are never mixed.', 'التحقق الآلي يعمل مع كل بناء؛ واعتماد الاستماع البشري خطوة منفصلة وصريحة. لا يُخلط بينهما أبدًا.')}</p>
+    <div class="legend" style="margin-bottom:12px"><span class="tag auto">⚙ ${L('automated validation', 'تحقق آلي')}</span><span class="tag human">✓ ${L('human listening approval', 'اعتماد بالاستماع البشري')}</span></div>
+    <div class="card"><h3>${L('Audio playback verification per page', 'التحقق من تشغيل الصوت لكل صفحة')} <span class="tag auto">⚙</span></h3>
+      <p class="sub">${L('tools/audiobook/verify_html.py decodes the MP3s embedded in each finished HTML, re-transcribes them with local Whisper and checks word coverage, the final word, end decay and highlight timing.', 'tools/audiobook/verify_html.py يفك ملفات MP3 المدمجة في كل HTML نهائي، ويعيد تفريغها بـWhisper محليًا، ويفحص تغطية الكلمات والكلمة الأخيرة وتلاشي النهاية وتوقيت التظليل.')}</p>
+      <div class="scroll"><table class="tbl"><thead><tr><th>${L('Book', 'الكتاب')}</th><th>${L('Pages', 'الصفحات')}</th><th>${L('Coverage (min / mean)', 'التغطية (أدنى / متوسط)')}</th><th>${L('Final word heard', 'سماع الكلمة الأخيرة')}</th><th>${L('Highlight in order', 'التظليل بالترتيب')}</th><th>${L('Approval', 'الاعتماد')}</th></tr></thead><tbody>
+      ${prod.map(b => { const v = b.verify; return `<tr><td dir="rtl"><b>${esc(b.title)}</b></td>
+        <td>${v ? `<div class="strip">${v.per_page.map(p => `<i class="${p.ok ? 'ok' : 'bad'}" data-tip="${esc(`${L('page', 'صفحة')} ${p.page}${p.coverage != null ? ` · ${L('coverage', 'تغطية')} ${N(p.coverage * 100, 1)}%` : ''}${p.tail_ms != null ? ` · ${L('tail', 'ذيل')} ${p.tail_ms} ms` : ''}${p.last_word ? `<br>${L('last word', 'آخر كلمة')} ${esc(p.last_word)} ${p.heard ? '✓' : '✕'}` : ''}`)}">${p.ok ? '' : '!'}</i>`).join('')}</div>` : `<span class="mute small">${L('not stored for this book', 'غير محفوظ لهذا الكتاب')}</span>`}</td>
+        <td class="num">${v ? `${N(v.coverage_min * 100, 1)}% / ${N(v.coverage_mean * 100, 1)}%` : '—'}</td>
+        <td class="num">${v ? `${v.last_word_heard}/${v.spoken_pages}` : '—'}</td><td class="num">${v ? `${v.highlight_monotonic}/${v.spoken_pages}` : '—'}</td>
+        <td>${b.status === 'approved' ? `<span class="tag human">✓ ${b.golden ? L('golden reference', 'مرجع ذهبي') : L('listened', 'تم الاستماع')}</span>` : `<span class="tag warn">! ${L('awaiting listening', 'في انتظار الاستماع')}</span>`}</td></tr>`; }).join('')}</tbody></table></div>
+      ${prod.filter(b => b.verify && b.verify.issues.length).map(b => `<p class="tiny mute" style="margin-top:8px">${esc(b.title)}: ${b.verify.issues.map(i => `${L('page', 'صفحة')} ${i.page} — ${esc((i.issues || []).join('; '))}`).join(' · ')}</p>`).join('')}</div>
+    <div class="grid2" style="margin-top:18px">
+      <div class="card"><h3>${L('Speaker identity consistency (narrator takes)', 'ثبات هوية المتحدث (أجزاء الراوي)')} <span class="tag auto">⚙</span></h3>
+        <div class="legend"><span><i style="background:var(--ok)"></i>${L('pass', 'ناجح')}</span><span><i style="background:var(--warn)"></i>${L('below threshold', 'تحت الحد')}</span><span><i style="background:#fff;border:2px solid var(--mute)"></i>${L('lowest window', 'أدنى نافذة')}</span></div>
+        ${dotScoreChart(idRows, {thr, min: .5, lw: 190, W: 560, aria: L('Narrator identity per take', 'هوية الراوي لكل جزء')})}
+        <p class="tiny mute">${L('Reports: narrator_identity.json per book (tools/audiobook/narrator_identity.py).', 'التقارير: narrator_identity.json لكل كتاب (tools/audiobook/narrator_identity.py).')}</p></div>
+      <div class="card"><h3>${L('Word-level alignment', 'المحاذاة على مستوى الكلمة')} <span class="tag auto">⚙</span></h3>
+        <p class="sub">${L('Printed words anchored to a word Whisper heard; the rest interpolated between anchors.', 'الكلمات المطبوعة المرتبطة بكلمة سمعها Whisper؛ والباقي مستكمل بين نقاط الربط.')}</p>
+        <div class="legend"><span><i style="background:var(--s2)"></i>${L('anchored (measured)', 'مرتبطة (مقاسة)')}</span><span><i style="background:#c9d4e8"></i>${L('interpolated', 'مستكملة')}</span></div>
+        ${syncRows.map(r => `<div class="brow" style="grid-template-columns:90px minmax(0,1fr) 90px;margin:6px 0" data-tip="${esc(`${r.b}: ${r.m}/${r.w} ${L('anchored', 'مرتبطة')} (${L('before re-anchoring', 'قبل إعادة الربط')} ${r.m0})`)}"><span dir="rtl">${esc(r.b)}</span><span class="b" style="height:16px"><i style="width:100%;background:#c9d4e8"></i><i style="width:${r.m / r.w * 100}%;background:var(--s2)"></i></span><span class="v num">${N(r.m / r.w * 100, 1)}%</span></div>`).join('')}
+        <h3 style="margin-top:16px">${L('Page boundaries & final-word completeness', 'حدود الصفحات واكتمال الكلمة الأخيرة')} <span class="tag auto">⚙</span></h3>
+        <ul class="small" style="margin:0;padding-inline-start:18px">${prod.map(b => `<li><b dir="rtl">${esc(b.title)}</b>: ${esc(b.finish.page_boundaries || L('—', '—'))}${b.verify ? ` · ${L('min tail', 'أدنى ذيل')} ${b.verify.tail_ms_min} ms` : ''}</li>`).join('')}</ul>
+        <p class="tiny mute">${L('Rule', 'القاعدة')}: ${L('lead', 'بداية')} ${D.voices.v1.page_boundaries.lead_ms} ms, ${L('tail', 'نهاية')} ${D.voices.v1.page_boundaries.tail_ms} ms (${L('minimum', 'الحد الأدنى')} ${D.voices.v1.page_boundaries.min_lead_ms} / ${D.voices.v1.page_boundaries.min_tail_ms} ms)</p></div>
+    </div>
+    ${Q.p23 ? `<div class="card" style="margin-top:18px"><h3>${L('Before / after: the page-23 issue in التسامح', 'قبل / بعد: مشكلة الصفحة 23 في التسامح')}</h3>
+      <p class="small">${L('The last syllable of the page was lost at the page turn (the take ended on the final word with no tail). Fix: guaranteed lead/tail margins on every page (page_boundary.ensure_margins) and a local Whisper re-listen of the real page audio before release.', 'كان المقطع الأخير من الصفحة يضيع عند قلب الصفحة (انتهى الجزء على الكلمة الأخيرة بلا ذيل). الإصلاح: هوامش بداية ونهاية مضمونة لكل صفحة (page_boundary.ensure_margins) وإعادة استماع محلية بـWhisper لصوت الصفحة الفعلي قبل الإصدار.')}</p>
+      <div class="ab"><div class="card flat"><span class="tag warn">${L('Before', 'قبل')}</span><audio controls preload="none" src="${Q.p23.before}" style="margin-top:8px"></audio></div>
+      <div class="card flat"><span class="tag ok">✓ ${L('After', 'بعد')}</span><audio controls preload="none" src="${Q.p23.after}" style="margin-top:8px"></audio></div></div>
+      <p class="tiny mute" style="margin-top:6px">${esc(Q.p23.fix)}</p></div>` : ''}
+    <div class="grid2" style="margin-top:18px">
+      <div class="card"><h3>${L('Arabic pronunciation & diacritization corrections', 'تصحيحات النطق والتشكيل')} <span class="tag human">✓ ${L('reviewed by hand', 'مراجعة يدوية')}</span></h3>
+        <p class="sub">${L('TTS-only spoken forms for misprints and missing tashkeel; the printed text never changes (config/book_fixes).', 'صيغ نطق خاصة بالصوت للأخطاء المطبعية والتشكيل الناقص؛ النص المطبوع لا يتغير أبدًا (config/book_fixes).')}</p>
+        ${hbars(fixRows, {fmt: v => N(v)})}
+        <div class="scroll" style="margin-top:12px"><table class="tbl"><thead><tr><th>${L('Book', 'الكتاب')}</th><th>${L('Page', 'صفحة')}</th><th>${L('Printed', 'المطبوع')}</th><th>${L('Spoken', 'المنطوق')}</th></tr></thead><tbody>
+        ${ex.map(e => `<tr><td dir="rtl">${esc(e.title)}</td><td class="num">${e.page}</td><td dir="rtl" style="font-size:16px">${esc(e.printed)}</td><td dir="rtl" style="font-size:16px;color:var(--ok)">${esc(e.spoken)}</td></tr>`).join('')}</tbody></table></div></div>
+      <div class="card"><h3>${L('Automated regression tests', 'اختبارات الانحدار الآلية')} <span class="tag auto">⚙</span></h3>
+        ${T ? `<div class="kpis" style="grid-template-columns:repeat(3,minmax(0,1fr))">${kpi(N(T.passed), L('passed', 'ناجح'))}${kpi(N(T.failures + T.errors), L('pre-existing failures', 'إخفاقات قائمة مسبقًا'))}${kpi(N(T.skipped), L('skipped', 'متخطى'))}</div>
+        <p class="small" style="margin-top:10px">${L(`${N(T.tests)} tests · run ${esc(day(T.run_at))} · ${T.narrator_v2_tests} narrator-consistency tests.`, `${N(T.tests)} اختبارًا · تشغيل ${esc(day(T.run_at))} · ${T.narrator_v2_tests} اختبارات لثبات الراوي.`)}</p>
+        <ul class="tiny mute" style="margin:0;padding-inline-start:18px">${T.problems.map(p => `<li><code>${esc(p.test)}</code> — ${esc(p.cause || p.message)}</li>`).join('')}</ul>` : `<p class="mute">${L('No test report.', 'لا يوجد تقرير اختبارات.')}</p>`}
+        <h3 style="margin-top:16px">${L('Missing / duplicated words & clipping', 'الكلمات الناقصة / المكررة والتشبع')} <span class="tag auto">⚙</span></h3>
+        <p class="small">${L('Missing words appear as coverage below 100% and as named missing runs; duplicated or extra speech raises the extra-word count and, if it exceeds twice the line, rejects the take before it is cut ("instructions read aloud" guard). The final-word check catches clipped endings.', 'الكلمات الناقصة تظهر كتغطية أقل من 100% وكمقاطع ناقصة مسماة؛ والكلام الزائد أو المكرر يرفع عدد الكلمات الزائدة، وإن تجاوز ضعف السطر يُرفض الجزء قبل تقطيعه (حارس «قراءة التعليمات»). وفحص الكلمة الأخيرة يكشف النهايات المقطوعة.')}</p></div>
+    </div>`;
+}
+
+/* ---------- 7. costs ---------- */
+function renderCosts() {
+  const C = D.costs, cum = C.cumulative;
+  const pts = cum.map(c => [Date.parse(c[0]), c[1], `${c[0].slice(0, 16).replace('T', ' ')} UTC<br>${esc(c[2])}<br>${L('cumulative', 'تراكمي')} ${USD(c[1], 4)}`]);
+  const t0 = pts[0][0], t1 = pts[pts.length - 1][0], ticks = [];
+  for (let d = new Date(new Date(t0).toISOString().slice(0, 10) + 'T00:00:00Z').getTime(); d <= t1 + 864e5; d += 864e5) if (d >= t0 - 864e5) ticks.push([Math.max(d, t0), new Date(d).toISOString().slice(5, 10)]);
+  const bookRows = Object.entries(C.by_book).map(([k, v]) => ({label: k === 'auditions' ? L('voice auditions', 'اختبارات الأصوات') : k, v, tip: `${k}: ${USD(v, 4)}`}));
+  const used = C.spent_usd / C.budget_usd * 100, capP = C.cap_usd / C.budget_usd * 100;
+  const scalePages = K.target_pages, ttsPP = C.per_produced_page_usd, ocrPP = D.costs.earlier_phases.lines.find(l => l.operation === 'ocr');
+  const ocrPerPage = ocrPP ? ocrPP.usd / K.ocr_pages : null;
+  const ttsCalls = (D.books.find(b => b.title === 'الذكاء') || {}).takes || [];
+  const reused = ttsCalls.filter(t => !String(t.take).startsWith('narrator-v2')).length, fresh = ttsCalls.filter(t => String(t.take).startsWith('narrator-v2') && t.file).length;
+  $('#costs').innerHTML = `<div class="kicker">07</div><h2>${L('Cost analytics', 'تحليل التكلفة')}</h2>
+    <p class="lead">${L(`Read from every usage.jsonl under the production folder since ${day(C.started_at)} (the spend ledger), priced per model and date. Backup folders are skipped, so nothing is counted twice.`, `مقروء من كل ملفات usage.jsonl في مجلد الإنتاج منذ ${day(C.started_at)} (سجل الإنفاق)، ومُسعَّر حسب النموذج والتاريخ. المجلدات الاحتياطية مستبعدة، فلا يُحسب شيء مرتين.`)}</p>
+    <div class="grid2">
+      <div class="card"><h3>${L('Budget utilization', 'استخدام الميزانية')}</h3>
+        <div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><span style="font-size:34px;font-weight:700" class="num">${USD(C.spent_usd, 4)}</span><span class="mute">${L('of', 'من')} ${USD(C.budget_usd)} · ${N(used, 1)}%</span></div>
+        <div class="gauge" data-tip="${esc(`${L('spent', 'مصروف')} ${USD(C.spent_usd, 4)}<br>${L('ledger cap', 'حد السجل')} ${USD(C.cap_usd, 3)}<br>${L('reserve for possibly unlogged requests', 'احتياطي لطلبات ربما لم تُسجل')} ${USD(C.reserve_unlogged_usd, 3)}`)}">
+          <i style="width:${capP}%;background:#e6e8ef"></i><i style="width:${used}%;background:var(--mark)"></i><i style="inset-inline-start:${capP}%;width:${100 - capP}%;background:repeating-linear-gradient(45deg,#f3d9df 0 4px,#fff 4px 8px)"></i></div>
+        <div class="legend"><span><i style="background:var(--mark)"></i>${L('recorded spend', 'إنفاق مسجل')} ${USD(C.spent_usd, 4)}</span><span><i style="background:#e6e8ef"></i>${L('left under cap', 'متبقٍ تحت الحد')} ${USD(C.left_under_cap_usd, 4)}</span><span><i style="background:#f3d9df"></i>${L('reserve (possibly unlogged)', 'احتياطي (ربما غير مسجل)')} ${USD(C.reserve_unlogged_usd, 3)}</span></div>
+        <table class="tbl" style="margin-top:10px"><tbody>
+          <tr><td>${L('Paid TTS requests', 'طلبات TTS مدفوعة')}</td><td class="num">${N(C.requests)}</td></tr>
+          <tr><td>${L('Empty answers (billed, no audio)', 'ردود فارغة (مدفوعة بلا صوت)')}</td><td class="num">${N(C.empty_answers)}</td></tr>
+          <tr><td>${L('Regeneration & model evaluation (الذكاء, 12-12)', 'إعادة التوليد وتقييم النماذج (الذكاء، 12-12)')}</td><td class="num">${USD(C.regeneration.usd, 4)}</td></tr>
+          ${Object.entries(C.regeneration.by_model).map(([m, v]) => `<tr><td class="tiny mute" style="padding-inline-start:20px">${esc(m)}</td><td class="num tiny">${USD(v, 4)}</td></tr>`).join('')}
+          <tr><td>${L('Cache reuse in the last correction run', 'إعادة الاستخدام من الذاكرة في آخر تصحيح')}</td><td class="num">${reused} ${L('takes reused · ', 'جزء مُعاد · ')}${fresh} ${L('new', 'جديد')}</td></tr>
+        </tbody></table></div>
+      <div class="card"><h3>${L('Cumulative API spending', 'الإنفاق التراكمي على الواجهات')}</h3>
+        <div class="legend"><span><i style="background:var(--s1)"></i>${L('cumulative spend', 'الإنفاق التراكمي')}</span><span><i class="line"></i>${L('ledger cap', 'حد السجل')}</span></div>
+        ${lineChart(pts, {W: 560, ymax: C.budget_usd, ref: C.cap_usd, refLabel: L(`cap ${USD(C.cap_usd, 3)}`, `الحد ${USD(C.cap_usd, 3)}`), color: 'var(--s1)', fmt: v => '$' + v.toFixed(2), xticks: ticks, aria: L('Cumulative spend over time', 'الإنفاق التراكمي عبر الزمن')})}
+        <h3 style="margin-top:12px">${L('Cost per book', 'التكلفة لكل كتاب')}</h3>${hbars(bookRows, {fmt: v => USD(v, 3)})}</div>
+    </div>
+    <div class="grid2" style="margin-top:18px">
+      <div class="card"><h3>${L('Earlier project phases (recorded, outside the audiobook budget)', 'مراحل سابقة من المشروع (مسجلة، خارج ميزانية الكتب الصوتية)')}</h3>
+        <p class="sub">${L(`Usage logs in the OCR result folders, priced with config/prices.toml (as of ${C.earlier_phases.prices_as_of}). ${C.earlier_phases.unpriced} unpriced calls.`, `سجلات الاستخدام في مجلدات نتائج التعرف الضوئي، مُسعَّرة بـconfig/prices.toml (بتاريخ ${C.earlier_phases.prices_as_of}). ${C.earlier_phases.unpriced} طلب غير مسعّر.`)}</p>
+        ${hbars(C.earlier_phases.lines.map(l => ({label: {ocr: L('OCR (Gemini vision)', 'تعرف ضوئي (Gemini)'), tts: L('Draft TTS passes', 'تجارب صوت أولية'), 'character-attribution': L('Character attribution', 'إسناد الشخصيات')}[l.operation] || l.operation, v: l.usd, color: 'var(--s2)', tip: `${l.model} · ${N(l.calls)} ${L('calls', 'طلب')} · ${USD(l.usd, 2)}`})), {fmt: v => USD(v, 2)})}
+        <p class="small" style="margin-top:8px">${L('Total earlier phases', 'إجمالي المراحل السابقة')}: <b class="num">${USD(C.earlier_phases.usd, 2)}</b> · ${N(C.earlier_phases.calls)} ${L('calls', 'طلب')}</p></div>
+      <div class="card"><h3>${L('Scaling to 50,000 pages', 'التوسع إلى 50,000 صفحة')} <span class="tag warn">${L('ESTIMATE', 'تقدير')}</span></h3>
+        <p class="sub">${L('A projection from measured unit costs, not a quote. Prices change (gemini-3.8-flash doubles on 2027-01-01).', 'إسقاط من تكاليف الوحدة المقاسة، وليس عرض سعر. الأسعار تتغير (gemini-3.8-flash يتضاعف سعره في 2027-01-01).')}</p>
+        <table class="tbl"><thead><tr><th>${L('Component', 'المكوّن')}</th><th>${L('Measured $/page', '$/صفحة مقاس')}</th><th>× ${N(scalePages)}</th></tr></thead><tbody>
+          <tr><td>${L('Narrated audio (TTS, production ledger)', 'الصوت المروي (TTS، سجل الإنتاج)')}</td><td class="num">${USD(ttsPP, 4)}</td><td class="num">${USD(ttsPP * scalePages, 0)}</td></tr>
+          ${ocrPerPage != null ? `<tr><td>${L('OCR (all recorded OCR calls ÷ OCR pages)', 'التعرف الضوئي (كل الطلبات المسجلة ÷ الصفحات)')}</td><td class="num">${USD(ocrPerPage, 4)}</td><td class="num">${USD(ocrPerPage * scalePages, 0)}</td></tr>` : ''}
+          <tr><td><b>${L('Estimated total', 'الإجمالي التقديري')}</b></td><td class="num"><b>${USD(ttsPP + (ocrPerPage || 0), 4)}</b></td><td class="num"><b>${USD((ttsPP + (ocrPerPage || 0)) * scalePages, 0)}</b></td></tr></tbody></table>
+        <p class="tiny mute" style="margin-top:8px">${L('TTS $/page includes retries, empty answers and the model evaluation of الذكاء; OCR $/page includes repeated passes made during development. Both make the estimate conservative.', 'تكلفة الصوت للصفحة تشمل الإعادات والردود الفارغة وتقييم النماذج في الذكاء؛ وتكلفة التعرف الضوئي تشمل المرات المتكررة أثناء التطوير. كلاهما يجعل التقدير متحفظًا.')}</p></div>
+    </div>`;
+}
+
+/* ---------- 8. achievements ---------- */
+function renderAch() {
+  const prod = D.books.filter(b => b.html), takes = allTakes(), T = D.tests, C = D.costs;
+  const vOK = prod.filter(b => b.verify).reduce((a, b) => a + b.verify.ok, 0), vAll = prod.filter(b => b.verify).reduce((a, b) => a + b.verify.pages, 0);
+  const items = [
+    [L('Automated Arabic audiobook production', 'إنتاج آلي للكتب الصوتية العربية'), `${K.completed} ${L('books', 'كتب')} · ${N(K.audio_s / 60, 1)} ${L('min', 'د')}`, L('Multi-voice books from scanned pages to playable HTML.', 'كتب متعددة الأصوات من الصفحات الممسوحة إلى HTML قابل للتشغيل.'), ['src/pipeline/speak_by_role.py', 'tools/audiobook/finish_book.py']],
+    [L('Character extraction & dialogue classification', 'استخراج الشخصيات وتصنيف الحوار'), `${N(K.characters_series)} ${L('characters', 'شخصية')}`, L('Narration, dialogue, group speech and thoughts per segment.', 'سرد وحوار وكلام جماعي وأفكار لكل مقطع.'), ['src/pipeline/run_characters.py', 'dialogue_manifest.json']],
+    [L('Centralized, versioned voice profiles', 'ملفات أصوات مركزية بإصدارات'), `${K.voices_approved}/${K.voices_total} ${L('approved', 'معتمد')}`, L('Immutable profiles with SHA-256 verification.', 'ملفات غير قابلة للتعديل مع تحقق SHA-256.'), ['config/voice_registry.json', 'config/narrator_profile_v2.json']],
+    [L('Speaker identity verification', 'التحقق من هوية المتحدث'), `${takes.length} ${L('narrator takes scored', 'جزء راوٍ مُقيَّم')}`, L('ECAPA-TDNN with thresholds calibrated on real takes (0 false accepts / rejects).', 'ECAPA-TDNN بحدود معايرة على أجزاء حقيقية (0 قبول/رفض خاطئ).'), ['src/pipeline/speaker_id.py', 'config/narrator_reference/reference.json']],
+    [L('Voice drift detection', 'كشف انحراف الصوت'), `${takes.filter(t => (t.drift_pages || []).length).length} ${L('takes with drift windows found', 'أجزاء بها نوافذ انحراف')}`, L('12-second windows locate drift inside a take.', 'نوافذ 12 ثانية تحدد الانحراف داخل الجزء.'), ['tools/audiobook/narrator_identity.py']],
+    [L('Selective audio regeneration', 'إعادة توليد انتقائية للصوت'), `${USD(C.regeneration.usd, 3)}`, L('Only failing narrator pages re-recorded; approved character takes reused from cache.', 'إعادة تسجيل صفحات الراوي الفاشلة فقط؛ وإعادة استخدام أجزاء الشخصيات المعتمدة من الذاكرة.'), ['src/pipeline/speak_by_role.py', 'src/pipeline/narrator_profile.py']],
+    [L('Arabic pronunciation correction', 'تصحيح النطق العربي'), `${N(K.pronunciation_fixes)} ${L('fixes', 'تصحيح')}`, L('Spoken forms for misprints; printed text untouched.', 'صيغ نطق للأخطاء المطبعية؛ والنص المطبوع كما هو.'), ['tools/audiobook/book_fixes.py', 'config/book_fixes/']],
+    [L('Word-level synchronization', 'التزامن على مستوى الكلمة'), `${N(prod.filter(b => b.sync).reduce((a, b) => a + b.sync.measured_after, 0))} ${L('words anchored', 'كلمة مرتبطة')}`, L('Whisper anchors + interpolation, monotonic timing.', 'ربط Whisper + استكمال، وتوقيت متصاعد.'), ['src/pipeline/align_whisper.py', 'src/pipeline/timing_repair.py']],
+    [L('Page-boundary correction', 'تصحيح حدود الصفحات'), `${vOK}/${vAll} ${L('pages verified', 'صفحة متحقق منها')}`, L('Guaranteed margins; final word complete before the page turn.', 'هوامش مضمونة؛ اكتمال الكلمة الأخيرة قبل قلب الصفحة.'), ['src/pipeline/page_boundary.py', 'tools/audiobook/verify_html.py']],
+    [L('Cost-aware processing', 'معالجة واعية بالتكلفة'), `${USD(C.spent_usd, 2)} / ${USD(C.budget_usd)}`, L('Budget guard before every paid request; ledger cap with reserve.', 'حارس الميزانية قبل كل طلب مدفوع؛ وحد للسجل مع احتياطي.'), ['tools/audiobook/run_audiobook.py', 'result/audiobook_v1/spend_ledger.json']],
+    [L('Cache reuse', 'إعادة الاستخدام من الذاكرة'), L('content-addressed', 'عنونة بالمحتوى'), L('A take is keyed by model, voice, prompt, text, seed and profile version.', 'مفتاح الجزء: النموذج والصوت والتوجيه والنص والبذرة وإصدار الملف.'), ['src/pipeline/narrator_profile.py (cache_key)']],
+    [L('Checkpoint & resume', 'نقاط الحفظ والاستئناف'), L('stop anytime', 'إيقاف في أي وقت'), L('Recorded takes stay on disk; the same command resumes without paying again.', 'الأجزاء المسجلة تبقى على القرص؛ ونفس الأمر يستأنف دون دفع مرة أخرى.'), ['src/pipeline/speak_by_role.py (BudgetExceeded)']],
+    [L('Regression testing', 'اختبارات الانحدار'), T ? `${N(T.passed)} ${L('passing', 'ناجح')}` : '—', L('Unit and integration tests incl. narrator-consistency and cache-key tests.', 'اختبارات وحدات وتكامل تشمل ثبات الراوي ومفاتيح الذاكرة.'), ['src/tests/', 'src/tests/test_narrator_v2.py']],
+  ];
+  $('#achievements').innerHTML = `<div class="kicker">08</div><h2>${L('Engineering achievements', 'الإنجازات الهندسية')}</h2>
+    <p class="lead">${L('Verified implementations, each with its evidence file and a measured result.', 'تنفيذات متحقق منها، لكل منها ملف الدليل ونتيجة مقاسة.')}</p>
+    <div class="ach">${items.map(i => `<div class="card rv"><h3>${i[0]}</h3><div class="metric num">${i[1]}</div><p class="small mute" style="margin:0">${i[2]}</p><div class="ev">${i[3].map(f => `<code>${esc(f)}</code>`).join('')}</div></div>`).join('')}</div>`;
+  reveal();
+}
+
+/* ---------- 9. demo ---------- */
+const demoState = {book: 0, page: 0, rate: 1};
+function renderDemo() {
+  const books = D.demo.filter(b => b.pages.length);
+  if (!books.length) { $('#demo').innerHTML = ''; return; }
+  const b = books[demoState.book] || books[0], p = b.pages[demoState.page] || b.pages[0];
+  const full = D.books.find(x => x.title === b.title);
+  $('#demo').innerHTML = `<div class="kicker">09</div><h2>${L('Interactive demonstration', 'عرض تفاعلي')}</h2>
+    <p class="lead">${L('The real page image, its extracted Arabic text, the existing page audio and its word timestamps — the same data the production reader uses. No audio is generated.', 'صورة الصفحة الحقيقية ونصها العربي المستخرج وصوتها الموجود وأزمنة كلماتها — نفس البيانات التي يستخدمها القارئ الإنتاجي. لا يتم توليد أي صوت.')}</p>
+    <div class="ctrls">
+      <select id="dBook" aria-label="${L('Book', 'الكتاب')}">${books.map((x, i) => `<option value="${i}">${esc(x.title)} — ${esc(L(STATUS[x.status][0], STATUS[x.status][1]))}</option>`).join('')}</select>
+      <button type="button" id="dPrev">${rtl() ? '→' : '←'} ${L('Page', 'صفحة')}</button>
+      <span class="num" style="font-weight:600">${p.page} / ${b.pages[b.pages.length - 1].page}</span>
+      <button type="button" id="dNext">${L('Page', 'صفحة')} ${rtl() ? '←' : '→'}</button>
+      <label class="small">${L('Speed', 'السرعة')} <select id="dRate">${[.75, 1, 1.25, 1.5].map(r => `<option value="${r}">${r}×</option>`).join('')}</select></label>
+      ${full && full.html ? `<a class="btn pri" href="${full.html}" target="_blank" rel="noopener" style="margin-inline-start:auto">${L('Open the full reader', 'افتح القارئ الكامل')} ↗</a>` : ''}
+    </div>
+    <div class="demo"><div class="pageimg"><img src="${p.image}" alt="${esc(L(`Page ${p.page} of ${b.title}`, `صفحة ${p.page} من ${b.title}`))}"></div>
+      <div><audio id="dAudio" controls preload="metadata" src="${p.audio}"></audio>
+        <dl class="now"><div><dt>${L('Active speaker', 'المتحدث الحالي')}</dt><dd id="dSpk">—</dd></div><div><dt>${L('Token timestamp', 'زمن الكلمة')}</dt><dd id="dTs" class="num">—</dd></div><div><dt>${L('Current word', 'الكلمة الحالية')}</dt><dd id="dW" dir="rtl">—</dd></div></dl>
+        <div class="words" id="dWords">${p.tokens.map((t, i) => `<span data-i="${i}" class="${roleAt(p, i) && roleAt(p, i)[2] !== 'narrator' ? 'r1' : ''}">${esc(t.w)}</span>`).join(' ')}</div>
+        <p class="tiny mute" style="margin-top:8px">${L('Underlined words are character dialogue; click a word to jump to it. Speaker and voice come from the page record (cast).', 'الكلمات المسطّرة حوار شخصيات؛ اضغط على كلمة للانتقال إليها. المتحدث والصوت من سجل الصفحة (cast).')}</p></div></div>`;
+  $('#dBook').value = demoState.book; $('#dRate').value = demoState.rate;
+  $('#dBook').onchange = e => { demoState.book = +e.target.value; demoState.page = 0; renderDemo(); };
+  $('#dPrev').onclick = () => { demoState.page = Math.max(0, demoState.page - 1); renderDemo(); };
+  $('#dNext').onclick = () => { demoState.page = Math.min(b.pages.length - 1, demoState.page + 1); renderDemo(); };
+  const au = $('#dAudio'); au.playbackRate = demoState.rate;
+  $('#dRate').onchange = e => { demoState.rate = +e.target.value; au.playbackRate = demoState.rate; };
+  const spans = $$('#dWords span'); let last = -1, raf = 0;
+  const tick = () => {
+    const ms = au.currentTime * 1000; let k = -1;
+    for (let i = 0; i < p.tokens.length; i++) { const t = p.tokens[i].t; if (t && ms >= t[0] && ms < t[1] + 40) { k = i; break; } }
+    if (k !== last) { if (last >= 0 && spans[last]) spans[last].classList.remove('on'); if (k >= 0) { spans[k].classList.add('on'); const r = roleAt(p, k); $('#dSpk').textContent = r ? `${r[2]}${r[3] ? ' · ' + r[3] : ''}` : '—'; $('#dTs').textContent = `${p.tokens[k].t[0]}–${p.tokens[k].t[1]} ms`; $('#dW').textContent = p.tokens[k].w; } last = k; }
+    if (!au.paused) raf = requestAnimationFrame(tick);
+  };
+  au.addEventListener('play', () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(tick); });
+  au.addEventListener('seeked', tick); au.addEventListener('timeupdate', () => { if (au.paused) tick(); });
+  au.addEventListener('ended', () => { if (demoState.page < b.pages.length - 1 && document.body.dataset.autoNext !== '0') { demoState.page++; renderDemo(); $('#dAudio').play().catch(() => {}); } });
+  spans.forEach(s => s.addEventListener('click', () => { const t = p.tokens[+s.dataset.i].t; if (t) { au.currentTime = t[0] / 1000; au.play().catch(() => {}); } }));
+}
+function roleAt(p, i) { return (p.cast || []).find(c => i >= c[0] && i < c[1]); }
+
+/* ---------- 10. roadmap ---------- */
+function renderRoad() {
+  const by = s => D.books.filter(b => b.status === s);
+  const cols = [
+    ['implemented', L('Implemented', 'منفّذ'), 'ok', D.pipeline.filter(s => s.implemented).map(s => [L(s.en, s.ar), s.files.map(f => f.file.split('/').pop()).slice(0, 2).join(', ')])],
+    ['validated', L('Validated (automated)', 'متحقق آليًا'), 'val', [...D.books.filter(b => b.verify).map(b => [b.title, L(`${b.verify.ok}/${b.verify.pages} pages pass playback verification`, `${b.verify.ok}/${b.verify.pages} صفحة تجتاز التحقق من التشغيل`)]), [L('Identity thresholds', 'حدود الهوية'), L('calibrated, 0 FAR / 0 FRR', 'معايرة، 0 قبول/رفض خاطئ')], [L('Test suite', 'حزمة الاختبارات'), D.tests ? `${N(D.tests.passed)}/${N(D.tests.tests)}` : '—']]],
+    ['approved', L('Manually approved', 'معتمد يدويًا'), 'ok', by('approved').map(b => [b.title, statusDetail(b)])],
+    ['dev', L('Under review / development', 'قيد المراجعة / التطوير'), 'warn', [...by('review').map(b => [b.title, statusDetail(b)]), [L('Voice registry', 'سجل الأصوات'), L(`${D.voices.pending} voices pending audition`, `${D.voices.pending} صوتًا في انتظار الاختبار`)], ['NARRATOR_CONSISTENCY_V2 ' + D.voices.v2.version, L('selective narrator regeneration on the approved model', 'إعادة توليد انتقائية للراوي على النموذج المعتمد')]]],
+    ['planned', L('Planned', 'مخطط'), 'stg', [...by('staged').map(b => [b.title, L('staged; pronunciation reviewed; audio next', 'مُجهَّز؛ النطق مراجع؛ الصوت تاليًا')]), [L(`${N(K.remaining_discovered - K.staged)} more discovered books`, `${N(K.remaining_discovered - K.staged)} كتابًا مكتشفًا إضافيًا`), L('text extracted (OCR)', 'نص مستخرج (ضوئيًا)')], [L('Scale to 50,000 pages', 'التوسع إلى 50,000 صفحة'), L(`${N(K.ocr_pages)} OCR pages so far`, `${N(K.ocr_pages)} صفحة ضوئية حتى الآن`)]]],
+  ];
+  $('#roadmap').innerHTML = `<div class="kicker">10</div><h2>${L('Production roadmap', 'خارطة طريق الإنتاج')}</h2>
+    <p class="lead">${L('Where the project actually stands, and the path to 50,000 pages.', 'أين يقف المشروع فعليًا، والطريق إلى 50,000 صفحة.')}</p>
+    <div class="road">${cols.map(c => `<div class="col"><h3><span class="tag ${c[2]}">${c[3].length}</span>${c[1]}</h3>${c[3].map(i => `<div class="it"><b dir="auto">${esc(i[0])}</b><span class="mute">${esc(i[1])}</span></div>`).join('')}</div>`).join('')}</div>`;
+}
+
+/* ---------- shell ---------- */
+function renderToc() {
+  $('#toc').innerHTML = SECTIONS.map(s => `<li><a href="#${s[0]}">${L(s[1], s[2])}</a></li>`).join('');
+  $('#foot').innerHTML = `<span>© Research Science Investment · ${L('Arabic Audiobook AI Engine', 'محرك الكتب الصوتية العربية')}</span>
+    <span>${L('Generated', 'أُنشئ')} <span class="num">${esc(D.generated_at.replace('T', ' ').slice(0, 16))} UTC</span> ${L('by', 'بواسطة')} <code>tools/audiobook/build_dashboard.py</code> · <a href="dashboard_data.json">dashboard_data.json</a></span>`;
+}
+function renderAll() {
+  document.documentElement.lang = lang; document.documentElement.dir = rtl() ? 'rtl' : 'ltr';
+  renderHero(); renderToc(); renderOverview(); renderLibrary(); renderArch(); renderVoices(); renderModels(); renderQA(); renderCosts(); renderAch(); renderDemo(); renderRoad();
+  reveal(); spy();
+}
+let io;
+function reveal() {
+  if (!('IntersectionObserver' in window)) { $$('.rv').forEach(e => e.classList.add('in')); return; }
+  io = io || new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), {rootMargin: '0px 0px -40px 0px'});
+  $$('.rv:not(.in)').forEach(e => io.observe(e));
+}
+let spyObs;
+function spy() {
+  if (spyObs) spyObs.disconnect();
+  spyObs = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { $$('#toc a').forEach(a => a.classList.toggle('on', a.getAttribute('href') === '#' + e.target.id)); presentIdx = SECTIONS.findIndex(s => s[0] === e.target.id) + 1; updatePos(); } }), {rootMargin: '-40% 0px -55% 0px'});
+  $$('main>section').forEach(s => spyObs.observe(s));
+}
+$('#langBtn').onclick = () => { lang = rtl() ? 'en' : 'ar'; localStorage.setItem('rsi-dash-lang', lang); renderAll(); };
+/* presentation mode: one section per screen, arrow keys / buttons, full screen */
+let presentIdx = 0;
+const slides = () => [$('#top'), ...$$('main>section')];
+function updatePos() { $('#pPos').textContent = `${presentIdx + 1} / ${slides().length}`; }
+function go(i) { const s = slides(); presentIdx = Math.max(0, Math.min(s.length - 1, i)); s[presentIdx].scrollIntoView({behavior: 'smooth'}); updatePos(); }
+function present(on) {
+  document.body.classList.toggle('present', on);
+  if (on && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
+  if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  renderHero(); go(on ? 0 : presentIdx);
+}
+$('#presentBtn').onclick = () => present(!document.body.classList.contains('present'));
+$('#pPrev').onclick = () => go(presentIdx - 1); $('#pNext').onclick = () => go(presentIdx + 1); $('#pExit').onclick = () => present(false);
+document.addEventListener('keydown', e => {
+  if (!document.body.classList.contains('present') || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
+  const fwd = rtl() ? ['ArrowLeft', 'PageDown', ' '] : ['ArrowRight', 'PageDown', ' '], back = rtl() ? ['ArrowRight', 'PageUp'] : ['ArrowLeft', 'PageUp'];
+  if (fwd.includes(e.key)) { e.preventDefault(); go(presentIdx + 1); } else if (back.includes(e.key)) { e.preventDefault(); go(presentIdx - 1); } else if (e.key === 'Escape') present(false);
+});
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && document.body.classList.contains('present')) present(false); });
+renderAll();
+</script>
+</body>
+</html>

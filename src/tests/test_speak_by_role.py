@@ -337,3 +337,220 @@ def test_without_a_reference_one_good_take_is_enough(book):
     d, tts = book
     sbr.voice_book(None, d)
     assert [c["voice"] for c in tts.calls].count("Achernar") == 1
+
+
+def test_every_page_ends_with_silence_after_its_last_word(book):
+    """«التسامح» p23 (2026-12-11): the page ended 60 ms after «اليوم», which was lost at the page turn.
+    The real page audio must keep the speech away from both ends, and the times must follow the audio."""
+    from pipeline import page_boundary as pb
+    d, _ = book
+    sbr.voice_book(None, d)
+    for n in PAGES:
+        rec = page(d, n)
+        with wave.open(str(d / rec["audio"])) as w:
+            x = np.frombuffer(w.readframes(w.getnframes()), np.int16)
+        lead, tail = pb.edges_ms(x, SR)
+        assert lead >= pb.MIN_LEAD_MS and tail >= pb.MIN_TAIL_MS, (n, lead, tail)
+        assert rec["tokens"][-1]["t"][1] <= rec["duration_ms"] - pb.MIN_TAIL_MS
+        assert rec["tokens"][0]["t"][0] >= pb.MIN_LEAD_MS - 20
+        assert [w["text"] for w in rec["whisper_words"]] == PAGES[n].split()  # still its own words
+
+
+# ---------- speech the take has that the text does not (2026-12-12) ----------
+
+def _take(script):
+    """script: [(word, in_text)] with "|" = the pause between two lines. Returns pcm, Whisper words and the lines'
+    tokens (only the words in the text). Whisper gives each word the silence before it, as the real one does."""
+    parts, words, lines, at, gap = [], [], [[]], 0, 0
+    for w, in_text in script:
+        if w == "|":
+            lines.append([])
+            parts.append(np.zeros(SR * 400 // 1000, np.int16)); at += 400; gap += 400
+            continue
+        parts.append(tone(150, 300))
+        words.append({"text": w, "b": at - gap, "e": at + 300})
+        if in_text:
+            lines[-1].append({"id": f"w{len(words)}", "raw": w, "txt": w, "fixes": []})
+        at += 300
+        parts.append(np.zeros(SR * 80 // 1000, np.int16)); at += 80; gap = 80
+    pcm = np.concatenate(parts).tobytes()
+    return pcm, words, [sbr.Line(7, i, i + len(t), "narrator", t) for i, t in enumerate(lines)]
+
+
+def _heard(line):
+    return [w["text"] for w in line.words]
+
+
+def test_a_quote_the_narrator_made_up_between_two_lines_is_left_out():
+    # التسامح p6/p7: «ابتسمت في ألم وقالت:» + made up «لقد أخطأت لكنها» + the next line «تفهمت ماري واتصلت»
+    pcm, words, lines = _take([("ابتسمت", 1), ("وقالت:", 1), ("لقد", 0), ("أخطأت", 0), ("لكنها", 0), ("|", 0),
+                               ("تفهمت", 1), ("ماري", 1), ("واتصلت", 1)])
+    assert sbr.cut_take(pcm, words, lines) == []
+    assert _heard(lines[0]) == ["ابتسمت", "وقالت:"] and _heard(lines[1]) == ["تفهمت", "ماري", "واتصلت"]
+    assert lines[1].report["unscripted_before"] == "لقد أخطأت لكنها"
+    assert "unscripted_after" not in lines[0].report  # one span, told once
+    # the lines are their own words only: 2 and 3 words of 300 ms, the pauses between, a little silence
+    assert len(lines[0].pcm) / 2 / SR * 1000 <= 2 * 300 + 80 + 2 * sbr.EDGE_PAD_MS + 20
+    assert len(lines[1].pcm) / 2 / SR * 1000 <= 3 * 300 + 2 * 80 + 2 * sbr.EDGE_PAD_MS + 20
+    assert all(0 <= t["t"][0] <= t["t"][1] <= len(ln.pcm) / 2 / SR * 1000 for ln in lines for t in ln.tokens)
+
+
+def test_made_up_words_after_the_last_line_and_before_the_first_are_left_out():
+    pcm, words, lines = _take([("حسنا", 0), ("إذن", 0), ("صرخ", 1), ("نبيل", 1), ("بغضب:", 1), ("|", 0),
+                               ("أجاب", 1), ("أمير:", 1), ("لا", 0), ("أعلم", 0)])
+    assert sbr.cut_take(pcm, words, lines) == []
+    assert _heard(lines[0]) == ["صرخ", "نبيل", "بغضب:"] and _heard(lines[1]) == ["أجاب", "أمير:"]
+    assert lines[0].report["unscripted_before"] == "حسنا إذن"
+    assert lines[1].report["unscripted_after"] == "لا أعلم"
+
+
+def test_one_stray_word_or_an_unheard_edge_is_cut_as_before():
+    # one word between the lines (a breath Whisper wrote down): not left out
+    pcm, words, lines = _take([("قال", 1), ("أبي:", 1), ("آه", 0), ("|", 0), ("ذهب", 1), ("سامي", 1)])
+    sbr.cut_take(pcm, words, lines)
+    assert "unscripted_before" not in lines[1].report
+    assert _heard(lines[0]) + _heard(lines[1]) == ["قال", "أبي:", "آه", "ذهب", "سامي"]
+    # the first word of the next line was not heard (the model skipped it): nothing is left out, the words stay
+    pcm, words, lines = _take([("ناداهما:", 1), ("|", 0), ("حيث", 1), ("قال", 1), ("لهما", 1)])
+    lines[1].tokens.insert(0, {"id": "x", "raw": "أَتَى", "txt": "أَتَى", "fixes": []})
+    sbr.cut_take(pcm, words, lines)
+    assert "unscripted_before" not in lines[1].report
+    assert _heard(lines[1]) == ["حيث", "قال", "لهما"]
+
+
+def test_a_page_records_what_was_left_out(book, monkeypatch):
+    d, tts = book
+    real = tts.synthesize
+
+    def chatty(client, text, voice, style="", seed=None, temperature=None):
+        if voice == "Puck":  # the narrator makes up the mother's words after «أمه:»
+            text = text.replace("أمه:", "أمه: هيا نلعب الآن")
+        return real(client, text, voice, style, seed, temperature)
+    monkeypatch.setattr(sbr, "synthesize", chatty)
+    sbr.voice_book(None, d)
+    rec = page(d, 7)  # p7: narrator «قالت له أمه:», mother «يا ياسر هذا», narrator «خطأ»
+    assert [(x["heard"], x["line"], x["where"]) for x in rec["unscripted_left_out"]] == [("هيا نلعب الآن", [6, 7], "before")]
+    assert [w["text"] for w in rec["whisper_words"]] == PAGES[7].split()
+    assert page(d, 8)["unscripted_left_out"] == [] and page(d, 9)["unscripted_left_out"] == []
+
+
+def test_made_up_words_are_found_past_an_edge_word_whisper_spelled_otherwise():
+    # التسامح p5 / p24: «وقالت لها بغضب:» + made up «أنا لا أحبك» + «اعْتَذَرَتْ سارة» heard as «اعتظرت سارة»;
+    # «أجاب أمير:» + made up «لا أعلم» + «وَبَدَءَا شجارهما» heard as «وبدأ شجارهما»
+    pcm, words, lines = _take([("وقالت", 1), ("بغضب:", 1), ("أنا", 0), ("لا", 0), ("أحبك", 0), ("|", 0),
+                               ("اعتظرت", 1), ("سارة", 1), ("لكن", 1), ("|", 0),
+                               ("أجاب", 1), ("أمير:", 1), ("لا", 0), ("أعلم", 0), ("|", 0), ("وبدأ", 1), ("شجارهما", 1)])
+    lines[1].tokens[0].update(raw="اعْتَذَرَتْ", txt="اعْتَذَرَتْ")
+    lines[3].tokens[0].update(raw="وَبَدَءَا", txt="وَبَدَءَا")
+    assert sbr.cut_take(pcm, words, lines) == []
+    assert lines[1].tokens[0].get("t_src") != "anchor" and lines[3].tokens[0].get("t_src") != "anchor"  # as in the books
+    assert lines[1].report["unscripted_before"] == "أنا لا أحبك"
+    assert lines[3].report["unscripted_before"] == "لا أعلم"
+    assert _heard(lines[1]) == ["اعتظرت", "سارة", "لكن"] and _heard(lines[3]) == ["وبدأ", "شجارهما"]
+    assert _heard(lines[2]) == ["أجاب", "أمير:"]
+
+
+def test_the_edge_words_whisper_spelled_otherwise_are_never_left_out():
+    # nothing made up: the unanchored edge words are the line's own and stay in it
+    pcm, words, lines = _take([("قال", 1), ("صفوة", 1), ("|", 0), ("اعتظرت", 1), ("سارة", 1)])
+    lines[0].tokens[1].update(raw="صَفْوَتُ»:", txt="صَفْوَتُ»:")
+    lines[1].tokens[0].update(raw="اعْتَذَرَتْ", txt="اعْتَذَرَتْ")
+    sbr.cut_take(pcm, words, lines)
+    assert "unscripted_before" not in lines[1].report
+    assert _heard(lines[0]) == ["قال", "صفوة"] and _heard(lines[1]) == ["اعتظرت", "سارة"]
+
+
+def test_a_number_said_as_words_at_a_line_end_is_not_left_out():
+    # التسامح p2 (contents): «... أتوبيس 22 - 24» is said «إثنان وعشرين أربعة وعشرين»: the text's own words
+    pcm, words, lines = _take([("سرقة", 1), ("أتوبيس", 1), ("إثنان", 0), ("وعشرين", 0), ("أربعة", 0), ("وعشرين", 0),
+                               ("|", 0), ("في", 1), ("يوم", 1)])
+    lines[0].tokens += [{"id": "n1", "raw": "22", "txt": "22", "fixes": []}, {"id": "n2", "raw": "-", "txt": "-", "fixes": []},
+                        {"id": "n3", "raw": "24", "txt": "24", "fixes": []}]
+    sbr.cut_take(pcm, words, lines)
+    assert "unscripted_before" not in lines[1].report
+    assert _heard(lines[0]) == ["سرقة", "أتوبيس", "إثنان", "وعشرين", "أربعة", "وعشرين"]
+
+
+def test_a_take_gemini_gives_no_audio_for_is_recorded_in_halves(book, monkeypatch):
+    # الغيرة narrator-3 (2026-12-13): every seed came back empty for the take's text; its halves were recorded
+    d, tts = book
+    real = tts.synthesize
+
+    def picky(client, text, voice, style="", seed=None, temperature=None):
+        if voice == "Puck" and text.count(sbr.LINE_BREAK) >= 3:
+            raise sbr.NoAudioReturned("empty")
+        return real(client, text, voice, style, seed, temperature)
+    monkeypatch.setattr(sbr, "synthesize", picky)
+    sbr.voice_book(None, d)
+    takes = {c["take"] for n in PAGES for c in page(d, n)["voice_check"] if c["role"] == "narrator"}
+    assert takes and all(t.startswith("narrator-1") and len(t) > len("narrator-1") for t in takes)
+    for n, text in PAGES.items():
+        assert [w["text"] for w in page(d, n)["whisper_words"]] == text.split()
+    asked = len(tts.calls)
+    sbr.voice_book(None, d)  # a second run: the split is remembered and every half is cached
+    assert len(tts.calls) == asked
+
+
+
+def test_a_line_gemini_refuses_whole_is_recorded_in_two_at_a_sentence_end(book, monkeypatch):
+    # الشجاعة p25 (2026-12-13): one narrator line of five sentences was refused (400) whole; its two halves
+    # were recorded apart and joined again into the one line, with a pause between them
+    d, tts = book
+    rec = page(d, 7)
+    rec["tokens"][1]["txt"] = rec["tokens"][1]["raw"] = "له."
+    (d / "p007.json").write_text(json.dumps(rec, ensure_ascii=False), encoding="utf-8")
+    real = tts.synthesize
+
+    class ClientError(Exception):
+        pass
+    ClientError.__module__ = "google.genai.errors"
+
+    def picky(client, text, voice, style="", seed=None, temperature=None):
+        if voice == "Puck" and "له." in text and "أمه:" in text:
+            raise ClientError("400 INVALID_ARGUMENT")
+        return real(client, text, voice, style, seed, temperature)
+    monkeypatch.setattr(sbr, "synthesize", picky)
+    sbr.voice_book(None, d)
+    p7 = page(d, 7)
+    assert [w["text"] for w in p7["whisper_words"]] == "قالت له. أمه: يا ياسر هذا خطأ".split()
+    times = [t["t"] for t in p7["tokens"]]
+    assert all(a[1] <= b[0] for a, b in zip(times, times[1:]))  # in order: the second half after the first
+    assert times[2][0] - times[1][1] >= sbr.PAUSE_MS  # the pause between the halves
+    asked = len(tts.calls)
+    sbr.voice_book(None, d)  # a second run: the split is remembered and both halves are cached
+    assert len(tts.calls) == asked
+
+
+def test_a_character_with_the_users_arabic_rules_gets_them_first_and_others_are_unchanged():
+    # user request 2026-12-13: every character of a new book in الفصحى, with its own voice identity; the books
+    # made before keep their prompts (and saved takes)
+    role = CAST["roles"]["boy"]
+    plain = sbr.take_prompt(role)
+    ruled = sbr.take_prompt({**role, "rules_ar": "قواعد\n\n"})
+    assert ruled == "قواعد\n\n" + plain and ruled.endswith("Text:\n") and sbr.TAKE_HINT in ruled
+
+
+def test_a_narrator_take_off_the_narrators_pitch_is_recorded_again(book, monkeypatch):
+    # الشجاعة p5-7, الأمانة p19-23 (2026-12-13): one narrator take ~4 st higher; the user heard the voice change
+    d, tts = book
+    cast = json.loads((d / "cast.json").read_text(encoding="utf-8"))
+    assert sbr.reference_pitch(d, cast) == {}
+    cast["narrator_pitch_hz"] = 140
+    (d / "cast.json").write_text(json.dumps(cast, ensure_ascii=False), encoding="utf-8")
+    assert sbr.reference_pitch(d, cast) == {"narrator": 140.0}
+    pitches = iter([190, 150, 141])  # the fake narrator: too high, near, at the pitch
+    real = tts.synthesize
+
+    def drifting(client, text, voice, style="", seed=None, temperature=None):
+        if voice == "Puck":
+            PITCH["Puck"] = next(pitches)
+        try:
+            return real(client, text, voice, style, seed, temperature)
+        finally:
+            PITCH["Puck"] = 150
+    monkeypatch.setattr(sbr, "synthesize", drifting)
+    sbr.voice_book(None, d)
+    asked = [c for c in tts.calls if c["voice"] == "Puck"]
+    assert len(asked) >= 2  # the 190 Hz take was not kept: another seed was tried
+    f0 = [c["f0_hz"] for n in PAGES for c in page(d, n)["voice_check"] if c["role"] == "narrator" and c["f0_hz"]]
+    assert all(abs(12 * np.log2(f / 140)) < 1.5 for f in f0), f0

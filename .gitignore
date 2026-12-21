@@ -247,3 +247,17 @@ work/*/pages/
 # «قيمي» books: source PDFs and OCR output are data, shared on OneDrive (OCR Results), not in git
 /books/
 /result/
+
+# Audiobook data (2026-12-20): books, audio, backups and big files stay out of GitHub
+/result/
+/result_backup_*/
+/backups/
+/onedrive_backup_*/
+/work/
+/models/
+/tmp/
+/للمدير/
+/للمدير.zip
+/التحسين/code/
+usage.jsonl
+spend_ledger.json

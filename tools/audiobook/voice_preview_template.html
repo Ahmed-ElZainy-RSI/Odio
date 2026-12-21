@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>معاينة أصوات الشخصيات</title>
+<meta name="claude:search" content="A listening page for an Arabic children's audiobook cast: every approved character voice and every new voice sample can be played side by side. Each new sample shows its automated check (word and character error rate, pitch, loudness, pacing) as pass, warning or fail, and the listener marks which voices they approve by ear to get the approval commands. Also called a voice audition board or casting preview.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;600;700&family=Noto+Naskh+Arabic:wght@500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0b1416);--ink:light-dark(#10201f,#e8efee);--mute:light-dark(#4f625f,#9fb2af);--deep:#0e3b43;--deep2:light-dark(#e6f1f0,#12292d);--line:light-dark(#d5e2e0,#24393c);--acc:#ff6b4a;--pass:light-dark(#167a4f,#4cc98d);--warn:light-dark(#9a6a00,#f0b93a);--fail:light-dark(#c42b2b,#ff7a7a);--card:light-dark(#ffffff,#101d20)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "IBM Plex Sans Arabic",Tahoma,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(24px,4vw,56px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin-inline:auto}
+header{background:var(--deep);color:#f2f7f6}
+h1{font-size:clamp(32px,5vw,50px);line-height:1.05;margin:0 0 12px;font-weight:700}
+header p{margin:0;max-width:68ch;color:#cfe0de}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:28px}
+.fig{border-top:2px solid rgba(255,255,255,.25);padding-top:10px}
+.fig b{display:block;font-size:clamp(28px,4vw,40px);line-height:1.1}
+.fig span{color:#cfe0de;font-size:14px}
+.fig.acc b{color:var(--acc)}
+h2{font-size:clamp(24px,3vw,32px);line-height:1.15;margin:0 0 6px}
+.lead{color:var(--mute);margin:0 0 22px;max-width:75ch}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr));gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px;display:flex;flex-direction:column;gap:12px}
+.top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap}
+.top h3{margin:0;font-size:20px;line-height:1.25}
+.sub{color:var(--mute);font-size:14px}
+.chip{font-weight:700;font-size:13px;padding:3px 10px;border-radius:99px;border:1.5px solid currentColor;white-space:nowrap}
+.PENDING{color:var(--mute)}.PASS{color:var(--pass)}.WARNING{color:var(--warn)}.FAIL{color:var(--fail)}
+.line{font-family:"Noto Naskh Arabic",serif;font-size:21px;line-height:1.9;margin:0;background:var(--deep2);padding:10px 14px;border-radius:8px}
+audio{width:100%;height:44px}
+.cmp{display:grid;gap:8px}
+.cmp div{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr);gap:8px;align-items:center;font-size:14px}
+.cmp audio{height:36px}
+.m{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:14px;color:var(--mute)}
+.m b{color:var(--ink);font-weight:600}
+ul.ev{margin:0;padding-inline-start:18px;font-size:14px}
+ul.ev li.f{color:var(--fail)}ul.ev li.w{color:var(--warn)}
+details{font-size:14px;color:var(--mute)}
+details p{margin:6px 0}
+.ltr{direction:ltr;text-align:left}
+.decide{display:flex;gap:8px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:12px}
+.decide label{display:flex;align-items:center;gap:6px;min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:8px;cursor:pointer;font-size:15px}
+.decide input{width:18px;height:18px;accent-color:var(--deep)}
+.decide label:has(input:checked){border-color:var(--ink);font-weight:600}
+.small .card{padding:14px;gap:8px}
+.small h3{font-size:17px}
+#out{background:var(--deep);color:#f2f7f6}
+#out pre{background:rgba(0,0,0,.25);padding:14px;border-radius:8px;font-size:14px;white-space:pre-wrap;direction:ltr;text-align:left;margin:12px 0}
+button{font:inherit;min-height:44px;padding:0 18px;border-radius:8px;border:0;background:var(--acc);color:#1b0c07;font-weight:700;cursor:pointer}
+button:focus-visible,input:focus-visible,label:focus-within{outline:3px solid var(--acc);outline-offset:2px}
+.note{font-size:14px;color:#cfe0de;max-width:80ch}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap">
+  <h1>معاينة أصوات الشخصيات</h1>
+  <p>أصوات Gemini الجديدة لكتب دار الريادة السبعة، كلّ عيّنة تقرأ جملة الشخصية نفسها من الكتاب. استمع لكل صوت بجانب الأصوات التي يجب أن يختلف عنها. لا يُسجَّل أيّ كتاب قبل موافقتك بالأذن؛ الفحص الآلي لا يوافق على صوت أبدًا.</p>
+  <div class="figs" id="figs"></div>
+</div></header>
+
+<section class="band"><div class="wrap">
+  <h2>الأصوات الجديدة: تنتظر استماعك</h2>
+  <p class="lead" id="lead"></p>
+  <div class="grid" id="new"></div>
+</div></section>
+
+<section class="band small" style="background:var(--deep2)"><div class="wrap">
+  <h2>الأصوات المعتمدة من «الأمانة»</h2>
+  <p class="lead">عشرة أصوات معتمدة سابقًا بالأذن، محفوظة كما هي (الصوت والتوجيه والبذرة). المقاطع من تسجيل «الأمانة» المعتمد، وتُستخدم مرجعًا للمقارنة.</p>
+  <div class="grid" id="old"></div>
+</div></section>
+
+<section class="band" id="out"><div class="wrap">
+  <h2>قرارك</h2>
+  <p class="note">اختر لكل صوت جديد «أوافق» أو «أعِد التسجيل» في بطاقته. هنا تظهر الأوامر التي تسجّل موافقتك (لا تُرسل شيئًا ولا تكلّف شيئًا). الأصوات غير الموافَق عليها تبقى معلّقة، ولا يبدأ التسجيل الكامل قبل اعتمادها.</p>
+  <pre id="cmds">لم تختر بعد.</pre>
+  <button id="copy" type="button">نسخ</button>
+  <p class="note" id="limits"></p>
+</div></section>
+
+<script>
+{
+const D=/*DATA*/null;
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const num=(v,d=1)=>v==null?'—':Number(v).toFixed(d);
+const KEY='voice-preview-decisions';
+let dec={};try{dec=JSON.parse(localStorage.getItem(KEY)||'{}')}catch(e){}
+const S=D.summary;
+document.getElementById('figs').innerHTML=[
+  [D.new.length,'أصوات جديدة للاستماع'],
+  ...(D.qa?[[S.PASS.length,'بلا ملاحظة آلية'],[S.WARNING.length,'تحذير: استمع بانتباه'],[S.FAIL.length,'فشل آلي']]:[['…','الفحص الآلي جارٍ، يُضاف لاحقًا']]),
+  ['$'+D.spent.toFixed(4),'من $'+D.cap.toFixed(2)+' (إنفاق فعلي)',1]
+].map(([b,s,a])=>`<div class="fig${a?' acc':''}"><b>${esc(b)}</b><span>${esc(s)}</span></div>`).join('');
+document.getElementById('lead').textContent='النموذج '+D.model+' فقط. الحالة الآلية (نجاح / تحذير / فشل) تقيس الكلمات والإشارة والإيقاع؛ تشابه الصوت مقياس ضعيف، والتشكيل لا يُتحقق منه آليًا: القرار لأذنك.';
+const ev=n=>n.auto==='PENDING'?'<li>الفحص الآلي (Whisper، الإشارة، الإيقاع) لم ينتهِ بعد؛ يُضاف لاحقًا.</li>':[...n.fail.map(x=>`<li class="f">${esc(x)}</li>`),...n.warn.map(x=>`<li class="w">${esc(x)}</li>`)].join('')||'<li>لا ملاحظة آلية. هذا لا يعني الموافقة.</li>';
+const st=v=>v==null?'—':(v>0?'+':'')+v+' نصف نغمة';
+document.getElementById('new').innerHTML=D.new.map(n=>`<article class="card" id="c-${esc(n.id)}">
+  <div class="top"><div><h3>${esc(n.role)}</h3><div class="sub">${esc(n.id)} · Gemini ${esc(n.voice)} · ${esc(n.speaker)} في «${esc(n.book)}»</div></div><span class="chip ${esc(n.auto)}">${esc({PASS:'نجاح آلي',WARNING:'تحذير',FAIL:'فشل',PENDING:'الفحص جارٍ'}[n.auto]||n.auto)}</span></div>
+  <p class="line">${esc(n.text)}</p>
+  <audio controls preload="none" src="${esc(n.src)}"></audio>
+  <div class="cmp">${n.differ.map(d=>`<div><span>قارن: ${esc(d.role)}<br><small>${esc(st(d.st))}، تشابه ${esc(num(d.sim,2))}</small></span><audio controls preload="none" src="${esc(d.src)}"></audio></div>`).join('')}</div>
+  <div class="m"><span>WER <b>${num(n.wer,2)}</b></span><span>CER <b>${num(n.cer,2)}</b></span><span>F0 <b>${num(n.f0,0)}</b> Hz</span><span><b>${num(n.wpm,0)}</b> كلمة/د</span><span><b>${num(n.db)}</b> dBFS</span><span><b>${num(n.sec)}</b> ث</span></div>
+  <ul class="ev">${ev(n)}</ul>
+  <details><summary>ما سمعه Whisper، وتوجيه الأداء</summary><p>${esc(n.heard)}</p><p class="ltr">${esc(n.brief)}</p></details>
+  <div class="decide" role="radiogroup" aria-label="قرار ${esc(n.id)}">
+    <label><input type="radio" name="d-${esc(n.id)}" value="ok" id="ok-${esc(n.id)}"> سمعته، أوافق</label>
+    <label><input type="radio" name="d-${esc(n.id)}" value="redo" id="redo-${esc(n.id)}"> أعِد التسجيل</label>
+  </div></article>`).join('');
+document.getElementById('old').innerHTML=D.approved.map(a=>`<article class="card">
+  <div class="top"><div><h3>${esc(a.role)}</h3><div class="sub">${esc(a.id)} · Gemini ${esc(a.voice)} · F0 ${num(a.f0,0)} Hz</div></div><span class="chip PASS">معتمد</span></div>
+  <audio controls preload="none" src="${esc(a.src)}"></audio></article>`).join('');
+document.getElementById('limits').textContent='حدود الفحص: '+D.speaker_model+'. '+D.pron+'.';
+const render=()=>{
+  const ok=D.new.filter(n=>dec[n.id]==='ok'),redo=D.new.filter(n=>dec[n.id]==='redo');
+  const lines=[...ok.map(n=>`python tools/audiobook/run_audiobook.py approve --voice ${n.id} --listened --by "NAME"${n.auto==='FAIL'?' --override-fail':''}`),
+    ...(ok.length?['python tools/audiobook/recover_voices.py']:[]),
+    ...redo.map(n=>`# ${n.id} (${n.role}): re-record — say what to change`)];
+  const left=D.new.length-ok.length-redo.length;
+  if(left)lines.push(`# ${left} voice(s) not decided yet`);
+  document.getElementById('cmds').textContent=lines.join('\n')||'لم تختر بعد.';
+};
+for(const n of D.new)for(const v of['ok','redo']){
+  const el=document.getElementById(v+'-'+n.id);
+  if(dec[n.id]===v)el.checked=true;
+  el.addEventListener('change',()=>{dec[n.id]=v;try{localStorage.setItem(KEY,JSON.stringify(dec))}catch(e){}render()});
+}
+document.addEventListener('play',e=>{for(const a of document.querySelectorAll('audio'))if(a!==e.target)a.pause()},true);
+document.getElementById('copy').addEventListener('click',async()=>{const b=document.getElementById('copy');try{await navigator.clipboard.writeText(document.getElementById('cmds').textContent);b.textContent='نُسخ'}catch(e){b.textContent='انسخ يدويًا'}setTimeout(()=>b.textContent='نسخ',1500)});
+render();
+}
+</script>
+</body>
+</html>

@@ -54,10 +54,10 @@ def classify(ocr_word: str, proposed: str) -> str:
 def find_image(lighton_dir: Path, gemini_dir: Path, page_no: int) -> str | None:
     own = lighton_dir / "pages" / f"p{page_no:03d}.jpg"
     if own.exists():
-        return os.path.relpath(own, start=lighton_dir)
+        return Path(os.path.relpath(own, start=lighton_dir)).as_posix()  # a URL in the page: / on every OS
     gem = gemini_dir / "pages" / f"p{page_no:03d}.jpg"
     if gem.exists():
-        return os.path.relpath(gem, start=lighton_dir)
+        return Path(os.path.relpath(gem, start=lighton_dir)).as_posix()
     return None
 
 
