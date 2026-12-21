@@ -1,0 +1,4 @@
+# narrator reference files are checked by hash (src/pipeline/narrator_profile.py): keep their bytes exact
+config/narrator_reference*/** -text
+*.npy binary
+*.wav binary

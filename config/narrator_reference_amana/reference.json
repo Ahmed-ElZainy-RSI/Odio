@@ -1,0 +1,148 @@
+{
+ "threshold": 0.82,
+ "window_threshold": 0.722,
+ "built_from": [
+  "result\\دار الريادة\\الأمانة"
+ ],
+ "impostors_from": [
+  "result\\دار الريادة\\الأمانة",
+  "result\\audiobook_v1\\دار الريادة\\التسامح\\book",
+  "result\\audiobook_v1\\دار الريادة\\الثقة\\book",
+  "result\\audiobook_v1\\دار الريادة\\الذكاء\\book"
+ ],
+ "model": "speechbrain/spkrec-ecapa-voxceleb",
+ "unit": "12 s chunks / whole takes",
+ "segments": {
+  "الأمانة_p003_narrator-1_00.wav": "4977a9896f8468a2",
+  "الأمانة_p004_narrator-1_01.wav": "5d4b03fde80e92e7",
+  "الأمانة_p005_narrator-1_03.wav": "aabe723d0d4d515d",
+  "الأمانة_p006_narrator-1_04.wav": "11c3cc3a36f9f94b",
+  "الأمانة_p007_narrator-1_06.wav": "3a414da1ba249bac",
+  "الأمانة_p008_narrator-1_08.wav": "01ec2879cd374fd4",
+  "الأمانة_p009_narrator-2_00.wav": "6f944eb056941c78",
+  "الأمانة_p009_narrator-2_01.wav": "a78eb6e83a53c4b6",
+  "الأمانة_p010_narrator-2_03.wav": "a90e03506e574a2f",
+  "الأمانة_p011_narrator-2_04.wav": "4b2868ff1c511cc1",
+  "الأمانة_p012_narrator-2_05.wav": "b6c5a85dea38ee8b",
+  "الأمانة_p013_narrator-2_07.wav": "18803bd74ef58d4e",
+  "الأمانة_p014_narrator-2_08.wav": "8702a40e68d67b29",
+  "الأمانة_p015_narrator-2_09.wav": "8a17cb7a1bee8361",
+  "الأمانة_p016_narrator-3_00.wav": "20c7d033c8609e41",
+  "الأمانة_p016_narrator-3_01.wav": "767bf087f0e512f0",
+  "الأمانة_p017_narrator-3_03.wav": "7db9541f7f8a5866",
+  "الأمانة_p018_narrator-3_04.wav": "737d1e2dffb29629",
+  "الأمانة_p018_narrator-3_05.wav": "8b83e1ab991cd90d",
+  "الأمانة_p019_narrator-3_06.wav": "4e94c34c67f61467",
+  "الأمانة_p020_narrator-3_07.wav": "d9834a78e2b8c1a3",
+  "الأمانة_p021_narrator-3_09.wav": "00e1cf19a7f50add",
+  "الأمانة_p022_narrator-4_01.wav": "1fbc2419e90bf626",
+  "الأمانة_p023_narrator-4_05.wav": "1c434bad6f71edb4",
+  "الأمانة_p024_narrator-4_06.wav": "ed66b0cabe40790e",
+  "الأمانة_p024_narrator-4_07.wav": "67cca6784251a017",
+  "الأمانة_p025_narrator-4_09.wav": "0b55f924fd02fab7",
+  "الأمانة_p026_narrator-4_12.wav": "77600560be147d26"
+ },
+ "window_calibration": {
+  "threshold": 0.722,
+  "frr": 0.0,
+  "far": 0.01694915254237288,
+  "genuine": {
+   "n": 27,
+   "min": 0.7220243811607361,
+   "p05": 0.7238208651542664,
+   "median": 0.8078342080116272
+  },
+  "impostor": {
+   "n": 59,
+   "max": 0.7300986647605896,
+   "p95": 0.6823806941509246,
+   "median": 0.39733561873435974
+  },
+  "separated": false
+ },
+ "take_calibration": {
+  "threshold": 0.7787,
+  "frr": 0.0,
+  "far": 0.0,
+  "genuine": {
+   "n": 4,
+   "min": 0.8269767165184021,
+   "p05": 0.8323044687509537,
+   "median": 0.8750168681144714
+  },
+  "impostor": {
+   "n": 26,
+   "max": 0.7304974794387817,
+   "p95": 0.7020493298768997,
+   "median": 0.4293638616800308
+  },
+  "separated": true
+ },
+ "genuine_take_scores": {
+  "الأمانة/narrator-1": 0.827,
+  "الأمانة/narrator-2": 0.8625,
+  "الأمانة/narrator-3": 0.9087,
+  "الأمانة/narrator-4": 0.8875
+ },
+ "impostor_take_scores_by_voice": {
+  "teacher": [
+   0.407,
+   0.473,
+   0.499
+  ],
+  "boy": [
+   0.424,
+   0.349,
+   0.357,
+   0.442
+  ],
+  "boy2": [
+   0.417,
+   0.358,
+   0.34
+  ],
+  "mother": [
+   0.381,
+   0.472,
+   0.389,
+   0.438
+  ],
+  "man": [
+   0.434,
+   0.504,
+   0.493,
+   0.584
+  ],
+  "man2": [
+   0.73,
+   0.627,
+   0.694
+  ],
+  "girl": [
+   0.328
+  ],
+  "little_girl": [
+   0.257,
+   0.386
+  ],
+  "man3": [
+   0.303,
+   0.705
+  ]
+ },
+ "min_segment_s": 4.0,
+ "window_s": 12.0,
+ "hop_s": 6.0,
+ "accept": {
+  "rate_wps": [
+   1.13,
+   1.45
+  ],
+  "f0_hz": [
+   123.1,
+   155.3
+  ],
+  "from": "min/max over the reference books' raw narrator takes, measured as a new take is (speaker_id.judge_pcm: Whisper words / take seconds, median f0)"
+ },
+ "take_threshold_rule": "max(calibrated 0.7787, 0.82): at least the weakest reference take"
+}
