@@ -1,0 +1,72 @@
+{
+ "_about": "Casting decisions made after reading the story (2026-12-11), for characters whose detected role (characters/characters.json) is not precise enough to pick a voice. Keyed by book, then by the character id of characters.json. Only the fields given replace the detected ones. src/pipeline/casting.py reads this file; the detection output itself is never edited.",
+ "الثقة": {
+  "adult_61ada5": {
+   "name": "بَكْرِي",
+   "class": "TEACHER/male",
+   "reason": "السيد بكري يدعو للسباق في يوم الرياضة ويشجّع التلاميذ: مدرّب/مدرّس رياضة",
+   "evidence": "p3-p6"
+  },
+  "adult_06e915": {
+   "name": "رَمَضَانُ",
+   "class": "TEACHER/male",
+   "reason": "«أخبر كمال معلم الصف السيد رمضان»",
+   "evidence": "p9"
+  }
+ },
+ "الغضب والجدال": {
+  "adult_311750": {
+   "name": "سَعِيدْ",
+   "class": "TEACHER/male",
+   "reason": "«جاء مدرّس الرسم في تلك اللحظة، السيد سعيد»",
+   "evidence": "p11"
+  }
+ },
+ "الغيرة": {
+  "adult_321eeb": {
+   "name": "نَادِيَّة",
+   "class": "TEACHER/female",
+   "reason": "«الآنسة نادية» تفصل بين التلميذين وتنصحهما: معلّمة (كما الآنسة نادية في «الثقة»)",
+   "evidence": "p11-p12"
+  },
+  "adult_afe023": {
+   "name": "صَلاحُ",
+   "class": "TEACHER/male",
+   "reason": "«السيد صلاح أستاذ الرياضة» — منصوص عليه في الكتاب (تحقق 2026-12-11 من نص القصة كاملة p18–p22)",
+   "evidence": "p18 (نص صريح), p19, p21, p22",
+   "verified": true
+  },
+  "principal_77b10a": {
+   "name": "مُدِيرُ",
+   "class": "ADULT/male",
+   "reason": "مدير المدرسة ومعلم الصف يتكلمان في القصة نفسها: معلم الصف يأخذ صوت المعلم الثابت، والمدير صوت الرجل البالغ",
+   "evidence": "story 5"
+  }
+ },
+ "حسن الخلق": {
+  "uncle_549f01": {
+   "name": "مُنْذِر",
+   "class": "BOY",
+   "reason": "«ابن عمّه منذر»: طفل، ابن عم الأمير كريم، وليس عمًّا",
+   "evidence": "p13"
+  },
+  "tree_2e6d29": {
+   "name": "شجرة الصنوبر",
+   "reason": "الشجرة اللطيفة التي آوت العصفورة: TREE_PRIMARY (دافئة وحكيمة) — 2026-12-11: narrator-first (APPROVED_BASELINE_V1): read by the narrator",
+   "evidence": "p21",
+   "class": "TREE"
+  },
+  "tree_08deec": {
+   "name": "شجرة البلوط",
+   "reason": "ردّت «بوقاحة»: TREE_SECONDARY (حازمة متحفّظة) — 2026-12-11: narrator-first (APPROVED_BASELINE_V1): read by the narrator",
+   "evidence": "p19",
+   "class": "TREE"
+  },
+  "tree_a42d3e": {
+   "name": "شجرة السنديان",
+   "reason": "رفضت خوفًا على جوزاتها: TREE_TERTIARY — 2026-12-11: narrator-first (APPROVED_BASELINE_V1): read by the narrator",
+   "evidence": "p20",
+   "class": "TREE"
+  }
+ }
+}

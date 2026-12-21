@@ -1,0 +1,4 @@
+{
+ "_about": "Pronunciation dictionary for TTS (display text never changes). An entry sets the token's spoken form (`say`) wherever the printed word, without diacritics, equals `written` and the page record has no `say` of its own. Only entries with status \"approved\" are applied; \"proposed\" entries come from the audio QA (src/pipeline/audio_qa.py: words Whisper heard differently) and wait for a person to listen.",
+ "entries": []
+}

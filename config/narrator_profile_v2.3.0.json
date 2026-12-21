@@ -1,0 +1,133 @@
+{
+ "profile_id": "NARRATOR_CONSISTENCY_V2",
+ "version": "2.3.0",
+ "based_on": "APPROVED_BASELINE_V1 (config/production_profile.json, unchanged)",
+ "scope": "narrator only; every character voice keeps APPROVED_BASELINE_V1",
+ "model": "gemini-3.1-flash-tts-preview",
+ "api_version": "v1beta",
+ "model_checked": {
+  "at": "2026-12-12",
+  "how": "the model of APPROVED_BASELINE_V1 (config/production_profile.json)",
+  "price_usd_per_1m": {
+   "input_text": 1.0,
+   "output_audio": 20.0
+  },
+  "fallback": "none: the API's model_version must name this model (tts_gemini.ModelMismatch)"
+ },
+ "voice": {
+  "id": "V001",
+  "name": "Puck"
+ },
+ "language": "ar (Modern Standard Arabic, الفصحى)",
+ "prompts": {
+  "en_master": {
+   "text": "You are the permanent professional male narrator of an Arabic educational children's audiobook series.\n\nSpeak exclusively in clear Modern Standard Arabic.\n\nMaintain the same mature, warm, calm, friendly, and moderately deep vocal identity throughout all recordings.\n\nNever change your perceived age, gender, accent, vocal timbre, or speaker identity.\n\nRead at a consistent, moderate pace, with natural articulation and gentle emotional expression.\n\nDo not imitate characters, exaggerate emotions, shout, whisper, or switch into regional dialects.\n\nRespect Arabic diacritics and grammatical context.\n\nRead every word completely without omissions, repetitions, or additions.\n\nEvery recording should sound like the same professional narrator continuing the same audiobook session.\n\nDo not read the instructions aloud.\n\nText:\n",
+   "sha256": "db6204c14d5b8583bab44048f4c369c2c909746b2e51f1d173cf04ba7e2132fd",
+   "source": "user spec 2026-12-12, section 3"
+  },
+  "ar_master": {
+   "text": "أنت راوٍ عربي محترف ومتخصص في قراءة القصص التربوية والتعليمية للأطفال.\n\nالهوية الصوتية:\n- صوت رجل بالغ، دافئ، هادئ، واثق، ومريح للاستماع.\n- طبقة صوت متوسطة تميل إلى العمق دون مبالغة.\n- صوت بشري طبيعي واحترافي، بعيد عن الأداء الآلي.\n- الحفاظ على نفس البصمة الصوتية في جميع الصفحات والقصص والكتب.\n- عدم تغيير العمر الصوتي أو النبرة الأساسية أو الرنين الصوتي بين التسجيلات.\n\nاللغة والنطق:\n- القراءة باللغة العربية الفصحى المعاصرة فقط.\n- الالتزام بمخارج الحروف العربية الصحيحة.\n- مراعاة التشكيل والحركات والسياق النحوي.\n- عدم استخدام أي لهجة عامية.\n- نطق الكلمات كاملة دون حذف أو تكرار أو تحريف.\n\nأسلوب السرد:\n- سرد قصصي جذاب ومحبب للأطفال.\n- سرعة قراءة متوسطة ومتوازنة وثابتة.\n- وقفات طبيعية بين الجمل والفقرات.\n- التعبير عن المشاعر بلطف دون تغيير الهوية الصوتية.\n- تجنب الصراخ والهمس والمبالغة في التمثيل.\n- قراءة العناوين والعِبر التربوية بنفس صوت الراوي.\n- عدم تقليد أصوات الشخصيات أو الحيوانات.\n\nثبات الصوت — أولوية قصوى:\nيجب أن تبدو جميع التسجيلات وكأنها سُجِّلت بواسطة الراوي نفسه، داخل الاستوديو نفسه، وفي جلسة تسجيل واحدة متصلة.\n\nحافظ على نفس الهوية الصوتية، والرنين، ووضوح النطق، وسرعة القراءة، ومستوى الطاقة من بداية الكتاب حتى نهايته.\n\nاقرأ النص المقدم فقط، ولا تقرأ هذه التعليمات بصوت مسموع.\n\nالنص:\n",
+   "sha256": "3d12515f1d452c1d59a812e033962e4820d61772a99472833fb58d5a5518acfd",
+   "source": "user message 2026-12-12 (Arabic)"
+  },
+  "puck_fusha": {
+   "text": "You are a professional adult male narrator of Arabic children's books. Read in clear, correct Modern Standard Arabic (الفصحى) only, never a dialect. Pronounce every diacritic exactly as written, including the case endings in connected speech, and stop on a sukun at the end of a sentence. Articulate every letter clearly. Be calm, warm and friendly, at a steady, moderate pace, like a teacher reading a story to children. Speak only the text after the word Text, word for word, and do not speak these instructions.\n\nText:\n",
+   "sha256": "522f419e1dc6f012cbca5f57afde5e302f35912fefea42aae445a857a2b6ee78",
+   "source": "narrator audition 2026-12-12 (tools/audiobook/narrator_audition.py), voice 1 Puck, chosen by the user by ear"
+  }
+ },
+ "active_prompt": "puck_fusha",
+ "generation": {
+  "temperature": null,
+  "seed": "fixed per role (as V1)",
+  "sample_rate": 24000
+ },
+ "segmentation": {
+  "narrator_take_max_chars": 1100,
+  "why": "الأمانة's own narrator takes were 438-1138 chars (79-103 s); longer takes drifted (الذكاء p20-24, up to 1484 chars / 125 s)"
+ },
+ "identity": {
+  "reference": "config/narrator_reference_amana/reference.json",
+  "embedding_model": "speechbrain/spkrec-ecapa-voxceleb",
+  "take_threshold": 0.82,
+  "window_threshold": 0.722,
+  "window_s": 12.0,
+  "min_segment_s": 4.0,
+  "calibration": {
+   "take": {
+    "threshold": 0.7787,
+    "frr": 0.0,
+    "far": 0.0,
+    "genuine": {
+     "n": 4,
+     "min": 0.8269767165184021,
+     "p05": 0.8323044687509537,
+     "median": 0.8750168681144714
+    },
+    "impostor": {
+     "n": 26,
+     "max": 0.7304974794387817,
+     "p95": 0.7020493298768997,
+     "median": 0.4293638616800308
+    },
+    "separated": true
+   },
+   "window": {
+    "threshold": 0.722,
+    "frr": 0.0,
+    "far": 0.01694915254237288,
+    "genuine": {
+     "n": 27,
+     "min": 0.7220243811607361,
+     "p05": 0.7238208651542664,
+     "median": 0.8078342080116272
+    },
+    "impostor": {
+     "n": 59,
+     "max": 0.7300986647605896,
+     "p95": 0.6823806941509246,
+     "median": 0.39733561873435974
+    },
+    "separated": false
+   }
+  },
+  "accept": {
+   "rate_wps": [
+    1.13,
+    1.45
+   ],
+   "f0_hz": [
+    123.1,
+    155.3
+   ],
+   "from": "min/max over the reference books' raw narrator takes, measured as a new take is (speaker_id.judge_pcm: Whisper words / take seconds, median f0)"
+  },
+  "max_paid_tries": 2,
+  "keep": "the best identity score; an unresolved failure is flagged",
+  "pitch_shifting": "never",
+  "reference_sha256": {
+   "reference.json": "27bac859ebd0dc0a430b348fe1287c7fceec8a2243f7c3548e668c6321e7a98c",
+   "reference.npy": "5321699c5a4cb08e65a0acd887244bc33216236ebc6b98946eb7edff62a75956"
+  }
+ },
+ "reference_audio_conditioning": {
+  "supported_for_this_use": false,
+  "why": "the Gemini API's replicated_voice_config clones a voice only with recorded consent audio of the voice's owner; Puck is a Google prebuilt voice, so the approved narrator samples are used for validation (speaker embeddings), not sent to the model"
+ },
+ "cache_key_fields": [
+  "model",
+  "voice",
+  "prompt sha256",
+  "normalised text",
+  "seed",
+  "temperature",
+  "profile version"
+ ],
+ "config_sha256": "c3498b3542351f33686ba322007e66ed6e4bc57649d614f194bcb78d37df67d4",
+ "approval": {
+  "approved": true,
+  "by": "user (chat)",
+  "at": "2026-12-12",
+  "note": "2.3.0: Puck + the Fusha narrator prompt of the 2026-12-12 audition, chosen by the user by ear (voice 1); seed 576983389; takes <= 1100 chars; no identity gate (the user judges by ear); for الثقة, التسامح, الذكاء in result/audiobook_v1/voice"
+ }
+}

@@ -1,0 +1,55 @@
+{
+ "_about": "Who speaks each collective line (kind 'group' in characters/dialogues.json), decided 2026-12-11 after reading the page. Rule from the user: a collective line takes the approved voice of one of the characters actually saying it, never the narrator. 'char_id' = take that character's cast voice; 'voice_id' = a fixed registry voice when the speakers are not detected characters. src/pipeline/audiobook.py reads this file and refuses a group line that has no entry here.",
+ "الأمانة": {
+  "s0043": {
+   "voice_id": "V003",
+   "speakers": "عمر ومهند",
+   "reason": "«صرخا»: the two boys; the approved recording already speaks it with Leda (V003)",
+   "evidence": "p20"
+  },
+  "s0048": {
+   "voice_id": "V003",
+   "speakers": "عمر ومهند",
+   "reason": "«كذب عمر ومهند»: the two boys; approved recording uses Leda (V003)",
+   "evidence": "p21"
+  }
+ },
+ "التسامح": {
+  "s0067": {
+   "char_id": "child_5df3fd",
+   "speakers": "نبيل وأمير",
+   "reason": "«أتى الولدان للعم راضي … أدرك الوالدان خطأهما وتعانقا قائلين»: the two boys (الوالدان is a misprint of الولدان, the uncle speaks to the boys); voice of نبيل, who speaks first in the story",
+   "evidence": "p25"
+  }
+ },
+ "الثقة": {
+  "s0037": {
+   "voice_id": "V006",
+   "speakers": "جنى وآية",
+   "reason": "«جنى وآية … قالتا بآن واحد»: two girls not detected as characters; V006 (approved girl voice) because رضوى in the same story has V004",
+   "evidence": "p13"
+  }
+ },
+ "الذكاء": {
+  "s0008": {
+   "char_id": "servant_88cb58",
+   "speakers": "الخدم",
+   "reason": "«ذهبوا للملك وقالوا»: the servants; voice of «أحد الخدم», the servant who speaks in the story",
+   "evidence": "p6"
+  },
+  "s0049": {
+   "char_id": "mother_08fe28",
+   "speakers": "والدا بيتر",
+   "reason": "«سمع والداه كل شيء، فقالا»: both parents; voice of the mother, the parent who speaks in the story",
+   "evidence": "p16"
+  }
+ },
+ "الغضب والجدال": {
+  "s0003": {
+   "char_id": "child_0d497b",
+   "speakers": "محمد ونادر",
+   "reason": "«محمد ونادر … قالا لبعضهما»: the two boys; voice of محمد",
+   "evidence": "p3"
+  }
+ }
+}

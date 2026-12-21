@@ -1,0 +1,219 @@
+{
+ "profile": "APPROVED_BASELINE_V1",
+ "approved": "2026-12-11, by the user after listening to the complete التسامح (narrator-first pilot)",
+ "change_rule": "Any change to a voice, prompt, model or setting below needs the user's explicit approval: write APPROVED_BASELINE_V2, never edit V1.",
+ "tts": {
+  "provider": "gemini",
+  "model": "gemini-3.1-flash-tts-preview",
+  "sample_rate": 24000,
+  "temperature": null,
+  "seed": "pipeline.run_speak_cast.role_seed (fixed per role and voice)"
+ },
+ "voices": {
+  "V001": {
+   "cast_role": "narrator",
+   "provider_voice": "Puck",
+   "prompt": "You are a professional male storyteller reading a children's story in Arabic. Be warm, lively and captivating, with expressive pacing, so children are eager to hear what happens next. Pronounce the diacritics exactly as written. Speak only the text after the word Text, word for word, and do not speak these instructions.\n\nText:\n",
+   "source": "التسامح pilot, approved by listening 2026-12-11",
+   "prompt_sha256": "35944a35f68f9ef17aa40dcbced3aa32f0f2417add2b20eda748071c402b2a39"
+  },
+  "V002": {
+   "cast_role": "mother",
+   "provider_voice": "Achernar",
+   "prompt": "You are a warm, loving Arab mother in her thirties talking to her child in a children's story. Soft, tender, caring, a little slower, clearly a woman's voice. Pronounce the diacritics exactly as written. Speak only the text after the word Text, word for word, and do not speak these instructions.\n\nText:\n",
+   "source": "التسامح pilot, approved by listening 2026-12-11",
+   "prompt_sha256": "a90fcc0bccb8f5f3c0ae3c11a1ae40162e73d48b305e7d7af758536c08d64ba7"
+  },
+  "V003": {
+   "cast_role": "boy",
+   "provider_voice": "Leda",
+   "prompt": "You are a real eight-year-old Arab boy, not an adult imitating a child. Speak with a small, high, light child's voice, quick and natural, a little breathless and excited, the way a young boy really talks. Pronounce the diacritics exactly as written. Speak only the text after the word Text, word for word, and do not speak these instructions.\n\nText:\n",
+   "source": "التسامح pilot, approved by listening 2026-12-11",
+   "prompt_sha256": "dcc3b8fe2a7770a5cddaf1abae28ac1271dfc0315679cd38fa9faa6f9b3c9fa5"
+  },
+  "V004": {
+   "cast_role": "little_girl",
+   "provider_voice": "Laomedeia",
+   "prompt": "You are playing a cheerful six-year-old Arab girl in a children's story. Use a small, high, excited childlike voice. Pronounce the diacritics exactly as written. Speak only the text after the word Text, word for word, and do not speak these instructions.\n\nText:\n",
+   "source": "التسامح pilot, approved by listening 2026-12-11",
+   "prompt_sha256": "65b145aa4fa34b18e379bbabcad8c1c40c42a9e0f9aabc1a8df5fbacdf93f78d"
+  },
+  "V005": {
+   "cast_role": "boy2",
+   "provider_voice": "Zephyr",
+   "prompt": "You are a real ten-year-old Arab boy, not an adult imitating a child. Speak with a small, high, light child's voice, quick and natural, a little breathless and excited, the way a young boy really talks. Pronounce the diacritics exactly as written. Speak only the text after the word Text, word for word, and do not speak these instructions.\n\nText:\n",
+   "source": "التسامح pilot, approved by listening 2026-12-11",
+   "prompt_sha256": "dcbba736cfaf76c4723abf5dc15b9c434ddb0068c388e7877c0881f9ffd6ea84"
+  },
+  "V006": {
+   "cast_role": "girl",
+   "provider_voice": "Autonoe",
+   "prompt": "You are playing a kind thirteen-year-old Arab girl in a children's story, the big sister. Sound bright and friendly. Pronounce the diacritics exactly as written. Speak only the text after the word Text, word for word, and do not speak these instructions.\n\nText:\n",
+   "source": "التسامح pilot, approved by listening 2026-12-11",
+   "prompt_sha256": "2afc9270b7b04c4656f02ebd04a5f7f2f2f7b5ef3bd2380d1595917769c5bf05"
+  },
+  "V012": {
+   "cast_role": "man",
+   "provider_voice": "Charon",
+   "prompt": "You are playing a kind, generous, wealthy older gentleman in a children's story. Sound warm and grateful. Pronounce the diacritics exactly as written. Speak only the text after the word Text, word for word, and do not speak these instructions.\n\nText:\n",
+   "source": "التسامح pilot, approved by listening 2026-12-11",
+   "prompt_sha256": "2eaafa2e79da639e1d2316c3d7dbe9762f1116a508c41451066e92de506b5305"
+  },
+  "V008": {
+   "cast_role": "man2",
+   "provider_voice": "Alnilam",
+   "prompt": "You are playing a firm but fair male teacher in a children's story. Sound clear and serious. Pronounce the diacritics exactly as written. Speak only the text after the word Text, word for word, and do not speak these instructions.\n\nText:\n",
+   "source": "الأمانة golden recording (approved); used only when a story needs another adult voice",
+   "prompt_sha256": "39e2ea46dea851f279a0a1de7c570201b7331f5615817eec186e35323fa3b80a"
+  },
+  "V009": {
+   "cast_role": "teacher",
+   "provider_voice": "Vindemiatrix",
+   "prompt": "You are a kind school teacher talking to two pupils in a children's story. Sound friendly and clear. Pronounce the diacritics exactly as written. Speak only the text after the word Text, word for word, and do not speak these instructions.\n\nText:\n",
+   "source": "الأمانة golden recording (approved); used only when a story needs another adult voice",
+   "prompt_sha256": "644664a5b0df2be53984cd4245452fe8c866c8e5f3588933b75a968740a60e0b"
+  },
+  "V010": {
+   "cast_role": "man3",
+   "provider_voice": "Algenib",
+   "prompt": "You are playing a friendly shopkeeper in a children's story. Sound thoughtful and honest. Pronounce the diacritics exactly as written. Speak only the text after the word Text, word for word, and do not speak these instructions.\n\nText:\n",
+   "source": "الأمانة golden recording (approved); used only when a story needs another adult voice",
+   "prompt_sha256": "6b8cdbbe6f6824be57b36b211041fb8e07ce8d287266ad3d31416c65fac723fe"
+  }
+ },
+ "policy": {
+  "narrator": "V001",
+  "narrator_reads": "everything except direct HUMAN speech: titles, contents, narration, attribution («قال…»), indirect speech, morals",
+  "non_human": "read by the narrator (animals, birds, trees, wind, objects): their class chain is [V001]",
+  "collective_speech": "the voice of one participant (config/group_speakers.json)",
+  "one_voice_per_character": true,
+  "only_approved_voices": true
+ },
+ "class_chain": {
+  "NARRATOR": [
+   "V001"
+  ],
+  "BOY": [
+   "V003",
+   "V005"
+  ],
+  "GIRL": [
+   "V004",
+   "V006"
+  ],
+  "MOTHER": [
+   "V002",
+   "V009"
+  ],
+  "FATHER": [
+   "V012",
+   "V010"
+  ],
+  "ADULT/male": [
+   "V012",
+   "V010",
+   "V008"
+  ],
+  "ADULT/female": [
+   "V009",
+   "V002"
+  ],
+  "TEACHER/male": [
+   "V008",
+   "V012",
+   "V010"
+  ],
+  "TEACHER/female": [
+   "V009",
+   "V002"
+  ],
+  "SHOPKEEPER": [
+   "V010",
+   "V012"
+  ],
+  "ELDERLY_MAN": [
+   "V012",
+   "V010"
+  ],
+  "KING": [
+   "V012",
+   "V008"
+  ],
+  "MINISTER": [
+   "V010",
+   "V008"
+  ],
+  "THIEF": [
+   "V010",
+   "V012"
+  ],
+  "BIRD": [
+   "V001"
+  ],
+  "TURTLE": [
+   "V001"
+  ],
+  "TREE": [
+   "V001"
+  ],
+  "WIND": [
+   "V001"
+  ]
+ },
+ "generation": {
+  "one_take_per_character": true,
+  "max_take_chars": 1500,
+  "line_break": "\n\n",
+  "take_hint": "The text is several separate lines of the same character. Pause for a moment after each line. ",
+  "pause_between_speakers_ms": 250,
+  "edge_pad_ms": 60,
+  "max_paid_tries": 2,
+  "voice_reference": "دار الريادة/الأمانة",
+  "voice_reference_roles": [
+   "narrator",
+   "mother",
+   "boy"
+  ],
+  "voice_reference_range": {
+   "narrator": [
+    123,
+    155
+   ]
+  },
+  "pitch_is": "a supporting indicator only; never re-record for pitch alone beyond max_paid_tries"
+ },
+ "pronunciation": {
+  "display": "txt (as printed)",
+  "spoken": "say (TTS-only correction of misprints/diacritics), checked against the page image",
+  "contents_page": "title first, then its page range (run_books.toc_in_reading_order)"
+ },
+ "page_boundaries": {
+  "lead_ms": 150,
+  "tail_ms": 700,
+  "min_lead_ms": 80,
+  "min_tail_ms": 400,
+  "validation": "pipeline.page_boundary.check_book: local Whisper re-listens to the real page audio (first/last words, neighbours, edge silence)"
+ },
+ "loudness": {
+  "method": "one constant gain per take so its median speech loudness equals the narrator's median",
+  "peak_max": 0.95,
+  "ramp_ms": 20
+ },
+ "sync": {
+  "aligner": "faster-whisper small (local)",
+  "fuzzy_reanchor_ratio": 0.6,
+  "numbers": "«2 - 6» = «إثنان إلى ستة»",
+  "repair": "pipeline.timing_repair"
+ },
+ "reader": {
+  "builder": "pipeline.build_reader (unchanged UI)",
+  "images": "embedded, 1400 px",
+  "audio": "embedded MP3 64 kbit/s mono 24 kHz",
+  "page_turn": "on audio 'ended' + 450 ms"
+ },
+ "cost": {
+  "ledger": "result/audiobook_v1/spend_ledger.json",
+  "cap_usd": 1.0,
+  "reuse_cached_takes": true
+ }
+}

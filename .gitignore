@@ -261,3 +261,7 @@ work/*/pages/
 /التحسين/code/
 usage.jsonl
 spend_ledger.json
+
+# the pipeline config is code (2026-12-21)
+!config/*.json
+!config/character_prompts/*.json
