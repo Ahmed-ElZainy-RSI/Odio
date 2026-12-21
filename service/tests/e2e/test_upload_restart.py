@@ -202,3 +202,61 @@ async def test_ocr_checkpoint_and_reconciler(tmp_path, case):
             assert directory.exists() == (case == "missing_ticket")
             assert methods.count("PUT") == {"blank": 0, "repair": 2}.get(case, 1)
             assert methods.count("PATCH") == (2 if case == "repair" else 1)
+
+
+@pytest.mark.parametrize("mode", ["changed_id", "rejected_again", "disabled", "restart"])
+async def test_renewal_safety(tmp_path, mode):
+    from ai_engine.domain.errors import UploadFailedError
+
+    job_id = make_audio_job(page=1).job_id
+    batches = []
+    puts = []
+
+    class PowerLoss(BaseException):
+        pass
+
+    def backend(req):
+        if req.method == "POST":
+            batches.append(json.loads(req.content))
+            assert batches[0] == batches[-1]
+            assert len(batches) <= 2
+            return httpx.Response(
+                200,
+                json={
+                    "files": [
+                        {
+                            "clientRef": "text",
+                            "fileId": "changed"
+                            if mode == "changed_id" and len(batches) == 2
+                            else "same",
+                            "upload": {"url": BACKEND + f"/{len(batches)}", "requiredHeaders": {}},
+                        }
+                    ]
+                },
+            )
+        assert req.method == "PUT" and req.content == b"hello"
+        puts.append(req.url.path)
+        if mode == "restart" and len(puts) == 2:
+            raise PowerLoss()
+        return httpx.Response(200 if len(puts) == 3 else 403)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(backend)) as client:
+
+        def adapter():
+            return BackendV2(
+                BACKEND, client, "out", tmp_path, RetryPolicy(), upload_renewal=mode != "disabled"
+            )
+
+        data = {ArtifactType.TEXT: ArtifactDescriptor(ArtifactType.TEXT, b"hello", "p001.txt")}
+        if mode == "restart":
+            with pytest.raises(PowerLoss):
+                await adapter().upload_batch(job_id, data)
+            assert await adapter().resume_upload(job_id, audio=False) == {ArtifactType.TEXT: "same"}
+            assert puts == ["/1", "/2", "/2"]
+        else:
+            with pytest.raises(
+                UploadFailedError, match="changed fileId" if mode == "changed_id" else "403"
+            ):
+                await adapter().upload_batch(job_id, data)
+            assert puts == (["/1", "/2"] if mode == "rejected_again" else ["/1"])
+        assert len(batches) == (1 if mode == "disabled" else 2)

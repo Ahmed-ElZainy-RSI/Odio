@@ -33,10 +33,13 @@ def headers(secret, method, path, body, age=0):
 
 
 @pytest.mark.parametrize("case", ["text", "empty", "audio", "invalid"])
-async def test_v2(tmp_path, case):
+@pytest.mark.parametrize("extensions", [False, True])
+async def test_v2(tmp_path, case, extensions):
     config = make_settings(tmp_path).model_dump()
     config.update(
         backend_contract_v2=True,
+        backend_v2_diagnostics=extensions,
+        backend_v2_upload_renewal=extensions,
         backend_to_ai_secret="in",
         ai_to_backend_secret="out",
         ocr_engine="auto",
@@ -105,6 +108,7 @@ async def test_v2(tmp_path, case):
     reports = []
     batches = []
     calls = []
+    signed_reports = []
 
     class Ocr:
         def extract_page(self, *, page_image, pdf_path, page_number):
@@ -126,6 +130,15 @@ async def test_v2(tmp_path, case):
                 )
                 assert req.headers["Content-Type"] == entry["contentType"]
                 puts.append((target, req.content))
+                if (
+                    extensions
+                    and len(batches) == 1
+                    and (target == "/text" or (reports and target == "/timing"))
+                ):
+                    return httpx.Response(403)
+                if len(batches) > 1:
+                    assert req.headers["x-renewed"] == "yes"
+                    assert req.url.query == b"fresh"
                 return httpx.Response(200)
             if target == "/source":
                 return httpx.Response(403)
@@ -159,7 +172,11 @@ async def test_v2(tmp_path, case):
         if target == "/api/files/initialize-upload/batch":
             assert req.method == "POST" and set(body) == {"jobId", "files"}
             entries = {f["clientRef"]: f for f in body["files"]}
-            assert set(entries) == ({"audio", "timing"} if audio else {"text"})
+            if batches:
+                assert extensions and len(batches) == 1
+                assert body["files"] == [batches[0]["files"][-1]]
+            else:
+                assert set(entries) == ({"audio", "timing"} if audio else {"text"})
             for ref, entry in entries.items():
                 assert set(entry) == {"clientRef", "fileName", "contentType", "sizeInBytes"}
                 assert entry["fileName"].endswith(
@@ -181,9 +198,10 @@ async def test_v2(tmp_path, case):
                             "clientRef": ref,
                             "fileId": ref,
                             "upload": {
-                                "url": BACKEND + "/" + ref,
+                                "url": BACKEND + "/" + ref + ("?fresh" if len(batches) > 1 else ""),
                                 "requiredHeaders": {
                                     "x-ticket": ref,
+                                    **({"x-renewed": "yes"} if len(batches) > 1 else {}),
                                     "Content-Length": str(entries[ref]["sizeInBytes"]),
                                     "Content-Type": entries[ref]["contentType"],
                                 },
@@ -195,6 +213,29 @@ async def test_v2(tmp_path, case):
             )
         assert req.method == "PATCH"
         assert target == f"/api/jobs/{job_id}/" + ("failed" if case == "invalid" else "completed")
+        signed_reports.append(req.content)
+        if extensions:
+            info = body.pop("diagnostics")
+            assert info["historyPath"] == f"/api/jobs/{job_id}/history"
+            assert (
+                info["code"]
+                == {
+                    "invalid": "SOURCE_INVALID",
+                    "empty": "EMPTY_PAGE",
+                    "text": "OCR_COMPLETED",
+                    "audio": "AUDIO_COMPLETED",
+                }[case]
+            )
+            assert info["reason"]
+            assert info["durationMs"] >= 0 and info["attempt"] == 1
+            if case != "invalid":
+                assert info["wordCount"] == (0 if case == "empty" else len(ARABIC_TEXT.split()))
+            else:
+                assert info["stage"] == "ocr"
+            if audio:
+                assert info["audioDurationMs"] > 0
+            if case == "invalid":
+                assert info["reason"] == body["reason"] and info["retryable"] is False
         reports.append(body)
         if audio and len(reports) == 1:
             return httpx.Response(
@@ -216,7 +257,11 @@ async def test_v2(tmp_path, case):
         )
         await worker.run_job(job)
     assert reports and not await store.pending_callbacks(limit=100)
-    assert len(batches) == int(case in ("audio", "text"))
+    assert len(set(signed_reports)) == 1
+    assert len(batches) == int(case in ("audio", "text")) * (1 + extensions)
+    if extensions and puts:
+        assert puts[-1] == puts[-2]
+        puts.pop()
     assert calls == ([1] if case in ("text", "empty") else [])
     if case == "invalid":
         assert set(reports[0]) == {"reason"} and reports[0]["reason"] and not puts
@@ -259,6 +304,10 @@ async def test_v2(tmp_path, case):
     # A new API process can read the same timeline without the worker's in-memory state.
     async with SqliteJobStore(settings.job_store_path) as reopened:
         events = await read_history(settings, reopened, job_id)
+        if extensions and puts:
+            assert [e["stage"] for e in events if e["stage"].startswith("renew_")] == [
+                "renew_timing" if audio else "renew_text"
+            ]
         assert [e["outcome"] for e in events if e["stage"] == "enqueue"][:2] == [
             "accepted",
             "duplicate",

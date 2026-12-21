@@ -29,6 +29,7 @@ from ai_engine.domain.errors import (
 )
 from ai_engine.domain.invariants import audit_completion
 from ai_engine.domain.job import Job
+from ai_engine.observability import history
 from ai_engine.observability.context import bind
 from ai_engine.observability.logging import get_logger
 from ai_engine.observability.metrics import Metrics
@@ -239,7 +240,12 @@ class RunExtractionJob:
     async def _fail_job(self, job: Job, reason: FailureReason) -> JobOutcome:
         """Whole-job failure. No page callbacks are sent -- REQ-CB-05."""
         await self._store.enqueue_callback(
-            CallbackEnvelope(job_id=job.job_id, kind=CallbackKind.JOB_FAILED, reason=reason)
+            CallbackEnvelope(
+                job_id=job.job_id,
+                kind=CallbackKind.JOB_FAILED,
+                reason=reason,
+                measurements=history.summary(reason.code),
+            )
         )
         await self._store.set_job_state(job.job_id, JobState.FAILED, reason=reason)
         log.error("job.failed", error_code=reason.code.value, detail=reason.detail)

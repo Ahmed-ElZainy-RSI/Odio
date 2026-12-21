@@ -18,12 +18,33 @@ log = get_logger(__name__)
 _active: ContextVar[tuple[JobStore, UUID] | None] = ContextVar("history_job", default=None)
 
 
+_worker: ContextVar[tuple[float, int] | None] = ContextVar("worker_start", default=None)
+_failure: ContextVar[HistoryEvent | None] = ContextVar("last_failure", default=None)
+
+
+def summary(error: ErrorCode | None = None, **counts: int) -> dict[str, int | str] | None:
+    """Freeze worker measurements before the outbox starts its own retries."""
+    worker = _worker.get()
+    if worker is None:
+        return None
+    started, attempt = worker
+    data: dict[str, int | str] = {"durationMs": elapsed(started), "attempt": attempt, **counts}
+    event = _failure.get()
+    if error and event and event.code == error.value:
+        data["stage"] = event.stage
+    return data
+
+
 @contextmanager
 def tracking(store: JobStore, job_id: UUID, enabled: bool) -> Iterator[None]:
     token = _active.set((store, job_id) if enabled else None)
+    worker_token = _worker.set(None)
+    failure_token = _failure.set(None)
     try:
         yield
     finally:
+        _worker.reset(worker_token)
+        _failure.reset(failure_token)
         _active.reset(token)
 
 
@@ -45,6 +66,10 @@ async def record(
     event = HistoryEvent(
         stage, outcome, reason, elapsed(started), http_status, request_id, attempt, code
     )
+    if stage == "worker" and outcome == "started":
+        _worker.set((started, attempt or 1))
+    if outcome == "failed" and code:
+        _failure.set(event)
     try:
         await store.append_history(job_id, event)
     except Exception as exc:

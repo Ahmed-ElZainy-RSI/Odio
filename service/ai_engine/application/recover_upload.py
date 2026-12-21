@@ -8,7 +8,7 @@ from ai_engine.domain.callbacks import CallbackEnvelope
 from ai_engine.domain.enums import CallbackKind, JobState, JobType, PageState
 from ai_engine.domain.errors import UploadFailedError
 from ai_engine.domain.job import Job
-from ai_engine.observability.history import record
+from ai_engine.observability.history import record, summary
 from ai_engine.ports.backend import UploadRecovery
 from ai_engine.ports.job_store import JobStore
 
@@ -29,11 +29,16 @@ async def recover_upload(
                 CallbackKind.PAGE_COMPLETED,
                 page_number=1,
                 image_input=not audio,
+                measurements=summary(),
                 artifacts=tuple(ids.items()),
             )
         except UploadFailedError as exc:
             terminal = CallbackEnvelope(
-                job.job_id, CallbackKind.PAGE_FAILED, page_number=1, reason=exc.reason
+                job.job_id,
+                CallbackKind.PAGE_FAILED,
+                page_number=1,
+                reason=exc.reason,
+                measurements=summary(exc.reason.code),
             )
         terminal = (await store.enqueue_callback(terminal)).envelope
 

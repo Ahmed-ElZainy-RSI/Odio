@@ -75,6 +75,8 @@ class Settings(BaseSettings):
     # ── Backend integration (REQ-CFG-01) ─────────────────────────────────────────
     backend_base_url: str = "https://localhost:6060"
     backend_contract_v2: bool = False
+    backend_v2_diagnostics: bool = False
+    backend_v2_upload_renewal: bool = False
     backend_to_ai_secret: SecretStr = SecretStr("")
     ai_to_backend_secret: SecretStr = SecretStr("")
 

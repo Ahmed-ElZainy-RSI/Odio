@@ -62,6 +62,10 @@ def _response_reason(response: httpx.Response, stage: str) -> str:
     }.get(response.status_code, "Unexpected backend status")
 
 
+class _TicketRejected(UploadFailedError):
+    """Storage denied the PUT. The URL may have expired."""
+
+
 class BackendV2:
     def __init__(
         self,
@@ -71,7 +75,12 @@ class BackendV2:
         scratch: Path,
         policy: RetryPolicy,
         store: JobStore | None = None,
+        *,
+        diagnostics: bool = False,
+        upload_renewal: bool = False,
     ):
+        self.diagnostics = diagnostics
+        self.upload_renewal = upload_renewal
         self.store = store
         self.base = base_url.rstrip("/")
         self.client = client
@@ -198,8 +207,37 @@ class BackendV2:
             raise UploadFailedError(
                 f"Storage PUT failed after {exc.attempts} attempts ({exc.last_error})"
             ) from exc
+        if response.status_code in (401, 403) or (
+            response.status_code == 400 and b"<Code>ExpiredToken</Code>" in response.content
+        ):
+            raise _TicketRejected(f"storage returned {response.status_code}")
         if not response.is_success:
             raise UploadFailedError(f"storage returned {response.status_code}")
+
+    async def _upload_ref(
+        self,
+        job_id: UUID,
+        checkpoint: UploadCheckpoint,
+        tickets: dict,
+        done: set[str],
+        ref: str,
+        descriptor: ArtifactDescriptor,
+    ) -> None:
+        try:
+            await self._put(tickets[ref]["upload"], descriptor.payload)
+            return
+        except _TicketRejected:
+            if not self.upload_renewal:
+                raise
+        # One renewal per operation. Never substitute a different file in a recorded callback.
+        async with history.stage(f"renew_{ref}", f"Renewed {ref} upload ticket."):
+            fresh = (await self._initialize(job_id, {ref: descriptor}, renewal=True))[ref]
+            if fresh["fileId"] != tickets[ref]["fileId"]:
+                raise UploadFailedError("renewal changed fileId")
+            await self._check_claim()
+            tickets[ref] = fresh
+            checkpoint.save(tickets, done)
+        await self._put(fresh["upload"], descriptor.payload)
 
     async def upload_batch(
         self, job_id: UUID, descriptors: dict[ArtifactType, ArtifactDescriptor]
@@ -247,14 +285,16 @@ class BackendV2:
             item = tickets[ref]
             if ref not in done:
                 async with history.stage(f"upload_{ref}", f"Uploaded {ref} artifact."):
-                    await self._put(item["upload"], d.payload)
+                    await self._upload_ref(job_id, checkpoint, tickets, done, ref, d)
                 await self._check_claim()
                 done.add(ref)
                 checkpoint.save(tickets, done)
             ids[d.artifact_type] = item["fileId"]
         return ids
 
-    async def _initialize(self, job_id: UUID, refs: dict[str, ArtifactDescriptor]) -> dict:
+    async def _initialize(
+        self, job_id: UUID, refs: dict[str, ArtifactDescriptor], *, renewal: bool = False
+    ) -> dict:
         body = {
             "jobId": str(job_id),
             "files": [
@@ -275,7 +315,9 @@ class BackendV2:
                 body,
                 stage="initialize_upload",
                 job_id=str(job_id),
-                reason="OCR produced text for upload."
+                reason="Storage rejected the PUT. Requesting a replacement upload ticket."
+                if renewal
+                else "OCR produced text for upload."
                 if "text" in refs
                 else "Narration and word timing are ready for upload.",
             )
@@ -332,13 +374,36 @@ class BackendV2:
         else:
             reason = "Narration and timing files were uploaded."
 
+        body = envelope.body()
+        if self.diagnostics:
+            details: dict[str, str | int] = {
+                "stage": suffix,
+                "reason": reason,
+                "historyPath": f"/api/jobs/{envelope.job_id}/history",
+            }
+            if completed:
+                details["code"] = (
+                    "EMPTY_PAGE"
+                    if not envelope.artifacts
+                    else "OCR_COMPLETED"
+                    if envelope.image_input
+                    else "AUDIO_COMPLETED"
+                )
+            else:
+                assert envelope.reason is not None
+                details["code"] = envelope.reason.code.value
+                details["retryable"] = envelope.reason.retryable
+                details["reason"] = body["reason"]
+            details.update(envelope.measurements or {})
+            body["diagnostics"] = details
+
         async def report() -> httpx.Response:
             try:
                 return await self._api(
                     "PATCH",
                     path,
                     ErrorCode.CALLBACK_FAILED,
-                    envelope.body(),
+                    body,
                     stage=suffix,
                     reason=reason,
                     job_id=str(envelope.job_id),
@@ -359,7 +424,7 @@ class BackendV2:
                     raise CallbackFailedError("invalid missing file IDs")
                 checkpoint = UploadCheckpoint(self.spool, envelope.job_id)
                 if checkpoint.progress.exists():
-                    tickets, _ = checkpoint.read()
+                    tickets, done = checkpoint.read()
                     payloads = await asyncio.to_thread(checkpoint.load)
                 else:
                     # Already-enqueued callbacks from the previous release have per-file tickets.
@@ -372,13 +437,13 @@ class BackendV2:
                 for ref in ("text", "audio", "timing"):
                     item = tickets.get(ref)
                     if item and item["fileId"] in missing:
-                        data = (
-                            payloads[ref].payload
-                            if payloads is not None
-                            else (directory / ref).read_bytes()
-                        )
                         async with history.stage(f"repair_{ref}", f"Re-uploaded {ref} artifact."):
-                            await self._put(item["upload"], data)
+                            if payloads is None:
+                                await self._put(item["upload"], (directory / ref).read_bytes())
+                            else:
+                                await self._upload_ref(
+                                    envelope.job_id, checkpoint, tickets, done, ref, payloads[ref]
+                                )
                         missing.remove(item["fileId"])
                 if missing:
                     raise CallbackFailedError("missing local upload ticket")

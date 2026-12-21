@@ -197,6 +197,8 @@ def build_worker(
             settings.scratch_dir,
             policy,
             store=store,
+            diagnostics=settings.backend_v2_diagnostics,
+            upload_renewal=settings.backend_v2_upload_renewal,
         )
         jobs_client = files
     else:

@@ -242,6 +242,7 @@ class RunAudioJob:
             CallbackEnvelope(
                 job_id=job.job_id,
                 kind=CallbackKind.PAGE_COMPLETED,
+                measurements=history.summary(wordCount=len(tokens), audioDurationMs=duration_ms),
                 page_number=page,
                 artifacts=tuple((kind, file_ids[kind]) for kind in ARTIFACT_ORDER[job.job_type]),
             )
@@ -299,6 +300,7 @@ class RunAudioJob:
             CallbackEnvelope(
                 job_id=job.job_id,
                 kind=CallbackKind.PAGE_FAILED,
+                measurements=history.summary(reason.code),
                 page_number=page,
                 reason=reason,
             )

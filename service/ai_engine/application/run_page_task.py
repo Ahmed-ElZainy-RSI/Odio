@@ -228,7 +228,11 @@ class PageTaskExecutor:
                 evidence=[v.evidence for v in verdicts],
             )
         file_ids = await self._upload_in_order(spec, descriptors)
-        return await self._report_completed(spec.job.job_id, spec.page_number, file_ids)
+        if self._image_reader is None:
+            return await self._report_completed(spec.job.job_id, spec.page_number, file_ids)
+        text = descriptors.get(ArtifactType.TEXT)
+        words = len(text.payload.split()) if text else 0
+        return await self._report_completed(spec.job.job_id, spec.page_number, file_ids, words)
 
     def _produce(
         self, spec: PageTaskSpec, verdicts: list | None = None
@@ -366,7 +370,7 @@ class PageTaskExecutor:
         return file_ids
 
     async def _report_completed(
-        self, job_id: UUID, page: int, file_ids: dict[ArtifactType, str]
+        self, job_id: UUID, page: int, file_ids: dict[ArtifactType, str], words: int = 0
     ) -> PageOutcome:
         await self._store.set_page_state(job_id, page, PageState.ARTIFACTS_UPLOADED)
         job = await self._store.get(job_id)
@@ -378,6 +382,7 @@ class PageTaskExecutor:
                 job_id=job_id,
                 kind=CallbackKind.PAGE_COMPLETED,
                 image_input=self._image_reader is not None,
+                measurements=history.summary(wordCount=words),
                 page_number=page,
                 artifacts=tuple((kind, file_ids[kind]) for kind in ordered),
             )
@@ -414,6 +419,7 @@ class PageTaskExecutor:
             CallbackEnvelope(
                 job_id=job_id,
                 kind=CallbackKind.PAGE_FAILED,
+                measurements=history.summary(reason.code),
                 page_number=page,
                 reason=reason,
             )
