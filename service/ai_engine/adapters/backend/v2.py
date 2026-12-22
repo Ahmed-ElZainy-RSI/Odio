@@ -68,7 +68,7 @@ def _response_reason(response: httpx.Response, stage: str) -> str:
     }.get(response.status_code, "Unexpected backend status")
 
 
-def failure_action(code: ErrorCode, cause: str | int | None, status: str | int | None) -> str:
+def failure_action(code: ErrorCode, cause: object, status: object) -> str:
     """Advice for a terminal job. The engine never resubmits it automatically."""
     if cause == "IMAGE_TOO_LARGE":
         return "RESIZE_IMAGE"
@@ -418,7 +418,7 @@ class BackendV2:
 
         body = envelope.body()
         if self.diagnostics:
-            details: dict[str, str | int] = {
+            details: dict[str, str | int | dict] = {
                 "stage": suffix,
                 "reason": reason,
                 "historyPath": f"/api/jobs/{envelope.job_id}/history",

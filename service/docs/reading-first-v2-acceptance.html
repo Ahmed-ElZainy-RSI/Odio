@@ -44,7 +44,18 @@ body{margin:3rem auto;padding:0 5%;max-width:780px;font:16px/1.5 system-ui;color
 <p>As agreed, the existing batch endpoint handles renewal. For an expired timing URL, the AI resends only the timing entry to <code>POST /api/files/initialize-upload/batch</code> with the original jobId, clientRef, fileName, contentType and sizeInBytes. Confirm the same fileId, fresh URL and requiredHeaders, with audio left intact. Please specify ticket lifetime, replay window and metadata conflict response.</p>
 <h2>01, 04 and 03 &nbsp; Remaining integration checks</h2>
 <ul><li>01 · Backend owns page identity. Keep both four-field requests. Test identical text on pages 2 and 7 using timing schema 2.0 with no page field and local token IDs starting at w000. Verify highlighting and bookmarks stay on the correct page. Support older 1.0 artifacts during rollout.</li>
-<li>04 · Share representative Arabic PNG/JPEG pages and rendering settings. Agree on orientation, DPI, dimensions, byte limits and false-blank checks.</li>
+<li>04 · Please share representative Arabic pages and current rendering settings, including small diacritics, low contrast, scans and true blanks. Confirm formats and typical file sizes. No new request fields or fixed DPI are required.</li>
 <li>03 · Confirm repeated terminal reports return 200 and provide the exact response for superseded jobs and conflicting results.</li></ul>
+<h2>04 &nbsp; Image handling on the AI side</h2>
+<p>The engine accepts one JPEG or PNG. Current configurable safety defaults are 40 megapixels and 200 MiB. Unchanged files keep their original encoding. The worker applies EXIF orientation and flattens transparency onto white when necessary.</p>
+<p>Quality warnings are advisory. They never classify a page as blank. The signed history and optional callback diagnostics can include an imageQuality object like this example.</p>
+<pre>{
+  "format": "PNG", "ocrFormat": "PNG",
+  "width": 1654, "height": 2339, "sizeInBytes": 1524210,
+  "quality": "WARNING", "warnings": ["LOW_CONTRAST"],
+  "contrastStdDev": 12.4, "sharpness": 0.32,
+  "corrections": ["ORIENTATION_CORRECTED"]
+}</pre>
+<p>Please confirm that tooling can display these optional warnings without automatically rejecting or retrying a page.</p>
 <p><b>Staging test</b> · Expire a timing ticket during missing-file repair. Verify one renewed PUT, unchanged file IDs, identical completion JSON and an accessible signed timeline. Repeat with invalid image input and verify failure details.</p>
 </html>

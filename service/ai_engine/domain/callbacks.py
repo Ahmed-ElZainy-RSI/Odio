@@ -38,7 +38,7 @@ class CallbackEnvelope:
     reason: FailureReason | None = None
 
     image_input: bool = False
-    measurements: dict[str, int | str] | None = None
+    measurements: dict[str, int | str | dict] | None = None
 
     def __post_init__(self) -> None:
         if self.kind in _PAGE_SCOPED and self.page_number is None:

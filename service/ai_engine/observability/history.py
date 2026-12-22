@@ -18,17 +18,25 @@ log = get_logger(__name__)
 _active: ContextVar[tuple[JobStore, UUID] | None] = ContextVar("history_job", default=None)
 
 
+_quality: ContextVar[dict | None] = ContextVar("image_quality", default=None)
 _worker: ContextVar[tuple[float, int] | None] = ContextVar("worker_start", default=None)
 _failure: ContextVar[HistoryEvent | None] = ContextVar("last_failure", default=None)
 
 
-def summary(error: ErrorCode | None = None, **counts: int) -> dict[str, int | str] | None:
+def summary(error: ErrorCode | None = None, **counts: int) -> dict[str, int | str | dict] | None:
     """Freeze worker measurements before the outbox starts its own retries."""
     worker = _worker.get()
     if worker is None:
         return None
     started, attempt = worker
-    data: dict[str, int | str] = {"durationMs": elapsed(started), "attempt": attempt, **counts}
+    data: dict[str, int | str | dict] = {
+        "durationMs": elapsed(started),
+        "attempt": attempt,
+        **counts,
+    }
+    quality = _quality.get()
+    if quality is not None:
+        data["imageQuality"] = quality
     event = _failure.get()
     if error and event and event.code == error.value:
         data["stage"] = event.stage
@@ -38,11 +46,13 @@ def summary(error: ErrorCode | None = None, **counts: int) -> dict[str, int | st
 @contextmanager
 def tracking(store: JobStore, job_id: UUID, enabled: bool) -> Iterator[None]:
     token = _active.set((store, job_id) if enabled else None)
+    quality_token = _quality.set(None)
     worker_token = _worker.set(None)
     failure_token = _failure.set(None)
     try:
         yield
     finally:
+        _quality.reset(quality_token)
         _worker.reset(worker_token)
         _failure.reset(failure_token)
         _active.reset(token)
@@ -60,6 +70,7 @@ async def record(
     code: str | None = None,
     cause_code: str | None = None,
     upstream_http_status: int | None = None,
+    image_quality: dict | None = None,
 ) -> None:
     active = _active.get()
     if active is None:
@@ -76,7 +87,10 @@ async def record(
         code,
         cause_code=cause_code,
         upstream_http_status=upstream_http_status,
+        image_quality=image_quality,
     )
+    if image_quality is not None:
+        _quality.set(image_quality)
     if stage == "worker" and outcome == "started":
         _worker.set((started, attempt or 1))
     if outcome == "failed" and code:

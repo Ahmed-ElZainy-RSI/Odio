@@ -6,7 +6,8 @@ concrete types, which is what lets every layer above it stay testable with fakes
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from functools import partial
 from time import monotonic
 
 import httpx
@@ -15,7 +16,7 @@ from ai_engine.adapters.ai.aligner_whisper import WhisperAligner
 from ai_engine.adapters.ai.cached import CachedOcrEngine, CachedTts
 from ai_engine.adapters.ai.diacritizer_local import LocalDiacritizer
 from ai_engine.adapters.ai.ocr_providers import build_ocr_engine
-from ai_engine.adapters.ai.page_image import read_page_image
+from ai_engine.adapters.ai.page_image import prepare_page_image
 from ai_engine.adapters.ai.renderer_pymupdf import PyMuPdfRenderer
 from ai_engine.adapters.ai.tts import GeminiTts, SyntheticTts
 from ai_engine.adapters.ai.verifier import build_visual_verifier
@@ -224,21 +225,29 @@ def build_worker(
             metrics=metrics,
             policy=policy,
         )
+    source_policy = SourcePolicy(
+        allowed_hosts=tuple(settings.source_url_allowed_hosts),
+        require_https=settings.source_url_require_https,
+        max_bytes=settings.max_source_bytes,
+        # This must default ON. The API's allowlist runs at accept time and checks the
+        # *literal* host; the worker fetches later and over real HTTP, so a hostname
+        # that is on the allowlist but resolves to 169.254.169.254 -- a rebind, a
+        # misconfigured internal zone -- is only caught here. Tests and local runs
+        # against a loopback fake set SOURCE_URL_RESOLVE_AND_CHECK=false.
+        resolve_and_check=settings.source_url_resolve_and_check,
+    )
     fetcher = PresignedSourceFetcher(
-        client=http_client,
-        files=files,
-        policy=SourcePolicy(
-            allowed_hosts=tuple(settings.source_url_allowed_hosts),
-            require_https=settings.source_url_require_https,
-            max_bytes=settings.max_source_bytes,
-            # This must default ON. The API's allowlist runs at accept time and checks the
-            # *literal* host; the worker fetches later and over real HTTP, so a hostname
-            # that is on the allowlist but resolves to 169.254.169.254 -- a rebind, a
-            # misconfigured internal zone -- is only caught here. Tests and local runs
-            # against a loopback fake set SOURCE_URL_RESOLVE_AND_CHECK=false.
-            resolve_and_check=settings.source_url_resolve_and_check,
-        ),
-        retry=policy,
+        client=http_client, files=files, policy=source_policy, retry=policy
+    )
+    image_fetcher = (
+        PresignedSourceFetcher(
+            client=http_client,
+            files=files,
+            policy=replace(source_policy, image_max_bytes=settings.backend_v2_image_max_bytes),
+            retry=policy,
+        )
+        if settings.backend_contract_v2
+        else fetcher
     )
     # The provider budget is shared by both job types: Job A's OCR and Job B's TTS draw
     # on the same free-tier allowances.
@@ -334,7 +343,13 @@ def build_worker(
         store=store,
         renderer=renderer,
         ocr_for=ocr_for,
-        image_reader=read_page_image if settings.backend_contract_v2 else None,
+        image_reader=partial(
+            prepare_page_image,
+            max_pixels=settings.backend_v2_image_max_pixels,
+            max_bytes=settings.backend_v2_image_max_bytes,
+        )
+        if settings.backend_contract_v2
+        else None,
         uploader=files,
         metrics=metrics,
         page_timeout_seconds=float(settings.page_task_timeout_seconds),
@@ -354,7 +369,7 @@ def build_worker(
     )
     extraction = RunExtractionJob(
         store=store,
-        fetcher=fetcher,
+        fetcher=image_fetcher,
         renderer=renderer,
         page_executor=page_executor,
         metrics=metrics,

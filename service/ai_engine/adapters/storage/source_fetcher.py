@@ -25,6 +25,7 @@ import socket
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlparse
+from uuid import uuid4
 
 import httpx
 
@@ -84,6 +85,7 @@ class SourcePolicy:
     require_https: bool = True
     max_bytes: int = 209_715_200
     resolve_and_check: bool = True
+    image_max_bytes: int | None = None
 
 
 def validate_source_url(url: str, policy: SourcePolicy) -> None:
@@ -150,9 +152,36 @@ class PresignedSourceFetcher:
         log.info("source.fetched", file_id=file_id, size_in_bytes=result.size_in_bytes)
         return result
 
+    async def _stream_image(self, url: str, target: Path, limit: int) -> httpx.Response:
+        """Publish only complete, bounded downloads, including after a retry."""
+        async with self._client.stream("GET", url, follow_redirects=False) as response:
+            if not response.is_success:
+                return response
+            partial = target.with_suffix(f".{uuid4().hex}.part")
+            size = 0
+            try:
+                with partial.open("wb") as stream:
+                    async for chunk in response.aiter_bytes():
+                        size += len(chunk)
+                        if size > limit:
+                            raise SourceInvalidError(
+                                f"image exceeds {limit} bytes",
+                                context=FailureContext(
+                                    "IMAGE_TOO_LARGE", response.status_code, "storage.get"
+                                ),
+                            )
+                        stream.write(chunk)
+                partial.replace(target)
+            finally:
+                partial.unlink(missing_ok=True)
+            return response
+
     async def _download(self, url: str, target: Path) -> FetchedSource:
         async def send() -> httpx.Response:
             # Explicit, not inherited from the client's configuration or httpx's default.
+            if self._policy.image_max_bytes is not None:
+                limit = min(self._policy.max_bytes, self._policy.image_max_bytes)
+                return await self._stream_image(url, target, limit)
             return await self._client.get(url, follow_redirects=False)
 
         try:
@@ -185,18 +214,21 @@ class PresignedSourceFetcher:
                 context=FailureContext(status=response.status_code, stage="storage.get"),
             )
 
-        payload = response.content
-        if len(payload) > self._policy.max_bytes:
-            raise SourceInvalidError(
-                f"source is {len(payload)} bytes, exceeding the {self._policy.max_bytes}-byte limit"
-            )
-        if not payload:
+        if self._policy.image_max_bytes is not None:
+            size = target.stat().st_size
+        else:
+            size = len(response.content)
+            if size > self._policy.max_bytes:
+                raise SourceInvalidError(
+                    f"source is {size} bytes, exceeding the {self._policy.max_bytes}-byte limit"
+                )
+            if size:
+                target.write_bytes(response.content)
+        if not size:
             raise SourceInvalidError("source download was empty")
-
-        target.write_bytes(payload)
         return FetchedSource(
             local_path=str(target),
-            size_in_bytes=len(payload),
+            size_in_bytes=size,
             content_type=response.headers.get("content-type"),
         )
 

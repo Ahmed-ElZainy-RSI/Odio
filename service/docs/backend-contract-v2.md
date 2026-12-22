@@ -139,3 +139,25 @@ BACKEND_V2_DIAGNOSTICS defaults to false. Enable it on API and delivery processe
 | V2 API error before acceptance | CHECK_REQUEST or RETRY_REQUEST using the original job ID |
 
 The provider adapter reads typed status values and timeout exceptions. It never infers a status from arbitrary message text. A bare 403 gives UPLOAD_ACCESS_DENIED. Expiration requires an explicit storage indicator. No confidence score is inferred from missing verifier output. In history, httpStatus represents the recorded exchange and upstreamHttpStatus gives context for an internal stage.
+
+## V2 image handling and quality warnings
+
+The four job fields stay unchanged. No DPI, JPEG quality or book metadata is required. The worker reads a single JPEG or PNG, checks the decoded pixel count before loading pixels, and preserves unchanged files byte for byte. EXIF rotation or reflection and compositing transparency over white produce a PNG. Gemini receives the MIME type of the actual bytes. The V1 PDF renderer and the V2 text-to-audio download path are unchanged.
+
+| Worker setting | Default | Effect |
+|---|---:|---|
+| BACKEND_V2_IMAGE_MAX_BYTES | 209715200 | Stop streaming when the smaller of this and MAX_SOURCE_BYTES is exceeded. Discard incomplete downloads. |
+| BACKEND_V2_IMAGE_MAX_PIXELS | 40000000 | Reject larger width × height before OCR. Decoder safety limits also apply. |
+
+These are internal safety defaults. The model provider can impose separate payload limits. Images that cannot be decoded fail as invalid input. No compression, sharpening, denoising or cropping is applied to improve a score.
+
+After successful decoding, the image_quality event includes imageQuality. When BACKEND_V2_DIAGNOSTICS is enabled, the worker also snapshots the object for the signed callback. Measurements may be absent on recovery from an upload checkpoint created before enqueue. The timeline retains previously recorded events. No image content or EXIF fields are recorded.
+
+The report includes format, ocrFormat, original sizeInBytes, corrected width and height, corrections, quality, warnings, contrastStdDev and sharpness when available. Quality warnings are provisional until checked against representative Arabic scans.
+
+- LOW_RESOLUTION means the shorter side is under 800 pixels. Physical DPI is unknown.
+- LOW_CONTRAST means grayscale standard deviation is under 15 on a 0–255 scale.
+- IMAGE_BLURRY means normalized edge variation is below 0.08. The worker uses a grayscale sample up to 1600 pixels per side and a four-neighbor Laplacian. It skips sharpness for nearly flat or tiny samples.
+- MEASUREMENT_UNAVAILABLE marks a sampling failure. Valid decoded content still goes to OCR.
+
+Warnings never cause a rejection, retry, blank result or additional model call. A successful whitespace-only OCR response still produces an empty artifact list. Benchmark false blanks separately before changing this rule.

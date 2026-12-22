@@ -78,3 +78,9 @@ Use the exact encoded request target and transmitted bytes, including whitespace
 ## Assumptions and scope
 
 The four-field examples govern the current implementation. Page identity inside timing files, image limits and upload ticket renewal need joint decisions in [the plan](plan.md). V1 stays available during rollout. Changes to the standalone PDF pipeline, the reader, production credentials and deployment are outside this branch.
+
+## V2 image handling · Dec 22
+
+The AI engine retains the four-field job contract. Preserve PNG and JPEG bytes when the page needs no correction. Send corrected pages losslessly with a matching MIME type. Enforce configurable byte and pixel limits only on the V2 image path. Record advisory resolution, contrast and sharpness measurements in history and optional diagnostics. Warnings must never determine OCR success, page emptiness or audio scheduling. Rendering parameters and false-blank acceptance criteria await representative samples.
+
+See [worker settings and measurement definitions](../../service/docs/backend-contract-v2.md#v2-image-handling-and-quality-warnings).

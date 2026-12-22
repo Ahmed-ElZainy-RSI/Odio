@@ -27,6 +27,7 @@ from typing import Any
 import httpx
 
 from ai_engine.adapters.ai.legacy import LegacyPipelineUnavailable, ensure_legacy_on_path
+from ai_engine.adapters.ai.page_image import PNG_SIGNATURE
 from ai_engine.adapters.ai.provider_failure import provider_failure
 from ai_engine.adapters.http.retry import RetryExhausted, RetryPolicy, send_with_retry
 from ai_engine.domain.errors import (
@@ -176,7 +177,10 @@ class GeminiVisionOcr:
         response = client.models.generate_content(
             model=self.model_id,
             contents=[
-                types.Part.from_bytes(data=page_image, mime_type="image/jpeg"),
+                types.Part.from_bytes(
+                    data=page_image,
+                    mime_type="image/png" if page_image.startswith(PNG_SIGNATURE) else "image/jpeg",
+                ),
                 legacy.PROMPT,
             ],
             config=types.GenerateContentConfig(

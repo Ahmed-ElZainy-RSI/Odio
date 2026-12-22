@@ -479,3 +479,13 @@ async def test_auto_resolves_to_the_free_text_layer_for_a_real_book_that_has_one
             pdf_path=str(SAMPLE_PDF),
         )
     assert isinstance(engine, TextLayerOcr)
+
+
+@pytest.mark.parametrize(
+    ("payload", "mime"), [(b"\x89PNG\r\n\x1a\nbytes", "image/png"), (b"\xff\xd8jpeg", "image/jpeg")]
+)
+def test_gemini_image_format_matches_payload(payload, mime):
+    client = StubGeminiClient(parsed=GEMINI_LINES)
+    gemini(client=client).extract_page(page_image=payload, pdf_path=None, page_number=1)
+    blob = client.calls[0]["contents"][0].inline_data
+    assert blob.data == payload and blob.mime_type == mime

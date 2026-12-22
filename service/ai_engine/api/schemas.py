@@ -132,6 +132,7 @@ class HistoryItem(BaseModel):
     request_id: str | None = Field(serialization_alias="requestId")
     attempt: int | None
     cause_code: str | None = Field(default=None, serialization_alias="causeCode")
+    image_quality: dict | None = Field(default=None, serialization_alias="imageQuality")
     upstream_http_status: int | None = Field(default=None, serialization_alias="upstreamHttpStatus")
 
 

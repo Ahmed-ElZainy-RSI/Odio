@@ -120,7 +120,7 @@ async def test_v2(tmp_path, case, extensions):
 
     class Ocr:
         def extract_page(self, *, page_image, pdf_path, page_number):
-            assert pdf_path is None and page_image.startswith(b"\xff\xd8")
+            assert pdf_path is None and page_image.startswith(b"\x89PNG")
             calls.append(page_number)
             return tokenize(ARABIC_TEXT if case == "text" else "", 1), None
 
@@ -238,6 +238,11 @@ async def test_v2(tmp_path, case, extensions):
                     "audio": "AUDIO_COMPLETED",
                 }[case]
             )
+            if case in ("text", "empty"):
+                assert info["imageQuality"]["warnings"] == ["LOW_RESOLUTION", "LOW_CONTRAST"]
+                assert info["imageQuality"]["ocrFormat"] == "PNG"
+            else:
+                assert "imageQuality" not in info
             assert info["reason"]
             assert info["recommendedAction"] == {
                 "invalid": "CONVERT_IMAGE",
@@ -335,6 +340,16 @@ async def test_v2(tmp_path, case, extensions):
     # A new API process can read the same timeline without the worker's in-memory state.
     async with SqliteJobStore(settings.job_store_path) as reopened:
         events = await read_history(settings, reopened, job_id)
+        inspections = [e["imageQuality"] for e in events if e["stage"] == "image_quality"]
+        if case in ("text", "empty"):
+            assert len(inspections) == 1
+            assert inspections[0]["width"] == 20 and inspections[0]["quality"] == "WARNING"
+            if extensions:
+                assert (
+                    inspections[0] == json.loads(signed_reports[0])["diagnostics"]["imageQuality"]
+                )
+        else:
+            assert not inspections
         if extensions and puts:
             assert [e["stage"] for e in events if e["stage"].startswith("renew_")] == [
                 "renew_timing" if audio else "renew_text"

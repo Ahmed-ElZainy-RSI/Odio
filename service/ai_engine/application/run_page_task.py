@@ -19,6 +19,7 @@ import asyncio
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from time import monotonic
 from uuid import UUID
 
 from ai_engine.application.usage_meter import UsageMeter
@@ -99,7 +100,7 @@ class PageTaskExecutor:
         uploader: ArtifactUploader | BatchUploader,
         metrics: Metrics,
         page_timeout_seconds: float | None = 900.0,
-        image_reader: Callable[[str], bytes] | None = None,
+        image_reader: Callable[[str], tuple[bytes, dict]] | None = None,
         ocr_for: Callable[[str], object] | None = None,
         budget: RateBudget | None = None,
         verifier: object | None = None,
@@ -216,7 +217,20 @@ class PageTaskExecutor:
         try:
             with usage.collecting(page=spec.page_number, stage="extraction") as used:
                 async with history.stage("ocr", "Page recognition finished."):
-                    descriptors = await asyncio.to_thread(self._produce, spec, verdicts)
+                    image = None
+                    if self._image_reader:
+                        started = monotonic()
+                        image, quality = await asyncio.to_thread(
+                            self._image_reader, spec.source_path
+                        )
+                        await history.record(
+                            "image_quality",
+                            "succeeded",
+                            "Image inspected before OCR.",
+                            started,
+                            image_quality=quality,
+                        )
+                    descriptors = await asyncio.to_thread(self._produce, spec, verdicts, image)
         finally:
             if self._meter is not None:
                 await self._meter.save(spec.job, used)
@@ -238,15 +252,12 @@ class PageTaskExecutor:
         )
 
     def _produce(
-        self, spec: PageTaskSpec, verdicts: list | None = None
+        self, spec: PageTaskSpec, verdicts: list | None = None, image: bytes | None = None
     ) -> dict[ArtifactType, ArtifactDescriptor]:
         """Render the page image and build the page text. Both artifacts, in memory."""
         page = spec.page_number
-        image = (
-            self._image_reader(spec.source_path)
-            if self._image_reader
-            else self._renderer.render_page(spec.source_path, page)
-        )  # type: ignore[attr-defined]
+        if image is None:
+            image = self._renderer.render_page(spec.source_path, page)  # type: ignore[attr-defined]
         engine = self.prepare(spec.source_path)
         tokens, _provenance = engine.extract_page(  # type: ignore[attr-defined]
             page_image=image,

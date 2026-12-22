@@ -147,6 +147,8 @@ class Settings(BaseSettings):
     prices_file: Path | None = None
     max_source_bytes: int = 209_715_200  # 200 MB
     max_source_pages: int = 500
+    backend_v2_image_max_pixels: int = Field(default=40_000_000, gt=0)
+    backend_v2_image_max_bytes: int = Field(default=209_715_200, gt=0)
 
     # ── Security: SSRF control (required, not optional) ───────────────────────────
     # `sourceDownloadUrl` is caller-supplied and fetched server-side, so an unrestricted

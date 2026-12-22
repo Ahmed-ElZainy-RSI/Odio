@@ -22,6 +22,7 @@ class HistoryEvent:
     id: int = 0
     cause_code: str | None = None
     upstream_http_status: int | None = None
+    image_quality: dict | None = None
 
     def __post_init__(self) -> None:
         if self.request_id and not re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", self.request_id):
