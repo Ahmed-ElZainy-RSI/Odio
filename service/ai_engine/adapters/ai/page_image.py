@@ -19,6 +19,10 @@ def _measure(page: PillowImage) -> dict:
     from PIL import Image, ImageFilter, ImageStat
 
     width, height = page.size
+    # Do this at full resolution. A thumbnail can erase a tiny word.
+    rgb = page if page.mode == "RGB" else page.convert("RGB")
+    uniform = all(lo == hi and lo >= 240 for lo, hi in rgb.getextrema())
+    del rgb
     sample = page.convert("L")
     sample.thumbnail((1600, 1600), Image.Resampling.LANCZOS)
     contrast = ImageStat.Stat(sample).stddev[0]
@@ -40,6 +44,7 @@ def _measure(page: PillowImage) -> dict:
     return {
         "width": width,
         "height": height,
+        "uniformLight": uniform,
         "contrastStdDev": round(contrast, 2),
         "sharpness": sharpness,
         "quality": "WARNING" if warnings else "OK",

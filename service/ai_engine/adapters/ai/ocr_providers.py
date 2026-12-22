@@ -20,6 +20,7 @@ image. That is a real consequence of a config change, not an implementation deta
 
 from __future__ import annotations
 
+import unicodedata
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -34,6 +35,7 @@ from ai_engine.domain.errors import (
     PROGRAMMING_ERRORS,
     AiInferenceError,
     ErrorCode,
+    FailureContext,
     ModelUnavailableError,
     SourceInvalidError,
 )
@@ -86,6 +88,14 @@ def _records_to_tokens(records: Sequence[dict]) -> list[Token]:
     return tokens
 
 
+def _reading(word: str) -> str:
+    return "".join(
+        c
+        for c in unicodedata.normalize("NFC", word)
+        if c != "ـ" and (c.isalnum() or unicodedata.category(c).startswith("M"))
+    )
+
+
 class GeminiVisionOcr:
     """OCR via Gemini vision. Per-line boxes, subdivided into words."""
 
@@ -101,7 +111,9 @@ class GeminiVisionOcr:
         legacy_repo_root: Path | None = None,
         metrics: Metrics | None = None,
         timeout_seconds: float = 60.0,
+        image_contract: bool = False,
     ) -> None:
+        self.image_contract = image_contract
         self.model_id = model_id
         self._api_key = api_key
         self._client = client
@@ -124,6 +136,17 @@ class GeminiVisionOcr:
     def extract_page(
         self, *, page_image: bytes | None, pdf_path: str | None, page_number: int
     ) -> tuple[Sequence[Token], PageProvenance]:
+        return self._read(page_image, page_number, verification=False)
+
+    def verify_empty(
+        self, *, page_image: bytes, page_number: int
+    ) -> tuple[Sequence[Token], PageProvenance]:
+        """Independent reading with an explicit no-text decision, bypassing primary cache."""
+        return self._read(page_image, page_number, verification=True)
+
+    def _read(
+        self, page_image: bytes | None, page_number: int, *, verification: bool
+    ) -> tuple[Sequence[Token], PageProvenance]:
         if page_image is None:
             raise SourceInvalidError("the Gemini OCR path needs a rendered page image")
 
@@ -134,10 +157,14 @@ class GeminiVisionOcr:
         if self._metrics is not None:
             self._metrics.inc(
                 INFERENCE_CALLS,
-                {"provider": self.name, "model": self.model_id, "stage": "ocr"},
+                {
+                    "provider": self.name,
+                    "model": self.model_id,
+                    "stage": "blank_verification" if verification else "ocr",
+                },
             )
         try:
-            lines = self._request(client, legacy, page_image)
+            lines = self._request(client, legacy, page_image, verification=verification)
         except (AiInferenceError, ModelUnavailableError) as exc:
             self._count_failure(exc)
             raise
@@ -151,8 +178,30 @@ class GeminiVisionOcr:
             self._count_failure(failure)
             raise failure from exc
 
-        records = legacy.lines_to_tokens(lines, page_number, extract.clean_word)
+        extra = {"source": "ocr", "lines": str(len(lines))}
+        if verification and not lines:
+            extra["blank_confirmed"] = "yes"
+        clean = extract.clean_word
+        if self.image_contract or verification:
+            texts = [line["text"].strip() for line in lines]
+            if len(set(texts)) != len(texts):
+                extra["repeated_lines"] = "yes"
+
+            def preserve(raw: str) -> tuple[str, list[str]]:
+                # Legacy cleanup may infer a missing hamza. Keep the printed form in V2.
+                cleaned, fixes = extract.clean_word(raw)
+                if _reading(raw) != _reading(cleaned):
+                    extra["cleanup_changed"] = "yes"
+                    return raw, []
+                return cleaned, fixes
+
+            clean = preserve
+        records = legacy.lines_to_tokens(lines, page_number, clean)
         tokens = _records_to_tokens(records)
+        if (self.image_contract or verification) and lines and not tokens:
+            raise AiInferenceError(
+                "No words survived OCR cleanup", context=FailureContext("OCR_TEXT_LOST")
+            )
         log.info(
             "ocr.extracted",
             stage="ocr",
@@ -167,13 +216,38 @@ class GeminiVisionOcr:
         return tokens, PageProvenance(
             ocr_engine=f"{self.name}:{self.model_id}",
             box_level="line",
-            extra={"source": "ocr", "lines": str(len(lines))},
+            extra=extra,
         )
 
-    def _request(self, client: Any, legacy: Any, page_image: bytes) -> list[dict]:
+    def _request(
+        self, client: Any, legacy: Any, page_image: bytes, *, verification: bool
+    ) -> list[dict]:
         """One structured-output call, returning the model's line records."""
         from google.genai import types  # type: ignore[import-not-found]
 
+        prompt = legacy.PROMPT
+        schema = legacy.SCHEMA
+        options = types.HttpOptions(timeout=int(self._timeout * 1000))
+        if verification:
+            prompt = (
+                "Inspect the entire image, including margins, captions, faint and small print. "
+                "Transcribe readable text in reading order, Arabic right to left. Preserve printed "
+                "letters and marks. Ignore watermarks and standalone page numbers. Return TEXT "
+                "with lines and box_2d [ymin,xmin,ymax,xmax] normalized to 0-1000 when readable. "
+                "Return NO_TEXT with no lines only for a clearly text-free page or illustration. "
+                "Return UNCERTAIN with no lines if any possible reading text is illegible."
+            )
+            schema = types.Schema(
+                type="OBJECT",
+                required=["decision", "lines"],
+                properties={
+                    "decision": types.Schema(type="STRING", enum=["TEXT", "NO_TEXT", "UNCERTAIN"]),
+                    "lines": legacy.SCHEMA,
+                },
+            )
+            options = types.HttpOptions(
+                timeout=int(self._timeout * 1000), retry_options=types.HttpRetryOptions(attempts=1)
+            )
         response = client.models.generate_content(
             model=self.model_id,
             contents=[
@@ -181,17 +255,29 @@ class GeminiVisionOcr:
                     data=page_image,
                     mime_type="image/png" if page_image.startswith(PNG_SIGNATURE) else "image/jpeg",
                 ),
-                legacy.PROMPT,
+                prompt,
             ],
             config=types.GenerateContentConfig(
                 response_mime_type="application/json",
-                response_schema=legacy.SCHEMA,
+                response_schema=schema,
                 temperature=0.0,
-                http_options=types.HttpOptions(timeout=int(self._timeout * 1000)),
+                http_options=options,
             ),
         )
         # recorded before parsing: an unparseable response was still billed (spec 025)
-        usage.record(self.provider, self.model_id, "ocr", images=1, **usage.gemini_units(response))
+        usage.record(
+            self.provider,
+            self.model_id,
+            "blank_verification" if verification else "ocr",
+            images=1,
+            **usage.gemini_units(response),
+        )
+        if self.image_contract or verification:
+            candidates = getattr(response, "candidates", None)
+            if candidates:
+                finish = getattr(candidates[0], "finish_reason", None)
+                if finish is not None and getattr(finish, "value", finish) != "STOP":
+                    raise AiInferenceError("OCR response was incomplete or blocked")
         parsed = getattr(response, "parsed", None)
         if parsed is None:
             import json
@@ -203,8 +289,36 @@ class GeminiVisionOcr:
                 parsed = json.loads(text)
             except ValueError as exc:
                 raise AiInferenceError("OCR provider returned unparseable JSON") from exc
+        if verification:
+            if not isinstance(parsed, dict):
+                raise AiInferenceError("Invalid verification decision")
+            decision, parsed = parsed.get("decision"), parsed.get("lines")
+            if decision == "NO_TEXT" and parsed == []:
+                return []
+            if decision != "TEXT" or not parsed:
+                raise AiInferenceError(
+                    "Text presence remains uncertain",
+                    context=FailureContext("OCR_FALSE_BLANK_SUSPECTED"),
+                )
         if not isinstance(parsed, list):
             raise AiInferenceError("OCR provider returned an unexpected shape")
+        if self.image_contract or verification:
+            for line in parsed:
+                if (
+                    not isinstance(line, dict)
+                    or not isinstance(line.get("text"), str)
+                    or not line["text"].strip()
+                ):
+                    raise AiInferenceError(
+                        "OCR returned an invalid text line", context=FailureContext("OCR_TEXT_LOST")
+                    )
+                box = line.get("box_2d")
+                if (
+                    not isinstance(box, list)
+                    or len(box) != 4
+                    or not all(type(v) is int and 0 <= v <= 1000 for v in box)
+                ):
+                    raise AiInferenceError("OCR returned invalid line geometry")
         return [dict(line) for line in parsed]
 
     def _count_failure(self, exc: Exception) -> None:
@@ -388,6 +502,7 @@ def build_ocr_engine(
         _require_key(key, "GEMINI_API_KEY", "gemini")
         return GeminiVisionOcr(
             model_id=settings.ocr_gemini_model,
+            image_contract=getattr(settings, "backend_contract_v2", False),
             api_key=key,
             legacy_repo_root=legacy_root,
             metrics=metrics,

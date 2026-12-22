@@ -97,3 +97,34 @@ def test_json_output_round_trips(tmp_path, capsys):
     (refs / "p001.txt").write_text("قوس", encoding="utf-8")
     sc.run(work, refs, as_json=True)
     assert json.loads(capsys.readouterr().out)["wer_after"] == 0
+
+
+def test_v2_blank_rates_exclude_failures_and_missing_artifacts(tmp_path):
+    work, refs = tmp_path / "results", tmp_path / "refs"
+    work.mkdir()
+    refs.mkdir()
+    text = {"artifacts": [{"artifactType": "Text", "fileId": "a"}]}
+    blank = {"artifacts": []}
+    for i, result in enumerate([blank, blank, text, text, {"reason": "Failed"}, text], 1):
+        name = f"p{i:03d}"
+        (refs / f"{name}.txt").write_text("" if i in (2, 3) else "كِتاب")
+        if i == 4:
+            result = dict(text, diagnostics={"code": "OCR_RECOVERED"})
+        (work / f"{name}.json").write_text(json.dumps(result))
+        if i in (3, 4):
+            (work / f"{name}.txt").write_text("كِتاب")
+    report = sc.run(work, refs)
+    assert report["false_blank_pages"] == [1] and report["false_blank_rate"] == 0.5
+    assert report["false_text_pages"] == [3] and report["false_text_rate"] == 0.5
+    assert report["reported_recoveries"] == [4]
+    assert report["failed_pages"] == [5] and report["missing_pages"] == [6]
+
+
+def test_blank_only_reference_is_scorable(tmp_path):
+    refs = tmp_path / "refs"
+    refs.mkdir()
+    (refs / "p001.txt").write_text("")
+    (tmp_path / "p001.json").write_text('{"artifacts":[]}')
+    report = sc.run(tmp_path, refs)
+    assert report["false_blank_rate"] is None
+    assert report["false_text_rate"] == 0

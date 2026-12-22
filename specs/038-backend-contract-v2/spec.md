@@ -84,3 +84,9 @@ The four-field examples govern the current implementation. Page identity inside 
 The AI engine retains the four-field job contract. Preserve PNG and JPEG bytes when the page needs no correction. Send corrected pages losslessly with a matching MIME type. Enforce configurable byte and pixel limits only on the V2 image path. Record advisory resolution, contrast and sharpness measurements in history and optional diagnostics. Warnings must never determine OCR success, page emptiness or audio scheduling. Rendering parameters and false-blank acceptance criteria await representative samples.
 
 See [worker settings and measurement definitions](../../service/docs/backend-contract-v2.md#v2-image-handling-and-quality-warnings).
+
+## V2 blank-page and Arabic text safeguards
+
+Only a successfully confirmed empty result may send empty artifacts. Require a uniform light source or a second explicit no-text decision. Default additional model spending to off. Allow at most one independently prompted verification per job with shared scratch. Treat unresolved emptiness and complete text loss as failures. Preserve printed letters and marks during cleanup, keep token order and flag suspicious text. Persist decisions in history and provide optional signed summaries. Score false blanks, false text, failures and missing results separately against human references.
+
+See the [runbook](../../service/docs/backend-contract-v2.md#v2-blank-page-verification) and [integration tests](../../service/tests/e2e/test_v2_blank_verification.py).

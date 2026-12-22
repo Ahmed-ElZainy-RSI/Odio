@@ -22,6 +22,7 @@ from pathlib import Path
 from time import monotonic
 from uuid import UUID
 
+from ai_engine.application.blank_page import recognize_image
 from ai_engine.application.usage_meter import UsageMeter
 from ai_engine.application.verdicts import VerdictRecorder
 from ai_engine.artifacts.text_builder import build_text_artifact
@@ -36,7 +37,9 @@ from ai_engine.domain.enums import (
 from ai_engine.domain.errors import (
     PROGRAMMING_ERRORS,
     AiEngineError,
+    AiInferenceError,
     ErrorCode,
+    FailureContext,
     FailureReason,
     ProcessingTimeoutError,
     RateLimitedError,
@@ -100,6 +103,7 @@ class PageTaskExecutor:
         uploader: ArtifactUploader | BatchUploader,
         metrics: Metrics,
         page_timeout_seconds: float | None = 900.0,
+        blank_verification: bool = False,
         image_reader: Callable[[str], tuple[bytes, dict]] | None = None,
         ocr_for: Callable[[str], object] | None = None,
         budget: RateBudget | None = None,
@@ -111,6 +115,7 @@ class PageTaskExecutor:
     ) -> None:
         self._store = store
         self._image_reader = image_reader
+        self._blank_verification = blank_verification
         self._renderer = renderer
         # `auto` engine selection depends on whether *this* PDF has a text layer, which is
         # only knowable after the source is fetched -- so the engine is resolved per job
@@ -213,6 +218,7 @@ class PageTaskExecutor:
         # Paid calls inside _produce (OCR, verifier) append to this collector from the
         # worker thread; saved even when the stage fails -- a failed call may be billed.
         used: list = []
+        checks: dict = {}
         verdicts: list = []  # filled by _verify in the worker thread
         try:
             with usage.collecting(page=spec.page_number, stage="extraction") as used:
@@ -230,7 +236,20 @@ class PageTaskExecutor:
                             started,
                             image_quality=quality,
                         )
-                    descriptors = await asyncio.to_thread(self._produce, spec, verdicts, image)
+                        tokens, checks = await recognize_image(
+                            engine=engine,
+                            image=image,
+                            page=spec.page_number,
+                            quality=quality,
+                            scratch=spec.scratch_dir,
+                            enabled=self._blank_verification,
+                            budget=self._budget,
+                        )
+                        descriptors = await asyncio.to_thread(
+                            self._build_artifacts, spec, verdicts, image, engine, tokens
+                        )
+                    else:
+                        descriptors = await asyncio.to_thread(self._produce, spec, verdicts)
         finally:
             if self._meter is not None:
                 await self._meter.save(spec.job, used)
@@ -248,7 +267,7 @@ class PageTaskExecutor:
         words = len(text.payload.split()) if text else 0
         reviews = sum(v.status == "REVIEW" for v in verdicts)
         return await self._report_completed(
-            spec.job.job_id, spec.page_number, file_ids, words, reviews
+            spec.job.job_id, spec.page_number, file_ids, words, reviews, checks
         )
 
     def _produce(
@@ -264,12 +283,29 @@ class PageTaskExecutor:
             pdf_path=None if self._image_reader else spec.source_path,
             page_number=page,
         )
+        return self._build_artifacts(spec, verdicts, image, engine, tokens)
+
+    def _build_artifacts(
+        self,
+        spec: PageTaskSpec,
+        verdicts: list | None,
+        image: bytes,
+        engine: object,
+        tokens: Sequence[Token],
+    ) -> dict[ArtifactType, ArtifactDescriptor]:
+        page = spec.page_number
+        if self._image_reader and not tokens:
+            return {}
         tokens = self._verify(spec, engine, image, tokens, verdicts)
         # after verification on purpose: correct letters first, then add marks (constitution I)
         tokens = self._diacritize(tokens, image, page)
         text_artifact = build_text_artifact(tokens, None if self._image_reader else page)
         if self._image_reader:
-            return {ArtifactType.TEXT: text_artifact} if text_artifact.payload.strip() else {}
+            if not text_artifact.payload.strip():
+                raise AiInferenceError(
+                    "Text lost after recognition.", context=FailureContext("OCR_TEXT_LOST")
+                )
+            return {ArtifactType.TEXT: text_artifact}
         image_artifact = ArtifactDescriptor(
             artifact_type=ArtifactType.IMAGE,
             payload=image,
@@ -390,6 +426,7 @@ class PageTaskExecutor:
         file_ids: dict[ArtifactType, str],
         words: int = 0,
         reviews: int = 0,
+        checks: dict | None = None,
     ) -> PageOutcome:
         await self._store.set_page_state(job_id, page, PageState.ARTIFACTS_UPLOADED)
         job = await self._store.get(job_id)
@@ -402,7 +439,9 @@ class PageTaskExecutor:
                 kind=CallbackKind.PAGE_COMPLETED,
                 image_input=self._image_reader is not None,
                 measurements=history.summary(
-                    wordCount=words, **({"reviewCount": reviews} if reviews else {})
+                    ocr_checks=checks,
+                    wordCount=words,
+                    **({"reviewCount": reviews} if reviews else {}),
                 ),
                 page_number=page,
                 artifacts=tuple((kind, file_ids[kind]) for kind in ordered),

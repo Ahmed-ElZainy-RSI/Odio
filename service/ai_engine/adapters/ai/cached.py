@@ -53,7 +53,9 @@ class CachedOcrEngine(_Wrapper):
         return fingerprint(
             provider=self.provider,
             model=self.model_id,
-            operation=f"ocr:{self.name}",
+            operation=f"ocr-v2-guarded:{self.name}"
+            if getattr(self._inner, "image_contract", False)
+            else f"ocr:{self.name}",
             # the page number is part of the result: token ids embed it
             params={"page_image": digest(page_image), "page_number": page_number},
         )
@@ -73,7 +75,7 @@ class CachedOcrEngine(_Wrapper):
         tokens, provenance = self._inner.extract_page(
             page_image=page_image, pdf_path=pdf_path, page_number=page_number
         )
-        if key is not None:
+        if key is not None and (tokens or not getattr(self._inner, "image_contract", False)):
             self._cache.put(key, _encode_ocr(tokens, provenance))
             self._count("ocr", "miss")
         return tokens, provenance

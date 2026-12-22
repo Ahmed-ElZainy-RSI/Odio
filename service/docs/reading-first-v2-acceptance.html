@@ -37,7 +37,7 @@ body{margin:3rem auto;padding:0 5%;max-width:780px;font:16px/1.5 system-ui;color
 <li>Keep using code for the error category. Store optional causeCode and upstreamHttpStatus when available. A timeout may have no HTTP response.</li>
 <li>Use RETRY_NEW_JOB only after a terminal failure, with backoff and a fresh job ID. For submission errors, RETRY_REQUEST means replay the original request with the same job ID. CHECK_REQUEST means correct the request first.</li>
 <li>Handle CONVERT_IMAGE, RESIZE_IMAGE, REPLACE_SOURCE and INVESTIGATE before resubmitting. A changed upload file ID requires investigation.</li>
-<li>NONE means continue the usual success workflow. SKIP_AUDIO applies to blank pages. REVIEW_PAGE is advisory for successful OCR with warningCode OCR_UNCERTAIN and a positive reviewCount from the verifier.</li>
+<li>NONE means continue the usual success workflow. SKIP_AUDIO applies to blank pages. REVIEW_PAGE is advisory for successful OCR with warningCode OCR_UNCERTAIN from the verifier or text checks. A failed job with REVIEW_PAGE needs investigation before resubmission.</li>
 </ul>
 <p>Can support tooling sign GET <code>/api/jobs/{jobId}/history?after=0&amp;limit=50</code> with the backend-to-AI secret and follow nextAfter? Confirm retention and who can view it.</p>
 <h2>02 &nbsp; Renew through the existing batch endpoint</h2>
@@ -57,5 +57,13 @@ body{margin:3rem auto;padding:0 5%;max-width:780px;font:16px/1.5 system-ui;color
   "corrections": ["ORIENTATION_CORRECTED"]
 }</pre>
 <p>Please confirm that tooling can display these optional warnings without automatically rejecting or retrying a page.</p>
+<h2>Blank pages and missed text</h2>
+<p>Only confirmed empty pages complete with <code>artifacts: []</code>. Skip narration for these. With optional secondary verification disabled, an empty reading on a nonuniform image, including an illustration, goes to review.</p>
+<ul>
+<li>Handle OCR_RECOVERED as a normal Text completion.</li>
+<li>Route OCR_FALSE_BLANK_SUSPECTED or OCR_TEXT_LOST on /failed to review. Do not mark the page blank.</li>
+<li>For OCR_VERIFICATION_FAILED, inspect the cause and retry advice. A terminal retry uses a new job ID.</li>
+</ul>
+<p>Please verify these outcomes with a true blank, an illustration, a faint caption and a page containing only a few Arabic words. No additional request fields are needed.</p>
 <p><b>Staging test</b> · Expire a timing ticket during missing-file repair. Verify one renewed PUT, unchanged file IDs, identical completion JSON and an accessible signed timeline. Repeat with invalid image input and verify failure details.</p>
 </html>

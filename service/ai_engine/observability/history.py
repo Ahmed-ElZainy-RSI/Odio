@@ -23,7 +23,9 @@ _worker: ContextVar[tuple[float, int] | None] = ContextVar("worker_start", defau
 _failure: ContextVar[HistoryEvent | None] = ContextVar("last_failure", default=None)
 
 
-def summary(error: ErrorCode | None = None, **counts: int) -> dict[str, int | str | dict] | None:
+def summary(
+    error: ErrorCode | None = None, *, ocr_checks: dict | None = None, **counts: int
+) -> dict[str, int | str | dict] | None:
     """Freeze worker measurements before the outbox starts its own retries."""
     worker = _worker.get()
     if worker is None:
@@ -34,6 +36,8 @@ def summary(error: ErrorCode | None = None, **counts: int) -> dict[str, int | st
         "attempt": attempt,
         **counts,
     }
+    if ocr_checks:
+        data["ocrChecks"] = ocr_checks
     quality = _quality.get()
     if quality is not None:
         data["imageQuality"] = quality

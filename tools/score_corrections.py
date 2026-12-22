@@ -85,6 +85,8 @@ class PageScore:
     missed: list[str] = field(default_factory=list)
     der_after: float | None = None
     der_letters: int = 0
+    output_blank: bool = False
+    recovered: bool = False
 
 
 def score_page(page: int, ref_text: str, record: dict) -> PageScore:
@@ -104,6 +106,8 @@ def score_page(page: int, ref_text: str, record: dict) -> PageScore:
     ids = [i for i, _ in after]
     score = PageScore(
         page=page, ref_words=len(ref),
+        output_blank=not any(text.strip() for _, text in after),
+        recovered=(record.get("diagnostics") or {}).get("code") == "OCR_RECOVERED",
         wer_before=round(wer(before), 4), wer_after=round(wer(after), 4),
         cer_before=round(cer(before), 4), cer_after=round(cer(after), 4),
         caught=[i for i in ids if i in ok_after and i not in ok_before],
@@ -133,6 +137,7 @@ def score_page(page: int, ref_text: str, record: dict) -> PageScore:
 
 def run(work_dir: Path, ref_dir: Path, as_json: bool = False) -> dict:
     pages = []
+    failed, missing = [], []
     for ref_path in sorted(Path(ref_dir).iterdir()):
         m = REF_FILE.match(ref_path.name)
         if not m:
@@ -140,9 +145,26 @@ def run(work_dir: Path, ref_dir: Path, as_json: bool = False) -> dict:
         number = int(m.group(1))
         rec_path = Path(work_dir) / f"p{number:03d}.json"
         if not rec_path.exists():
+            missing.append(number)
             print(f"p{number:03d}: reference but no page record, skipped", file=sys.stderr)
             continue
         record = json.loads(rec_path.read_text(encoding="utf-8"))
+        # V2 exports use the callback and, for successful text, the downloaded artifact.
+        if "reason" in record or record.get("status") == "failed":
+            failed.append(number)
+            continue
+        if "artifacts" in record:
+            if record["artifacts"] == []:
+                record["tokens"] = []
+            elif [a.get("artifactType") for a in record["artifacts"]] == ["Text"]:
+                text_path = rec_path.with_suffix(".txt")
+                if not text_path.exists():
+                    missing.append(number)
+                    continue
+                words = text_path.read_text(encoding="utf-8").split()
+                record["tokens"] = [{"id": f"w{i:03d}", "txt": word} for i, word in enumerate(words)]
+            else:
+                raise ValueError(f"Expected an OCR callback in {rec_path}")
         pages.append(score_page(number, ref_path.read_text(encoding="utf-8"), record))
 
     words = sum(p.ref_words for p in pages)
@@ -151,7 +173,17 @@ def run(work_dir: Path, ref_dir: Path, as_json: bool = False) -> dict:
         return round(sum(getattr(p, attr) * p.ref_words for p in pages) / words, 4) if words else None
 
     der_letters = sum(p.der_letters for p in pages)
+    text_refs = sum(p.ref_words > 0 for p in pages)
+    blank_refs = len(pages) - text_refs
+    false_blanks = [p.page for p in pages if p.ref_words and p.output_blank]
+    false_text = [p.page for p in pages if not p.ref_words and not p.output_blank]
     report = {
+        "failed_pages": failed, "missing_pages": missing,
+        "text_references": text_refs, "blank_references": blank_refs,
+        "false_blank_pages": false_blanks, "false_text_pages": false_text,
+        "false_blank_rate": len(false_blanks) / text_refs if text_refs else None,
+        "false_text_rate": len(false_text) / blank_refs if blank_refs else None,
+        "reported_recoveries": [p.page for p in pages if p.recovered],
         "book": Path(work_dir).name, "pages": len(pages), "ref_words": words,
         "wer_before": weighted("wer_before"), "wer_after": weighted("wer_after"),
         "cer_before": weighted("cer_before"), "cer_after": weighted("cer_after"),
@@ -171,8 +203,14 @@ def run(work_dir: Path, ref_dir: Path, as_json: bool = False) -> dict:
 
 def _print(r: dict) -> None:
     print(f"{r['book']}: {r['pages']} page(s) with a reference, {r['ref_words']} reference words\n")
+    print(f"False blanks {len(r['false_blank_pages'])}/{r['text_references']} · "
+          f"false text {len(r['false_text_pages'])}/{r['blank_references']} · "
+          f"failed {len(r['failed_pages'])} · missing {len(r['missing_pages'])} · "
+          f"reported recoveries {len(r['reported_recoveries'])}")
     if not r["pages"]:
         print("nothing to score -- add references/<book>/pNNN.txt (see references/README.md)")
+        return
+    if not r["ref_words"]:
         return
     print(f"{'':12}{'before':>10}{'after':>10}")
     for k in ("wer", "cer"):

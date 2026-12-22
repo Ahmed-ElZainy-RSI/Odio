@@ -51,7 +51,7 @@ Source: `reading-first-v2-backend-reply.txt`, using the [five decision prompts](
 | ID | Current branch choice | Decision and owner |
 |---|---|---|
 | D1 | Timing schema 2.0 omits page and assigns local IDs starting at w000. | Reader scopes IDs to each artifact and handles existing 1.0 files during rollout. |
-| D2 | Single JPEG or PNG up to 40 MP. Auto selects Gemini. Successful whitespace-only OCR counts as blank. | Backend and AI teams agree on rendering, DPI, size, orientation, false-blank checks and Arabic quality and cost thresholds. |
+| D2 | Single JPEG or PNG up to 40 MP. Auto selects Gemini. Empty OCR requires a uniform light page or explicit secondary confirmation. | Backend and AI teams agree on rendering, DPI, size, orientation, false-blank checks and Arabic quality and cost thresholds. |
 | D3 | Try the saved ticket first. V2 defaults to renewing only the rejected file through the existing batch endpoint. Protect shared scratch and remove saved results on acknowledgement. | Batch renewal selected. Confirm the replay guarantees and lifetimes in item 02, stage a timing-only repair. |
 | D4 | Deployment selects quality tier. V2 supports submission and [signed job history](../040-job-history/spec.md). | Confirm diagnostic fields, proxy forwarding and history use, plus any V1 status or quality needs. |
 | D5 | The outbox currently retries unsuccessful callbacks up to its configured limit. | Confirm the stale/conflict HTTP status, error code, stop-retry rule and duplicate retention window. Test replay after a replacement job succeeds. |

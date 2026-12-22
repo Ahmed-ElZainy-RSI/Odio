@@ -343,6 +343,7 @@ def build_worker(
         store=store,
         renderer=renderer,
         ocr_for=ocr_for,
+        blank_verification=settings.backend_contract_v2 and settings.backend_v2_blank_verification,
         image_reader=partial(
             prepare_page_image,
             max_pixels=settings.backend_v2_image_max_pixels,

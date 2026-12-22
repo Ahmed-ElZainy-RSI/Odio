@@ -18,7 +18,7 @@ The SQLite ledger reuses the existing internal OCR and audio categories. Storage
 
 - **Reader compatibility.** Backend associates each job with its page. V2 accepts no book or page identifiers. Verify independent highlighting on pages 2 and 7 with identical text. Scope bookmarks and lookups to the page and artifact version.
 - **Image quality.** This implementation accepts one JPEG or PNG up to 40 megapixels. Confirm format, orientation, transparency, DPI and maximum dimensions. Compare Arabic letters and diacritics on representative scans and PDFs with embedded text. V2 loses the embedded text layer. Auto selects Gemini for images. LightOn and text-layer modes currently require PDFs.
-- **Blank pages.** A successful OCR result containing only whitespace counts as empty. Agree on sampling for false blanks. The backend should skip audio for empty pages.
+- **Blank pages.** An empty OCR result requires the blank check below. Agree on sampling for false blanks. The backend should skip audio for empty pages.
 - **Expired upload tickets.** Confirm single-file batch renewal, stable IDs and retention. An expired ticket can exhaust callback retries. Monitor parked callbacks and protect the pending-v2 directory, which contains generated content and presigned tickets until acknowledgement. A crash before the callback is stored can still repeat processing.
 - **Extensions.** The deployment chooses the quality tier. V2 does not expose the optional V1 job status route. Confirm whether either extension is needed.
 
@@ -127,7 +127,7 @@ BACKEND_V2_DIAGNOSTICS defaults to false. Enable it on API and delivery processe
 | causeCode, upstreamHttpStatus | More specific failure and observed dependency response, when known. History can expose these fields independently of callback settings. |
 | httpAttempts, maxAttempts | Actual attempts and configured limit for the exhausted HTTP operation. The time budget may end first. |
 | recommendedAction, retryable | Recommended handling. Only failed callbacks include retryable. |
-| warningCode, reviewCount | OCR_UNCERTAIN only when verified OCR explicitly marks words for review. These fields can be absent after checkpoint recovery. |
+| warningCode, reviewCount | OCR_UNCERTAIN indicates an advisory text check or a verifier review. reviewCount is present for verifier flags. These fields can be absent after checkpoint recovery. |
 
 | Observed result | Recommended action |
 |---|---|
@@ -160,4 +160,28 @@ The report includes format, ocrFormat, original sizeInBytes, corrected width and
 - IMAGE_BLURRY means normalized edge variation is below 0.08. The worker uses a grayscale sample up to 1600 pixels per side and a four-neighbor Laplacian. It skips sharpness for nearly flat or tiny samples.
 - MEASUREMENT_UNAVAILABLE marks a sampling failure. Valid decoded content still goes to OCR.
 
-Warnings never cause a rejection, retry, blank result or additional model call. A successful whitespace-only OCR response still produces an empty artifact list. Benchmark false blanks separately before changing this rule.
+Warnings never cause a rejection, retry, blank result or additional model call. Only an empty result confirmed by the blank check produces an empty artifact list.
+
+## V2 blank-page verification
+
+An empty array from primary OCR enters a local check. A uniform light image has exactly one color at full RGB resolution with each channel at least 240. Only that case can complete empty without a second inspection. This conservative rule deliberately sends off-white scans with even one differing pixel, illustrations and ambiguous images to review when verification is disabled. A missing measurement cannot confirm a blank.
+
+BACKEND_V2_BLANK_VERIFICATION defaults to false. When enabled, a suspicious empty result can use one extra Gemini request with an independent prompt and the original prepared image. The second request bypasses the primary cache, consumes provider budget and disables SDK retries. The worker records blank_verification usage and duration. Pricing uses existing provider rates when usage is available. Keep the shared scratch volume intact across restarts. An exclusive per-job marker prevents duplicate verification. A crash after claiming the check can require review even if no response was saved.
+
+| Evidence | Result | Backend handling |
+|---|---|---|
+| Uniform light with empty OCR or explicit NO_TEXT with no lines | EMPTY_PAGE | Complete with empty artifacts and skip audio |
+| Secondary inspection recovers text | OCR_RECOVERED | Process the Text artifact normally |
+| Disabled check on a suspicious page, conflicting response or UNCERTAIN | OCR_FALSE_BLANK_SUSPECTED | Failed job, review source |
+| Cleanup leaves no usable words | OCR_TEXT_LOST | Failed job, review source |
+| Provider error during second inspection | OCR_VERIFICATION_FAILED | Failed job, inspect retry advice |
+
+The four request fields and terminal endpoints stay unchanged. Optional diagnostics preserve the primary failure category and carry the specific cause in causeCode. The ocrChecks object can include blankCheck and ocrWarnings. View blank_check and ocr_review in history even with callback diagnostics disabled. Recovered text enters the same verification and diacritization pipeline as other text. A checkpoint recovered before callback creation can lack advisory fields, so use history for investigation.
+
+V2 keeps the primary reading when legacy cleanup would change a letter or combining mark. Repeated lines, suspiciously short output, malformed text and prevented changes trigger review warnings. These warnings never authorize deletion or word reordering. An incomplete provider response or a malformed line cannot establish an empty page.
+
+### Offline evaluation
+
+Run `python3 tools/score_corrections.py results/fixture references/fixture --json` from the repository root. Pair human reference files p001.txt etc. with local p001.json callback bodies. Save the downloaded Text artifact alongside each nonempty completion as p001.txt. Leave the reference empty only for a known blank or illustration with no reading text. Use distinct directories for results and references. Existing page records with tokens are still supported.
+
+The report separates failed and missing pages from scored completions. False blank rate uses scored text-bearing references. False text rate uses scored empty references. Missing denominators return null. Report coverage alongside rates and manually check reported recoveries. For callback exports only final text is available, so before and after scores coincide. Compare paired runs with the feature off and on, including Arabic marks, short captions, faint scans, mixed languages, blank pages and illustrations. Compare failures, CER, WER, DER, verification latency and paid usage before rollout.

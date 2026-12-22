@@ -70,6 +70,8 @@ def _response_reason(response: httpx.Response, stage: str) -> str:
 
 def failure_action(code: ErrorCode, cause: object, status: object) -> str:
     """Advice for a terminal job. The engine never resubmits it automatically."""
+    if cause in ("OCR_TEXT_LOST", "OCR_FALSE_BLANK_SUSPECTED"):
+        return "REVIEW_PAGE"
     if cause == "IMAGE_TOO_LARGE":
         return "RESIZE_IMAGE"
     if cause == "INVALID_IMAGE_FORMAT":
@@ -433,6 +435,16 @@ class BackendV2:
                     else "AUDIO_COMPLETED"
                 )
                 details["recommendedAction"] = "SKIP_AUDIO" if not envelope.artifacts else "NONE"
+                checks = details.get("ocrChecks")
+                if isinstance(checks, dict):
+                    if checks.get("blankCheck") == "OCR_RECOVERED":
+                        details["code"] = "OCR_RECOVERED"
+                        details["reason"] = (
+                            "Secondary OCR recovered text and the file was uploaded."
+                        )
+                    if checks.get("ocrWarnings"):
+                        details["warningCode"] = "OCR_UNCERTAIN"
+                        details["recommendedAction"] = "REVIEW_PAGE"
                 if envelope.image_input and envelope.artifacts and details.get("reviewCount"):
                     details["warningCode"] = "OCR_UNCERTAIN"
                     details["recommendedAction"] = "REVIEW_PAGE"
