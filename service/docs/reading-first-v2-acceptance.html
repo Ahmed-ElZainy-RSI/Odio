@@ -45,7 +45,16 @@ body{margin:3rem auto;padding:0 5%;max-width:780px;font:16px/1.5 system-ui;color
 <h2>01, 04 and 03 &nbsp; Remaining integration checks</h2>
 <ul><li>01 · Backend owns page identity. Keep both four-field requests. Test identical text on pages 2 and 7 using timing schema 2.0 with no page field and local token IDs starting at w000. Verify highlighting and bookmarks stay on the correct page. Support older 1.0 artifacts during rollout.</li>
 <li>04 · Please share representative Arabic pages and current rendering settings, including small diacritics, low contrast, scans and true blanks. Confirm formats and typical file sizes. No new request fields or fixed DPI are required.</li>
-<li>03 · Confirm repeated terminal reports return 200 and provide the exact response for superseded jobs and conflicting results.</li></ul>
+<li>03 · Confirm repeated identical completion and failure reports return 200. Please verify the proposed conflict responses below.</li></ul>
+<h2>03 &nbsp; Retries and late results</h2>
+<p>The backend decides which job owns the result. Please confirm these exact responses for both terminal PATCH endpoints.</p>
+<p><b>HTTP 409 for a replaced job</b></p>
+<pre>{"errorCode":"JOB_SUPERSEDED"}</pre>
+<p>The engine stops delivery permanently and releases that job’s saved uploads. Use this only when the old result is no longer needed.</p>
+<p><b>HTTP 409 for a conflicting result needing review</b></p>
+<pre>{"errorCode":"JOB_STATE_CONFLICT"}</pre>
+<p>The engine pauses delivery and keeps the files for investigation. An unknown conflict also pauses delivery. Temporary errors use bounded retries with the same content.</p>
+<p><b>Staging check</b> · Complete replacement B, then replay an old result for A. Confirm B remains authoritative. Test an identical replay, a conflicting payload and an expired upload during repair. Please confirm how long the backend retains job IDs and terminal results.</p>
 <h2>04 &nbsp; Image handling on the AI side</h2>
 <p>The engine accepts one JPEG or PNG. Current configurable safety defaults are 40 megapixels and 200 MiB. Unchanged files keep their original encoding. The worker applies EXIF orientation and flattens transparency onto white when necessary.</p>
 <p>Quality warnings are advisory. They never classify a page as blank. The signed history and optional callback diagnostics can include an imageQuality object like this example.</p>

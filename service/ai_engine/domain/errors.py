@@ -290,8 +290,23 @@ class CallbackFailedError(AiEngineError):
     code = ErrorCode.CALLBACK_FAILED
 
 
-class MissingArtifactsError(CallbackFailedError):
+class CallbackSuperseded(CallbackFailedError):
+    """Only an explicit terminal response can authorize retiring this callback."""
+
+
+class CallbackRejected(CallbackFailedError):
+    """A permanent rejection, retained until an operator authorizes replay."""
+
+    def __init__(self, detail: str, *, rejection: str) -> None:
+        self.rejection = rejection
+        super().__init__(detail)
+
+
+class MissingArtifactsError(CallbackRejected):
     """The backend rejected the artifact set. Replaying the same body cannot fix it."""
+
+    def __init__(self, detail: str) -> None:
+        super().__init__(detail, rejection="MISSING_ARTIFACTS")
 
 
 class ExternalServiceError(AiEngineError):

@@ -38,8 +38,8 @@ class Admission:
     authentication: HistoryEvent
     started: float
 
-    def events(self, created: bool) -> tuple[HistoryEvent, HistoryEvent]:
-        return self.authentication, HistoryEvent(
+    def events(self, created: bool, *, mismatch: bool = False) -> tuple[HistoryEvent, ...]:
+        enqueue = HistoryEvent(
             "enqueue",
             "accepted" if created else "duplicate",
             "Job saved and queued for processing."
@@ -50,3 +50,18 @@ class Admission:
             self.authentication.request_id,
             code="JOB_ACCEPTED" if created else "JOB_DUPLICATE",
         )
+        if not created and mismatch:
+            return (
+                self.authentication,
+                enqueue,
+                HistoryEvent(
+                    "enqueue",
+                    "warning",
+                    "Job type or file changed. Original input retained.",
+                    elapsed(self.started),
+                    202,
+                    self.authentication.request_id,
+                    code="DUPLICATE_PAYLOAD_MISMATCH",
+                ),
+            )
+        return self.authentication, enqueue

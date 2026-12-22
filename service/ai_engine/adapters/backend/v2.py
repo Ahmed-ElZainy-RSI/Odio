@@ -22,6 +22,8 @@ from ai_engine.domain.callbacks import CallbackEnvelope
 from ai_engine.domain.enums import ArtifactType, CallbackKind
 from ai_engine.domain.errors import (
     CallbackFailedError,
+    CallbackRejected,
+    CallbackSuperseded,
     ErrorCode,
     FailureContext,
     MissingArtifactsError,
@@ -38,18 +40,29 @@ from ai_engine.ports.job_store import JobStore, LeaseLost, active_claim
 log = get_logger(__name__)
 
 
+def _error_payload(response: httpx.Response) -> dict:
+    try:
+        payload = response.json()
+    except ValueError:
+        return {}
+    return payload if isinstance(payload, dict) else {}
+
+
 def _response_reason(response: httpx.Response, stage: str) -> str:
-    # Only use known error codes. Arbitrary upstream messages may contain credentials.
+    # Only known codes can enter logs and history.
+    if response.status_code == 409:
+        code = _error_payload(response).get("errorCode")
+        if code == "JOB_SUPERSEDED":
+            return "JOB_SUPERSEDED: backend replaced the job"
+        if code == "JOB_STATE_CONFLICT":
+            return "JOB_STATE_CONFLICT: backend has a conflicting result"
+        return "Backend reported an unrecognized conflict"
     if response.status_code == 422:
-        try:
-            payload = response.json()
-        except ValueError:
-            payload = None
-        if isinstance(payload, dict):
-            if payload.get("errorCode") == "FILE_NOT_UPLOADED":
-                return "FILE_NOT_UPLOADED: storage is missing a file or its size differs"
-            if payload.get("errorCode") == "MISSING_ARTIFACTS":
-                return "MISSING_ARTIFACTS: required artifacts are absent"
+        code = _error_payload(response).get("errorCode")
+        if code == "FILE_NOT_UPLOADED":
+            return "FILE_NOT_UPLOADED: storage is missing a file or its size differs"
+        if code == "MISSING_ARTIFACTS":
+            return "MISSING_ARTIFACTS: required artifacts are absent"
     if response.status_code == 200:
         return {
             "refresh_download": "Backend answered the download URL request",
@@ -391,6 +404,14 @@ class BackendV2:
             raise UploadFailedError("invalid batch upload response") from exc
         return by_ref
 
+    async def discard_superseded(self, job_id: UUID) -> None:
+        try:
+            await asyncio.to_thread(shutil.rmtree, self.spool / str(job_id))
+        except FileNotFoundError:
+            pass
+        except OSError as exc:
+            log.warning("outbox.cleanup_failed", job_id=str(job_id), error=type(exc).__name__)
+
     async def send(self, envelope: CallbackEnvelope) -> None:
         if envelope.kind is CallbackKind.METADATA:
             raise CallbackFailedError("metadata is not supported in V2")
@@ -466,7 +487,7 @@ class BackendV2:
 
         async def report() -> httpx.Response:
             try:
-                return await self._api(
+                result = await self._api(
                     "PATCH",
                     path,
                     ErrorCode.CALLBACK_FAILED,
@@ -480,49 +501,68 @@ class BackendV2:
                     f"{suffix} failed after {exc.attempts} attempts ({exc.last_error})"
                 ) from exc
 
-        response = await report()
-        if completed and response.status_code == 422:
-            error = response.json()
-            if error.get("errorCode") == "MISSING_ARTIFACTS":
-                raise MissingArtifactsError("backend rejected completion: MISSING_ARTIFACTS")
-            if error.get("errorCode") == "FILE_NOT_UPLOADED":
-                missing = set(error["fileIds"])
-                if not missing or not missing.issubset({i for _, i in envelope.artifacts}):
-                    raise CallbackFailedError("invalid missing file IDs")
-                checkpoint = UploadCheckpoint(self.spool, envelope.job_id)
-                if checkpoint.progress.exists():
-                    tickets, done = checkpoint.read()
-                    payloads = await asyncio.to_thread(checkpoint.load)
-                else:
-                    # Already-enqueued callbacks from the previous release have per-file tickets.
-                    tickets = {
-                        ref: json.loads((directory / (ref + ".json")).read_bytes())
-                        for ref in ("text", "audio", "timing")
-                        if (directory / (ref + ".json")).exists()
-                    }
-                    payloads = None
-                for ref in ("text", "audio", "timing"):
-                    item = tickets.get(ref)
-                    if item and item["fileId"] in missing:
-                        async with history.stage(f"repair_{ref}", f"Re-uploaded {ref} artifact."):
-                            if payloads is None:
-                                await self._put(item["upload"], (directory / ref).read_bytes())
-                            else:
-                                await self._upload_ref(
-                                    envelope.job_id, checkpoint, tickets, done, ref, payloads[ref]
-                                )
-                        missing.remove(item["fileId"])
-                if missing:
-                    raise CallbackFailedError("missing local upload ticket")
-                reason = (
-                    "Re-uploaded the files identified by FILE_NOT_UPLOADED. Retrying completion."
-                )
-                response = await report()
-                if (
-                    response.status_code == 422
-                    and response.json().get("errorCode") == "MISSING_ARTIFACTS"
-                ):
+            status = result.status_code
+            if status == 200:
+                return result
+            code = _error_payload(result).get("errorCode") if status in (409, 422) else None
+            if status == 409 and code == "JOB_SUPERSEDED":
+                raise CallbackSuperseded("Backend superseded this job")
+            if status == 422 and completed:
+                if code == "MISSING_ARTIFACTS":
                     raise MissingArtifactsError("backend rejected completion: MISSING_ARTIFACTS")
+                if code == "FILE_NOT_UPLOADED":
+                    return result
+            if 400 <= status < 500 and status not in (408, 425, 429):
+                rejection = (
+                    "JOB_STATE_CONFLICT"
+                    if status == 409 and code == "JOB_STATE_CONFLICT"
+                    else f"HTTP_{status}"
+                )
+                raise CallbackRejected(_response_reason(result, suffix), rejection=rejection)
+            raise CallbackFailedError(f"V2 callback returned {status}")
+
+        response = await report()
+        if response.status_code == 422:
+            ids = _error_payload(response).get("fileIds")
+            if (
+                not isinstance(ids, list)
+                or not ids
+                or not all(isinstance(i, str) and i for i in ids)
+                or not set(ids).issubset({i for _, i in envelope.artifacts})
+            ):
+                raise CallbackRejected(
+                    "Invalid missing file IDs", rejection="INVALID_MISSING_FILE_IDS"
+                )
+            missing = set(ids)
+            checkpoint = UploadCheckpoint(self.spool, envelope.job_id)
+            if checkpoint.progress.exists():
+                tickets, done = checkpoint.read()
+                payloads = await asyncio.to_thread(checkpoint.load)
+            else:
+                # Already-enqueued callbacks from the previous release have per-file tickets.
+                tickets = {
+                    ref: json.loads((directory / (ref + ".json")).read_bytes())
+                    for ref in ("text", "audio", "timing")
+                    if (directory / (ref + ".json")).exists()
+                }
+                payloads = None
+            for ref in ("text", "audio", "timing"):
+                item = tickets.get(ref)
+                if item and item["fileId"] in missing:
+                    async with history.stage(f"repair_{ref}", f"Re-uploaded {ref} artifact."):
+                        if payloads is None:
+                            await self._put(item["upload"], (directory / ref).read_bytes())
+                        else:
+                            await self._upload_ref(
+                                envelope.job_id, checkpoint, tickets, done, ref, payloads[ref]
+                            )
+                    missing.remove(item["fileId"])
+            if missing:
+                raise CallbackRejected(
+                    "Missing local upload ticket", rejection="MISSING_UPLOAD_TICKET"
+                )
+            reason = "Re-uploaded the files identified by FILE_NOT_UPLOADED. Retrying completion."
+            response = await report()
         if response.status_code != 200:
             raise CallbackFailedError(f"V2 callback returned {response.status_code}")
         shutil.rmtree(directory, ignore_errors=True)

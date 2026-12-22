@@ -155,7 +155,7 @@ class WorkerContext:
     async def drain_until_quiet(self, *, rounds: int = 5) -> None:
         for _ in range(rounds):
             result = await self.drainer.drain()
-            if result.delivered == 0 and result.failed == 0:
+            if result.delivered == 0 and result.failed == 0 and result.superseded == 0:
                 return
 
 

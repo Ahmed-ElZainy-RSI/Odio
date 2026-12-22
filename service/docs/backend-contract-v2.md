@@ -89,9 +89,9 @@ Example of a single event inside the response's events array
 
 ## Recovery operations
 
-**Callback queue (041).** Keep CALLBACK_MAX_ATTEMPTS consistent across roles. The pending gauge includes all undelivered records. The parked gauge counts the exhausted subset. Monitor the worker or reconciler process. Exhausted rows no longer occupy delivery slots. MISSING_ARTIFACTS consumes the retry budget immediately because replaying an incomplete artifact set cannot repair it. FILE_NOT_UPLOADED still triggers selective repair.
+**Callback queue (041).** Keep CALLBACK_MAX_ATTEMPTS consistent across roles. The pending gauge includes active and parked records. The parked gauge counts explicitly rejected and exhausted records. Both exclude superseded callbacks. Monitor the worker or reconciler process. Exhausted rows no longer occupy delivery slots. MISSING_ARTIFACTS parks immediately because replaying an incomplete artifact set cannot repair it. FILE_NOT_UPLOADED still triggers selective repair.
 
-To retry one parked delivery, locate its record_id in the outbox.parked log and confirm the job ID, backend state and cause first. After fixing the cause, an operator using the connected job store can call `await store.redrive_callback(record_id, max_attempts=settings.callback_max_attempts)`. True means the original callback is eligible for delivery again. False means it was missing, already delivered or still active. This internal operation never submits a new job. An incorrect artifact set requires a corrected result before replay. Retention leaves undelivered jobs intact.
+To retry one parked delivery, locate its record_id in the outbox.parked log and confirm the job ID, backend state and cause first. After fixing the cause, an operator using the connected job store can call `await store.redrive_callback(record_id, max_attempts=settings.callback_max_attempts)`. True means the original callback is eligible for delivery again. False means it was missing, already delivered, superseded or still active. This internal operation never submits a new job. An incorrect artifact set requires a corrected result before replay. Retention protects active and parked callbacks. Superseded callbacks follow normal terminal retention.
 
 **Worker ownership (042).** Active claims renew every third of WORKER_LEASE_SECONDS, normally 100 seconds. Renewal stops on exit. A quota deferral clears active ownership. An expired claim cannot publish new callbacks or overwrite the replacement job state. Monitor worker.renew_failed events. A provider call already in flight can still consume quota if a worker dies.
 
@@ -185,3 +185,22 @@ V2 keeps the primary reading when legacy cleanup would change a letter or combin
 Run `python3 tools/score_corrections.py results/fixture references/fixture --json` from the repository root. Pair human reference files p001.txt etc. with local p001.json callback bodies. Save the downloaded Text artifact alongside each nonempty completion as p001.txt. Leave the reference empty only for a known blank or illustration with no reading text. Use distinct directories for results and references. Existing page records with tokens are still supported.
 
 The report separates failed and missing pages from scored completions. False blank rate uses scored text-bearing references. False text rate uses scored empty references. Missing denominators return null. Report coverage alongside rates and manually check reported recoveries. For callback exports only final text is available, so before and after scores coincide. Compare paired runs with the feature off and on, including Arabic marks, short captions, faint scans, mixed languages, blank pages and illustrations. Compare failures, CER, WER, DER, verification latency and paid usage before rollout.
+
+## V2 retries and late results
+
+A valid repeated POST keeps the original input and returns 202. A different fileId or jobType records DUPLICATE_PAYLOAD_MISMATCH in the same admission transaction. Rotating only the presigned URL is harmless. The engine never infers replacements from similar inputs. Backend owns replacement selection and must prevent stale writes.
+
+| Terminal PATCH response | Delivery behavior |
+|---|---|
+| 200, including an identical replay | Mark delivered and release saved artifacts |
+| 409 with exact errorCode JOB_SUPERSEDED | Persist superseded_at, stop delivery, record history and remove this job's pending upload directory. No follow-up failure report or manual replay. |
+| 409 JOB_STATE_CONFLICT or other 409 | Park and alert. Retain files. Unrecognized and malformed conflicts never authorize deletion. |
+| 422 FILE_NOT_UPLOADED on completion | Validate fileIds, repair the listed files and repeat the same callback. Apply the same response rules after repair. |
+| 422 MISSING_ARTIFACTS, malformed repair IDs or other permanent 4xx | Park for investigation, including 401, 403 and 404 |
+| Timeouts, transport failures, 408, 425, 429 and 5xx | Retry the same content with bounded backoff and fresh signing headers |
+
+The two named 409 codes are proposed and require staging confirmation. The defaults allow five HTTP attempts per operation within a 120-second retry budget and ten outbox delivery attempts. The limits apply at different levels. Operators can redrive an explicitly parked callback only after resolving its cause. Raising the attempt cap alone never releases a permanent rejection. A cleanup failure emits outbox.cleanup_failed for manual reconciliation. History is best effort, and the outbox row is authoritative.
+
+### SQLite upgrade
+
+Schema 6 adds superseded_at and parked to callback_outbox. The shared SQLite adapter upgrades versions 3–5 on open, retaining existing rows and recognizing previously parked MissingArtifactsError entries. This affects both schema users even though the new response policy applies only to V2. Back up the database and coordinate API, worker and reconciler upgrades. Older builds reject schema 6. For rollback use a compatible build or reconcile newer work before restoring a backup.

@@ -57,7 +57,10 @@ class InMemoryJobStore:
         async with self._lock:
             existing = self._jobs.get(job.job_id)
             if admission:
-                for event in admission.events(existing is None):
+                for event in admission.events(
+                    existing is None,
+                    mismatch=existing is not None and existing.payload_hash != job.payload_hash,
+                ):
                     self._append(job.job_id, event)
             if existing is not None:
                 # Same id, same payload -> a Backend retry. REQ-IDEM-01: return 202.
@@ -300,14 +303,15 @@ class InMemoryJobStore:
             return record
 
     async def callback_counts(self, max_attempts: int) -> tuple[int, int]:
-        active = [r for r in self._outbox.values() if not r.delivered]
-        return len(active), sum(r.attempt >= max_attempts for r in active)
+        active = [r for r in self._outbox.values() if not r.closed]
+        return len(active), sum(r.parked or r.attempt >= max_attempts for r in active)
 
     async def redrive_callback(self, record_id: int, *, max_attempts: int) -> bool:
         async with self._lock:
             item = self._outbox.get(record_id)
-            if not item or item.delivered or item.attempt < max_attempts:
+            if not item or item.closed or (not item.parked and item.attempt < max_attempts):
                 return False
+            item.parked = False
             item.attempt = 0
             item.next_attempt_at = _now()
             item.last_error = None
@@ -320,20 +324,37 @@ class InMemoryJobStore:
         ready = [
             record
             for record in self._outbox.values()
-            if not record.delivered
+            if not record.closed
+            and not record.parked
             and (max_attempts is None or record.attempt < max_attempts)
             and (record.next_attempt_at is None or record.next_attempt_at <= now)
         ]
         return sorted(ready, key=lambda r: r.id)[:limit]
 
+    async def mark_callback_superseded(self, record_id: int) -> bool:
+        async with self._lock:
+            record = self._outbox[record_id]
+            if record.closed:
+                return False
+            record.superseded_at = _now()
+            record.last_error = "JOB_SUPERSEDED"
+            record.parked = False
+            return True
+
     async def mark_callback_delivered(self, record_id: int) -> None:
         async with self._lock:
-            self._outbox[record_id].delivered_at = _now()
+            item = self._outbox[record_id]
+            if not item.closed:
+                item.delivered_at = _now()
+                item.parked = False
 
     async def mark_callback_failed(self, record_id: int, error: str, *, park_at: int = 0) -> None:
         async with self._lock:
             record = self._outbox[record_id]
-            record.attempt = max(record.attempt + 1, park_at)
+            if record.closed or record.parked:
+                return
+            record.parked = bool(park_at)
+            record.attempt += 1
             record.last_error = error
             # Exponential backoff with a cap; jitter is applied by the drainer.
             delay = min(self._callback_backoff_base**record.attempt, 600)

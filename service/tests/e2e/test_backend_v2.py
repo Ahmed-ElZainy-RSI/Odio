@@ -359,6 +359,10 @@ async def test_v2(tmp_path, case, extensions):
             "duplicate",
         ]
         assert [e["httpStatus"] for e in events if e["stage"] == "storage.get"] == [403, 200]
+        mismatches = [e for e in events if e["code"] == "DUPLICATE_PAYLOAD_MISMATCH"]
+        assert len(mismatches) == 1
+        assert mismatches[0]["requestId"] == duplicate.headers["x-request-id"]
+        assert mismatches[0]["outcome"] == "warning"
         assert events[0]["requestId"] == accepted.headers["x-request-id"]
         assert events[0]["httpStatus"] is None
         assert all(e["durationMs"] >= 0 and e["at"] and e["reason"] for e in events)

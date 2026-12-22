@@ -66,15 +66,9 @@ POSTGRES_DELTA = """
    partial indexes, ON CONFLICT DO NOTHING -- transfers unchanged.
 """
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
-#: Upgrades that only ADD tables. `executescript(SCHEMA)` has already created anything
-#: missing (every CREATE is IF NOT EXISTS), so moving the recorded version forward is the
-#: whole migration. Anything that changes an existing table must not be listed here.
-#:   3 -> 4: provider_usage (spec 025)
-#:   4 -> 5: page_verdicts (spec 022 T019); 3 -> 5 is both, still additive only
-ADDITIVE_UPGRADES = {3: 5, 4: 5}
-
+# Versions 3–5 only need additive tables from SCHEMA and the outbox columns below.
 SCHEMA = """
 PRAGMA foreign_keys = ON;
 
@@ -224,6 +218,8 @@ CREATE TABLE IF NOT EXISTS callback_outbox (
     attempt         INTEGER NOT NULL DEFAULT 0,
     next_attempt_at TEXT NOT NULL,
     delivered_at    TEXT,
+    superseded_at   TEXT,
+    parked          INTEGER NOT NULL DEFAULT 0,
     last_error      TEXT,
     created_at      TEXT NOT NULL,
 
@@ -261,16 +257,35 @@ def open_connection(path: str) -> sqlite3.Connection:
     connection.execute("PRAGMA synchronous=FULL")
     connection.execute("PRAGMA busy_timeout=30000")
     connection.executescript(SCHEMA)
-    row = connection.execute("SELECT version FROM schema_meta").fetchone()
-    if row is None:
-        connection.execute("INSERT INTO schema_meta (version) VALUES (?)", (SCHEMA_VERSION,))
-    elif ADDITIVE_UPGRADES.get(row["version"]) == SCHEMA_VERSION:
-        connection.execute("UPDATE schema_meta SET version = ?", (SCHEMA_VERSION,))
-    elif row["version"] != SCHEMA_VERSION:
-        raise RuntimeError(
-            f"schema version mismatch: database has {row['version']}, "
-            f"this build expects {SCHEMA_VERSION}"
-        )
+    # Serialize inspection and ALTER across API, worker and reconciler startup.
+    connection.execute("BEGIN IMMEDIATE")
+    try:
+        row = connection.execute("SELECT version FROM schema_meta").fetchone()
+        if row is None:
+            connection.execute("INSERT INTO schema_meta (version) VALUES (?)", (SCHEMA_VERSION,))
+        elif row["version"] in (3, 4, 5):
+            columns = {r["name"] for r in connection.execute("PRAGMA table_info(callback_outbox)")}
+            if "superseded_at" not in columns:
+                connection.execute("ALTER TABLE callback_outbox ADD COLUMN superseded_at TEXT")
+            if "parked" not in columns:
+                connection.execute(
+                    "ALTER TABLE callback_outbox ADD COLUMN parked INTEGER NOT NULL DEFAULT 0"
+                )
+                connection.execute(
+                    """UPDATE callback_outbox SET parked=1
+                       WHERE delivered_at IS NULL AND last_error='MissingArtifactsError'"""
+                )
+            connection.execute("UPDATE schema_meta SET version = ?", (SCHEMA_VERSION,))
+        elif row["version"] != SCHEMA_VERSION:
+            raise RuntimeError(
+                f"schema version mismatch: database has {row['version']}, "
+                f"this build expects {SCHEMA_VERSION}"
+            )
+        connection.execute("COMMIT")
+    except Exception:
+        connection.execute("ROLLBACK")
+        connection.close()
+        raise
     return connection
 
 
@@ -369,12 +384,14 @@ class SqliteJobStore:
                     ),
                 )
                 created = cursor.fetchone() is not None
-                if admission:
-                    for event in admission.events(created):
-                        self._append(connection, job.job_id, event)
                 row = connection.execute(
                     "SELECT * FROM jobs WHERE job_id = ?", (str(job.job_id),)
                 ).fetchone()
+                if admission:
+                    for event in admission.events(
+                        created, mismatch=row["payload_hash"] != job.payload_hash
+                    ):
+                        self._append(connection, job.job_id, event)
                 connection.execute("COMMIT")
             except Exception:
                 connection.execute("ROLLBACK")
@@ -871,8 +888,8 @@ class SqliteJobStore:
     async def callback_counts(self, max_attempts: int) -> tuple[int, int]:
         def work(connection: sqlite3.Connection) -> tuple[int, int]:
             row = connection.execute(
-                """SELECT COUNT(*),COUNT(*) FILTER (WHERE attempt>=?)
-              FROM callback_outbox WHERE delivered_at IS NULL""",
+                """SELECT COUNT(*),COUNT(*) FILTER (WHERE parked=1 OR attempt>=?)
+              FROM callback_outbox WHERE delivered_at IS NULL AND superseded_at IS NULL""",
                 (max_attempts,),
             ).fetchone()
             return row[0], row[1]
@@ -883,8 +900,10 @@ class SqliteJobStore:
         def work(connection: sqlite3.Connection) -> bool:
             return (
                 connection.execute(
-                    """UPDATE callback_outbox SET attempt=0,last_error=NULL,next_attempt_at=?
-                WHERE id=? AND delivered_at IS NULL AND attempt>=?""",
+                    """UPDATE callback_outbox
+                       SET attempt=0,parked=0,last_error=NULL,next_attempt_at=?
+                       WHERE id=? AND delivered_at IS NULL AND superseded_at IS NULL
+                       AND (parked=1 OR attempt>=?)""",
                     (_iso(_now()), record_id, max_attempts),
                 ).rowcount
                 == 1
@@ -899,7 +918,8 @@ class SqliteJobStore:
             rows = connection.execute(
                 """
                 SELECT * FROM callback_outbox
-                WHERE delivered_at IS NULL AND next_attempt_at <= ? AND (? IS NULL OR attempt < ?)
+                WHERE delivered_at IS NULL AND superseded_at IS NULL AND parked=0
+                  AND next_attempt_at <= ? AND (? IS NULL OR attempt < ?)
                 ORDER BY id
                 LIMIT ?
                 """,
@@ -909,10 +929,25 @@ class SqliteJobStore:
 
         return await self._run(work)
 
+    async def mark_callback_superseded(self, record_id: int) -> bool:
+        def work(connection: sqlite3.Connection) -> bool:
+            return (
+                connection.execute(
+                    """UPDATE callback_outbox
+                   SET superseded_at=?, parked=0, last_error='JOB_SUPERSEDED'
+                   WHERE id=? AND delivered_at IS NULL AND superseded_at IS NULL""",
+                    (_iso(_now()), record_id),
+                ).rowcount
+                == 1
+            )
+
+        return await self._run(work)
+
     async def mark_callback_delivered(self, record_id: int) -> None:
         def work(connection: sqlite3.Connection) -> None:
             connection.execute(
-                "UPDATE callback_outbox SET delivered_at = ? WHERE id = ?",
+                """UPDATE callback_outbox SET delivered_at = ?, parked=0
+                   WHERE id = ? AND delivered_at IS NULL AND superseded_at IS NULL""",
                 (_iso(_now()), record_id),
             )
 
@@ -925,15 +960,15 @@ class SqliteJobStore:
             ).fetchone()
             if row is None:
                 raise KeyError(f"unknown outbox record {record_id}")
-            attempt = max(row["attempt"] + 1, park_at)
+            attempt = row["attempt"] + 1
             delay = min(self._callback_backoff_base**attempt, 600)
             connection.execute(
                 """
                 UPDATE callback_outbox
-                   SET attempt = ?, last_error = ?, next_attempt_at = ?
-                 WHERE id = ?
+                   SET attempt = attempt + 1, parked=?, last_error = ?, next_attempt_at = ?
+                 WHERE id = ? AND delivered_at IS NULL AND superseded_at IS NULL AND parked=0
                 """,
-                (attempt, error, _iso(_now() + timedelta(seconds=delay)), record_id),
+                (int(bool(park_at)), error, _iso(_now() + timedelta(seconds=delay)), record_id),
             )
 
         await self._run(work)
@@ -958,7 +993,8 @@ class SqliteJobStore:
                 WHERE state IN ('COMPLETED','FAILED','DEAD_LETTER')
                   AND updated_at < ?
                   AND NOT EXISTS (SELECT 1 FROM callback_outbox c
-                                  WHERE c.job_id=jobs.job_id AND c.delivered_at IS NULL)
+                                  WHERE c.job_id=jobs.job_id AND c.delivered_at IS NULL
+                                  AND c.superseded_at IS NULL)
                 """,
                 (cutoff,),
             )
@@ -1062,6 +1098,8 @@ def _row_to_outbox(row: sqlite3.Row) -> OutboxRecord:
         envelope=_deserialise(json.loads(row["payload"])),
         attempt=row["attempt"],
         delivered_at=_parse(row["delivered_at"]),
+        superseded_at=_parse(row["superseded_at"]),
+        parked=bool(row["parked"]),
         last_error=row["last_error"],
         next_attempt_at=_parse(row["next_attempt_at"]),
     )

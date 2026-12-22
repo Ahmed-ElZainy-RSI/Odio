@@ -122,6 +122,12 @@ class OutboxRecord:
     delivered_at: datetime | None = None
     last_error: str | None = None
     next_attempt_at: datetime | None = None
+    superseded_at: datetime | None = None
+    parked: bool = False
+
+    @property
+    def closed(self) -> bool:
+        return self.delivered or self.superseded_at is not None
 
     @property
     def delivered(self) -> bool:

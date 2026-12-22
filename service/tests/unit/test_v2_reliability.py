@@ -148,3 +148,273 @@ async def test_retention_keeps_undelivered_records(tmp_path):
         assert await db.purge_terminal_jobs(timedelta(0)) == 0
         await db.mark_callback_delivered(row.id)
         assert await db.purge_terminal_jobs(timedelta(0)) == 1
+
+
+@pytest.mark.parametrize(
+    ("status", "code", "stored"),
+    [
+        (401, None, "HTTP_401"),
+        (403, None, "HTTP_403"),
+        (404, None, "HTTP_404"),
+        (409, "JOB_STATE_CONFLICT", "JOB_STATE_CONFLICT"),
+        (409, "UNKNOWN", "HTTP_409"),
+        (409, None, "HTTP_409"),
+        (422, "JOB_SUPERSEDED", "HTTP_422"),
+        (422, "FILE_NOT_UPLOADED", "INVALID_MISSING_FILE_IDS"),
+    ],
+)
+async def test_permanent_response_requires_explicit_replay(ledger, tmp_path, status, code, stored):
+    import httpx
+
+    from ai_engine.adapters.backend.v2 import BackendV2
+    from ai_engine.adapters.http.retry import RetryPolicy
+
+    job = make_job()
+    await ledger.accept(job)
+    row = await ledger.enqueue_callback(
+        CallbackEnvelope(job.job_id, CallbackKind.PAGE_COMPLETED, page_number=1, image_input=True)
+    )
+    calls = []
+
+    def backend(request):
+        calls.append(request.content)
+        if len(calls) > 1:
+            return httpx.Response(200)
+        if code is None:
+            return httpx.Response(status, content=b"private-data")
+        return httpx.Response(status, json={"errorCode": code, "message": "private-data"})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(backend)) as client:
+        sender = BackendV2("https://backend.test", client, "secret", tmp_path, RetryPolicy())
+        directory = sender.spool / str(job.job_id)
+        directory.mkdir(parents=True)
+        drainer = OutboxDrainer(
+            store=ledger, sender=sender, metrics=Metrics(), history_enabled=True
+        )
+        result = await drainer.drain()
+        assert result.parked == result.failed == 1 and directory.exists()
+        item = (await ledger.outbox_records())[0]
+        assert item.attempt == 1 and item.last_error == stored and item.parked
+        assert not await ledger.pending_callbacks(max_attempts=100)
+        assert await ledger.callback_counts(100) == (1, 1)
+        events = await ledger.history(job.job_id, after=0, limit=20)
+        assert events[-1].code == stored and events[-1].outcome == "parked"
+        assert "private-data" not in str(events)
+        assert await ledger.redrive_callback(row.id, max_attempts=100)
+        assert (await drainer.drain()).delivered == 1
+        assert not directory.exists() and len(calls) == 2 and calls[0] == calls[1]
+
+
+@pytest.mark.parametrize("failed", [False, True])
+async def test_supersession_closes_without_delivery_or_replay(ledger, tmp_path, failed):
+    import httpx
+
+    from ai_engine.adapters.backend.v2 import BackendV2
+    from ai_engine.adapters.http.retry import RetryPolicy
+    from ai_engine.domain.errors import ErrorCode, FailureReason
+
+    job = make_job()
+    await ledger.accept(job)
+    envelope = CallbackEnvelope(
+        job.job_id,
+        CallbackKind.PAGE_FAILED if failed else CallbackKind.PAGE_COMPLETED,
+        page_number=1,
+        image_input=True,
+        reason=FailureReason(ErrorCode.SOURCE_INVALID) if failed else None,
+    )
+    row = await ledger.enqueue_callback(envelope)
+    calls = []
+
+    def backend(request):
+        calls.append(request.url.path)
+        return httpx.Response(409, json={"errorCode": "JOB_SUPERSEDED"})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(backend)) as client:
+        sender = BackendV2("https://backend.test", client, "secret", tmp_path, RetryPolicy())
+        directory = sender.spool / str(job.job_id)
+        directory.mkdir(parents=True)
+        (directory / "audio").write_bytes(b"generated")
+        drainer = OutboxDrainer(
+            store=ledger, sender=sender, metrics=Metrics(), history_enabled=True
+        )
+        result = await drainer.drain()
+        assert result.superseded == 1 and result.delivered == result.failed == result.parked == 0
+        assert not directory.exists()
+        await ledger.mark_callback_failed(row.id, "late timeout")
+        await ledger.mark_callback_delivered(row.id)
+        assert not await ledger.redrive_callback(row.id, max_attempts=1)
+        assert not await ledger.pending_callbacks()
+        assert await ledger.callback_counts(1) == (0, 0)
+        item = (await ledger.outbox_records())[0]
+        assert not item.delivered and item.superseded_at and item.last_error == "JOB_SUPERSEDED"
+        await drainer.drain()
+        assert len(calls) == 1
+        events = await ledger.history(job.job_id, after=0, limit=20)
+        assert events[-1].outcome == "superseded" and events[-1].code == "JOB_SUPERSEDED"
+
+
+async def test_duplicate_url_rotation_and_changed_file(ledger):
+    from dataclasses import replace
+    from time import monotonic
+
+    from ai_engine.domain.history import Admission, HistoryEvent
+    from ai_engine.domain.job import canonical_payload_hash
+
+    job = make_job()
+    admission = Admission(HistoryEvent("authenticate", "succeeded", "OK", 0), monotonic())
+    await ledger.accept(job, admission=admission)
+    await ledger.accept(
+        replace(job, source_download_url="https://example.test/new"), admission=admission
+    )
+    changed = replace(
+        job,
+        file_id="changed",
+        payload_hash=canonical_payload_hash(
+            job_type=job.job_type,
+            file_id="changed",
+            folder_id=job.folder_id,
+            path_prefix=job.path_prefix,
+            page_number=None,
+        ),
+    )
+    await ledger.accept(changed, admission=admission)
+    events = await ledger.history(job.job_id, after=0, limit=100)
+    assert [e.code for e in events if e.stage == "enqueue"] == [
+        "JOB_ACCEPTED",
+        "JOB_DUPLICATE",
+        "JOB_DUPLICATE",
+        "DUPLICATE_PAYLOAD_MISMATCH",
+    ]
+    assert (await ledger.get(job.job_id)).file_id == job.file_id
+
+
+async def test_v5_upgrade_retains_parked_intents_and_supersession(tmp_path):
+    import sqlite3
+    from datetime import timedelta
+
+    from ai_engine.domain.enums import JobState
+
+    path = tmp_path / "old.db"
+    job = make_job()
+    async with SqliteJobStore(path) as store:
+        await store.accept(job)
+        row = await store.enqueue_callback(
+            CallbackEnvelope(
+                job.job_id, CallbackKind.PAGE_COMPLETED, page_number=1, image_input=True
+            )
+        )
+        await store.set_job_state(job.job_id, JobState.COMPLETED)
+    db = sqlite3.connect(path)
+    db.executescript("""
+        ALTER TABLE callback_outbox DROP COLUMN superseded_at;
+        ALTER TABLE callback_outbox DROP COLUMN parked;
+        UPDATE callback_outbox SET last_error='MissingArtifactsError',attempt=10;
+        UPDATE schema_meta SET version=5;
+    """)
+    db.close()
+    async with SqliteJobStore(path) as store:
+        assert await store.callback_counts(20) == (1, 1)
+        assert await store.redrive_callback(row.id, max_attempts=20)
+        assert await store.mark_callback_superseded(row.id)
+    async with SqliteJobStore(path) as store:
+        assert not await store.pending_callbacks()
+        assert (await store.outbox_records())[0].superseded_at
+        assert await store.purge_terminal_jobs(timedelta(0)) == 1
+
+
+async def test_transient_delivery_replays_same_body(ledger, tmp_path):
+    import httpx
+
+    from ai_engine.adapters.backend.v2 import BackendV2
+    from ai_engine.adapters.http.retry import RetryPolicy
+
+    job = make_job()
+    await ledger.accept(job)
+    await ledger.enqueue_callback(
+        CallbackEnvelope(job.job_id, CallbackKind.PAGE_COMPLETED, page_number=1, image_input=True)
+    )
+    calls = []
+
+    def backend(request):
+        calls.append(request.content)
+        if len(calls) == 1:
+            raise httpx.ReadTimeout("offline")
+        return httpx.Response({2: 429, 3: 503, 4: 200}[len(calls)])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(backend)) as client:
+        sender = BackendV2(
+            "https://backend.test",
+            client,
+            "secret",
+            tmp_path,
+            RetryPolicy(max_attempts=1),
+            diagnostics=True,
+        )
+        drainer = OutboxDrainer(
+            store=ledger, sender=sender, metrics=Metrics(), history_enabled=True
+        )
+        for _ in range(3):
+            assert (await drainer.drain()).failed == 1
+            assert await ledger.callback_counts(10) == (1, 0)
+        assert (await drainer.drain()).delivered == 1
+        assert len(calls) == 4 and len(set(calls)) == 1
+
+
+async def test_superseded_after_repair_stops_replay(ledger, tmp_path):
+    import httpx
+
+    from ai_engine.adapters.backend.v2 import BackendV2
+    from ai_engine.adapters.http.retry import RetryPolicy
+    from ai_engine.domain.enums import ArtifactType
+    from ai_engine.domain.job import ArtifactDescriptor
+
+    job = make_job()
+    await ledger.accept(job)
+    methods = []
+
+    def backend(request):
+        methods.append(request.method)
+        if request.method == "POST":
+            return httpx.Response(
+                200,
+                json={
+                    "files": [
+                        {
+                            "clientRef": "text",
+                            "fileId": "text-id",
+                            "upload": {"url": "https://storage.test/file", "requiredHeaders": {}},
+                        }
+                    ]
+                },
+            )
+        if request.method == "PUT":
+            assert request.content == b"saved"
+            return httpx.Response(200)
+        if methods.count("PATCH") == 1:
+            return httpx.Response(
+                422, json={"errorCode": "FILE_NOT_UPLOADED", "fileIds": ["text-id"]}
+            )
+        return httpx.Response(409, json={"errorCode": "JOB_SUPERSEDED"})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(backend)) as client:
+        sender = BackendV2("https://backend.test", client, "secret", tmp_path, RetryPolicy())
+        ids = await sender.upload_batch(
+            job.job_id,
+            {ArtifactType.TEXT: ArtifactDescriptor(ArtifactType.TEXT, b"saved", "text.txt")},
+        )
+        await ledger.enqueue_callback(
+            CallbackEnvelope(
+                job.job_id,
+                CallbackKind.PAGE_COMPLETED,
+                page_number=1,
+                image_input=True,
+                artifacts=tuple(ids.items()),
+            )
+        )
+        drainer = OutboxDrainer(
+            store=ledger, sender=sender, metrics=Metrics(), history_enabled=True
+        )
+        assert (await drainer.drain()).superseded == 1
+        assert methods == ["POST", "PUT", "PATCH", "PUT", "PATCH"]
+        assert not await ledger.pending_callbacks()
+        assert not (sender.spool / str(job.job_id)).exists()

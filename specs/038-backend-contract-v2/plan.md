@@ -42,7 +42,7 @@ Source: `reading-first-v2-backend-reply.txt`, using the [five decision prompts](
 |---|---|---|
 | 01 · Page identity (D1) | AI decision, Dec 22 | Keep four fields. Backend owns page mapping. Verify reader compatibility on pages 2 and 7. |
 | 02 · Upload replay and renewal (D3) | Reuse batch endpoint | Use POST /api/files/initialize-upload/batch for renewal. Verify subset support, stable fileId, fresh URLs and headers, conflicting metadata behavior and expiry windows before relying on them. |
-| 03 · Retries and late results (D5) | Agree | Expect 200 on identical failed callbacks and protect replacement jobs from stale results. Confirm the exact response and retry rules before changing the outbox. |
+| 03 · Retries and late results (D5) | Agree | Expect 200 on identical failed callbacks and protect replacement jobs from stale results. Verify the implemented 409 response proposals in staging. |
 | 04 · Image and file format (D2) | Needs discussion | Rendering settings, limits and file exchange details remain open. |
 | 05 · Diagnostics and history (D4) | Needs discussion | Response fields, header forwarding and signed history are AI extensions pending backend review. |
 
@@ -54,7 +54,7 @@ Source: `reading-first-v2-backend-reply.txt`, using the [five decision prompts](
 | D2 | Single JPEG or PNG up to 40 MP. Auto selects Gemini. Empty OCR requires a uniform light page or explicit secondary confirmation. | Backend and AI teams agree on rendering, DPI, size, orientation, false-blank checks and Arabic quality and cost thresholds. |
 | D3 | Try the saved ticket first. V2 defaults to renewing only the rejected file through the existing batch endpoint. Protect shared scratch and remove saved results on acknowledgement. | Batch renewal selected. Confirm the replay guarantees and lifetimes in item 02, stage a timing-only repair. |
 | D4 | Deployment selects quality tier. V2 supports submission and [signed job history](../040-job-history/spec.md). | Confirm diagnostic fields, proxy forwarding and history use, plus any V1 status or quality needs. |
-| D5 | The outbox currently retries unsuccessful callbacks up to its configured limit. | Confirm the stale/conflict HTTP status, error code, stop-retry rule and duplicate retention window. Test replay after a replacement job succeeds. |
+| D5 | Retry transient responses, park permanent rejections and close only explicit 409 JOB_SUPERSEDED as superseded. | Confirm the stale/conflict HTTP status, error code, stop-retry rule and duplicate retention window. Test replay after a replacement job succeeds. |
 
 ## Deployment
 
