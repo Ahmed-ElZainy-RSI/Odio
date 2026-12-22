@@ -367,6 +367,7 @@ def build_worker(
         page_concurrency=settings.job_page_concurrency,
     )
     audio_job = RunAudioJob(
+        local_word_ids=settings.backend_contract_v2,
         store=store,
         fetcher=fetcher,
         tts=tts,

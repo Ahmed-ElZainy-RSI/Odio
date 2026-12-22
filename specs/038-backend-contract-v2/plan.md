@@ -40,7 +40,7 @@ Source: `reading-first-v2-backend-reply.txt`, using the [five decision prompts](
 
 | Form item | Backend response | Effect on the plan |
 |---|---|---|
-| 01 · Page identity (D1) | Needs discussion | Keep the four-field request for now. Test identical text on pages 2 and 7 before deciding whether to add pageNumber. |
+| 01 · Page identity (D1) | AI decision, Dec 22 | Keep four fields. Backend owns page mapping. Verify reader compatibility on pages 2 and 7. |
 | 02 · Upload replay and renewal (D3) | Reuse batch endpoint | Use POST /api/files/initialize-upload/batch for renewal. Verify subset support, stable fileId, fresh URLs and headers, conflicting metadata behavior and expiry windows before relying on them. |
 | 03 · Retries and late results (D5) | Agree | Expect 200 on identical failed callbacks and protect replacement jobs from stale results. Confirm the exact response and retry rules before changing the outbox. |
 | 04 · Image and file format (D2) | Needs discussion | Rendering settings, limits and file exchange details remain open. |
@@ -50,9 +50,9 @@ Source: `reading-first-v2-backend-reply.txt`, using the [five decision prompts](
 
 | ID | Current branch choice | Decision and owner |
 |---|---|---|
-| D1 | Each job uses local page 1 for timing and token IDs. | Backend and reader teams must verify highlighting on page 2 or later, or agree on an explicit page field. |
+| D1 | Timing schema 2.0 omits page and assigns local IDs starting at w000. | Reader scopes IDs to each artifact and handles existing 1.0 files during rollout. |
 | D2 | Single JPEG or PNG up to 40 MP. Auto selects Gemini. Successful whitespace-only OCR counts as blank. | Backend and AI teams agree on rendering, DPI, size, orientation, false-blank checks and Arabic quality and cost thresholds. |
-| D3 | Reuse original tickets for repair. Protect shared scratch and remove saved results on acknowledgement. | Batch renewal selected. Confirm the replay guarantees and lifetimes in item 02, implement renewal and stage a timing-only repair. |
+| D3 | Try the saved ticket first. V2 defaults to renewing only the rejected file through the existing batch endpoint. Protect shared scratch and remove saved results on acknowledgement. | Batch renewal selected. Confirm the replay guarantees and lifetimes in item 02, stage a timing-only repair. |
 | D4 | Deployment selects quality tier. V2 supports submission and [signed job history](../040-job-history/spec.md). | Confirm diagnostic fields, proxy forwarding and history use, plus any V1 status or quality needs. |
 | D5 | The outbox currently retries unsuccessful callbacks up to its configured limit. | Confirm the stale/conflict HTTP status, error code, stop-retry rule and duplicate retention window. Test replay after a replacement job succeeds. |
 

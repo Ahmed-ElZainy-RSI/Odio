@@ -43,10 +43,10 @@ def build_text(tokens: Sequence[Token]) -> bytes:
     return f"{body}\n".encode(ENCODING)
 
 
-def build_text_artifact(tokens: Sequence[Token], page_number: int) -> ArtifactDescriptor:
+def build_text_artifact(tokens: Sequence[Token], page_number: int | None) -> ArtifactDescriptor:
     """The Text artifact, ready for the upload cycle."""
     return ArtifactDescriptor(
         artifact_type=ArtifactType.TEXT,
         payload=build_text(tokens),
-        file_name=f"p{page_number:03d}.txt",
+        file_name="text.txt" if page_number is None else f"p{page_number:03d}.txt",
     )

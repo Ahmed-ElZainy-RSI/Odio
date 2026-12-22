@@ -145,6 +145,29 @@ _SAFE_MESSAGE: dict[ErrorCode, str] = {
 
 
 @dataclass(frozen=True, slots=True)
+class FailureContext:
+    """Observable upstream facts only. No provider response body or request URL."""
+
+    cause: str | None = None
+    status: int | None = None
+    stage: str | None = None
+    attempts: int | None = None
+    limit: int | None = None
+
+    def fields(self) -> dict[str, int | str]:
+        result: dict[str, int | str] = {}
+        if self.cause:
+            result["causeCode"] = self.cause
+        if self.stage:
+            result["stage"] = self.stage
+        if self.status is not None:
+            result["upstreamHttpStatus"] = self.status
+        if self.attempts is not None and self.limit is not None:
+            result.update(httpAttempts=self.attempts, maxAttempts=self.limit)
+        return result
+
+
+@dataclass(frozen=True, slots=True)
 class FailureReason:
     """A bounded, redacted failure description safe to send to the Backend.
 
@@ -154,6 +177,7 @@ class FailureReason:
 
     code: ErrorCode
     detail: str = ""
+    context: FailureContext | None = None
 
     def __post_init__(self) -> None:
         cleaned = redact(self.detail).strip()
@@ -183,8 +207,14 @@ class AiEngineError(Exception):
 
     code: ErrorCode = ErrorCode.INTERNAL_ERROR
 
-    def __init__(self, detail: str = "", *, code: ErrorCode | None = None) -> None:
-        self.reason = FailureReason(code or self.code, detail)
+    def __init__(
+        self,
+        detail: str = "",
+        *,
+        code: ErrorCode | None = None,
+        context: FailureContext | None = None,
+    ) -> None:
+        self.reason = FailureReason(code or self.code, detail, context)
         super().__init__(self.reason.to_wire())
 
     @property

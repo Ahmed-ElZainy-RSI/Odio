@@ -27,6 +27,7 @@ from typing import Any
 import httpx
 
 from ai_engine.adapters.ai.legacy import LegacyPipelineUnavailable, ensure_legacy_on_path
+from ai_engine.adapters.ai.provider_failure import provider_failure
 from ai_engine.adapters.http.retry import RetryExhausted, RetryPolicy, send_with_retry
 from ai_engine.domain.errors import (
     PROGRAMMING_ERRORS,
@@ -143,7 +144,9 @@ class GeminiVisionOcr:
             raise  # our bug: not a provider failure, not counted as one (spec 007)
         except Exception as exc:
             # Retries are owned by one layer. This adapter reports and does not loop.
-            failure = AiInferenceError(f"OCR provider failed: {type(exc).__name__}")
+            failure = AiInferenceError(
+                f"OCR provider failed: {type(exc).__name__}", context=provider_failure(exc)
+            )
             self._count_failure(failure)
             raise failure from exc
 

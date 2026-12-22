@@ -31,6 +31,7 @@ import httpx
 from ai_engine.adapters.http.retry import RetryExhausted, RetryPolicy, send_with_retry
 from ai_engine.domain.errors import (
     ErrorCode,
+    FailureContext,
     SourceInvalidError,
     SourceUnavailableError,
     ValidationError,
@@ -142,7 +143,8 @@ class PresignedSourceFetcher:
             except _PresignedExpired as exc:
                 # One refresh only. A second expiry means something else is wrong.
                 raise SourceUnavailableError(
-                    "download URL was still rejected after one refresh"
+                    "download URL was still rejected after one refresh",
+                    context=FailureContext(status=403, stage="storage.get"),
                 ) from exc
 
         log.info("source.fetched", file_id=file_id, size_in_bytes=result.size_in_bytes)
@@ -162,7 +164,8 @@ class PresignedSourceFetcher:
             )
         except RetryExhausted as exc:
             raise SourceUnavailableError(
-                f"could not download the source after {exc.attempts} attempts ({exc.last_error})"
+                f"could not download the source after {exc.attempts} attempts ({exc.last_error})",
+                context=exc.context("storage.get", self._retry),
             ) from exc
 
         if response.is_redirect or 300 <= response.status_code < 400:
@@ -177,7 +180,10 @@ class PresignedSourceFetcher:
         if response.status_code == 403:
             raise _PresignedExpired
         if response.status_code >= 400:
-            raise SourceUnavailableError(f"source download returned HTTP {response.status_code}")
+            raise SourceUnavailableError(
+                f"source download returned HTTP {response.status_code}",
+                context=FailureContext(status=response.status_code, stage="storage.get"),
+            )
 
         payload = response.content
         if len(payload) > self._policy.max_bytes:

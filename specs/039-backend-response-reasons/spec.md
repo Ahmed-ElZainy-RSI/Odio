@@ -73,3 +73,9 @@ For HTTP 401 an example response is
 | Fail | failed, safe error category in headers and specific reason in signed body | Backend received the failure report. The job failed. |
 
 The backend controls its own HTTP responses. To show both sides in a backend dashboard, capture the incoming diagnostic headers alongside the actual outgoing status and backend error code. Proxies must preserve these headers. This extension leaves V1, operational probes and the V2 HMAC formula unchanged.
+
+## Dec 22 · Optional V2 diagnostic extension
+
+The original callback bodies remain the default. After backend agreement, enable BACKEND_V2_DIAGNOSTICS for signed terminal summaries and API error advice. Preserve existing error categories. Capture typed causes and status values without provider payloads. Separate HTTP attempt counts from worker claims and keep terminal advice stable across durable replay. A verifier review flag is advisory and never converts successful OCR to failure.
+
+See the [field and action reference](../../service/docs/backend-contract-v2.md#step-3--diagnostic-fields-and-backend-actions) and [offline acceptance examples](../../service/docs/reading-first-v2-acceptance.html). Regression coverage includes expired versus denied uploads, exhausted attempts, provider rate limits and timeouts, image failures, review warnings and durable delivery.

@@ -76,7 +76,9 @@ class RunAudioJob:
         flush_callbacks: object | None = None,
         budget: RateBudget | None = None,
         meter: UsageMeter | None = None,
+        local_word_ids: bool = False,
     ) -> None:
+        self._local_word_ids = local_word_ids
         self._meter = meter
         self._store = store
         self._fetcher = fetcher
@@ -92,7 +94,7 @@ class RunAudioJob:
 
     async def __call__(self, job: Job) -> AudioJobOutcome:
         page = job.page_number
-        assert page is not None, "Job B always carries a pageNumber"
+        assert page is not None, "Audio jobs require an internal ledger slot"
 
         with bind(job_id=str(job.job_id), job_type=job.job_type.value, page_number=page):
             # One ledger row for THIS page -- numbered `page`, not 1..page. Job B may be
@@ -221,10 +223,10 @@ class RunAudioJob:
             ArtifactType.AUDIO: ArtifactDescriptor(
                 artifact_type=ArtifactType.AUDIO,
                 payload=audio,
-                file_name=f"p{page:03d}.wav",
+                file_name="audio.wav" if self._local_word_ids else f"p{page:03d}.wav",
             ),
             ArtifactType.JSON: build_timing_artifact(
-                page_number=page,
+                page_number=None if self._local_word_ids else page,
                 tokens=timed,
                 duration_ms=duration_ms,
                 audio_format=audio_format,

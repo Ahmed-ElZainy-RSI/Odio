@@ -16,7 +16,7 @@ The SQLite ledger reuses the existing internal OCR and audio categories. Storage
 
 ## Decisions to confirm with the backend team before production
 
-- **Page identity.** The four-field request omits pageNumber. Timing JSON and token IDs use page 1 within each job. Confirm the reader scopes IDs by page or provide a book page number on both requests.
+- **Reader compatibility.** Backend associates each job with its page. V2 accepts no book or page identifiers. Verify independent highlighting on pages 2 and 7 with identical text. Scope bookmarks and lookups to the page and artifact version.
 - **Image quality.** This implementation accepts one JPEG or PNG up to 40 megapixels. Confirm format, orientation, transparency, DPI and maximum dimensions. Compare Arabic letters and diacritics on representative scans and PDFs with embedded text. V2 loses the embedded text layer. Auto selects Gemini for images. LightOn and text-layer modes currently require PDFs.
 - **Blank pages.** A successful OCR result containing only whitespace counts as empty. Agree on sampling for false blanks. The backend should skip audio for empty pages.
 - **Expired upload tickets.** Confirm single-file batch renewal, stable IDs and retention. An expired ticket can exhaust callback retries. Monitor parked callbacks and protect the pending-v2 directory, which contains generated content and presigned tickets until acknowledgement. A crash before the callback is stored can still repeat processing.
@@ -97,13 +97,45 @@ To retry one parked delivery, locate its record_id in the outbox.parked log and 
 
 **V2 upload recovery (043).** All worker and reconciler instances need the same private SCRATCH_DIR and SQLite storage. The pending-v2 directory contains generated content and temporary credentials. Keep it out of logs and public storage. A reclaimed job checks the existing terminal intent first, then the saved manifest, checksums, batch tickets and successful PUT markers. Empty OCR also has a checkpoint. Acknowledgement removes the job's upload directory.
 
-A crash before publishing the manifest may leave a .preparing- directory and require inference again. Review abandoned directories only with writers stopped. A crash between storage acceptance and saving a marker may repeat one PUT. Lost batch responses require the backend to handle identical initialization safely. The backend selected the batch endpoint for renewal. Ticket lifetimes, subset renewal and stable IDs still require confirmation. Enable renewal only after confirming the behavior below.
+A crash before publishing the manifest may leave a .preparing- directory and require inference again. Review abandoned directories only with writers stopped. A crash between storage acceptance and saving a marker may repeat one PUT. Lost batch responses require the backend to handle identical initialization safely. The backend selected the batch endpoint for renewal. Ticket lifetimes, subset renewal and stable IDs still require confirmation. Verify renewal in staging before routing production work.
 
 Run the offline checks from service with `.venv/bin/python -m pytest tests/unit/test_v2_reliability.py tests/e2e/test_upload_restart.py tests/e2e/test_backend_v2.py -q`.
 
 ## Optional callback diagnostics and renewal
 
-Both switches default to false and apply only to V2. Drain pending callbacks before changing diagnostics settings so a replay uses the same body. The [backend acceptance sheet](reading-first-v2-acceptance.html) includes a sample and staging checks.
+In V2, batch renewal defaults to enabled and signed callback diagnostics default to disabled. Explicit environment values override these defaults. Set BACKEND_V2_UPLOAD_RENEWAL=false to disable renewal. Drain pending callbacks before changing diagnostics settings so a replay uses the same body. The [backend acceptance sheet](reading-first-v2-acceptance.html) includes a sample and staging checks.
 
-- BACKEND_V2_DIAGNOSTICS adds a signed diagnostics object alongside artifacts or reason. The existing signed history endpoint works independently. The worker saves measurements with the outbox entry. Duration covers the current worker attempt up to enqueue, excluding callback delivery. Attempt counts worker claims. A failure uses the matching observed stage when available, otherwise failed. Success uses completed. Counts may be absent after recovery. Older and reconciler records may lack measurements. Retryable describes the underlying error. A new job ID is still required for a terminal retry.
+- BACKEND_V2_DIAGNOSTICS adds a signed diagnostics object alongside artifacts or reason. The existing signed history endpoint works independently. The worker saves measurements with the outbox entry. Duration covers the current worker attempt up to enqueue, excluding callback delivery. Attempt counts worker claims. A failure uses the matching observed stage when available, otherwise failed. Success uses completed. Counts may be absent after recovery. Older and reconciler records may lack measurements. The retryable flag indicates whether a terminal failure is a candidate for a fresh job after backoff. A new job ID is still required for a terminal retry.
 - BACKEND_V2_UPLOAD_RENEWAL requests one replacement per rejected upload operation after HTTP 401, 403 or HTTP 400 with an ExpiredToken XML code. Access denial may also mean permissions are wrong. Check history for the original storage status, initialize_upload and renew_text, renew_audio or renew_timing. Reject changed IDs. Save the new ticket before resending bytes. Applies to initial upload, restart and 422 repair with a manifest. Legacy per-file records lack the original metadata and retain their original PUT behavior.
+
+## V2 timing schema 2.0
+
+The engine receives an image for OCR and a separate text input for narration. The backend joins both jobs to the correct page. Generated filenames are text.txt, audio.wav and timing.json. Store each file under its backend-assigned identity.
+
+The timing document omits page. The tokens array uses zero-based IDs w000, w001 and so on, restarting for each artifact and expanding beyond three digits. Untimed tokens still occupy their position. Existing txt, optional t (start and end in milliseconds), t_src, audio, duration_ms and provenance fields retain their meanings. The internal ledger slot never identifies a book page.
+
+Deploy reader support for both 1.0 and 2.0 before switching workers. V1 keeps its page and prefixed IDs. Existing checkpoints replay the original bytes and filenames.
+
+## Step 3 · Diagnostic fields and backend actions
+
+BACKEND_V2_DIAGNOSTICS defaults to false. Enable it on API and delivery processes together after backend acceptance. Keep the original top-level reason or artifacts. The diagnostic object participates in the signed JSON body. No callback reports the HTTP response to its own delivery. Inspect history for that result.
+
+| Field | Meaning |
+|---|---|
+| code, stage, reason, historyPath | Stable category, observed stage or terminal fallback, safe explanation and relative history URL |
+| attempt, durationMs | Worker claim number and elapsed time for that claim |
+| causeCode, upstreamHttpStatus | More specific failure and observed dependency response, when known. History can expose these fields independently of callback settings. |
+| httpAttempts, maxAttempts | Actual attempts and configured limit for the exhausted HTTP operation. The time budget may end first. |
+| recommendedAction, retryable | Recommended handling. Only failed callbacks include retryable. |
+| warningCode, reviewCount | OCR_UNCERTAIN only when verified OCR explicitly marks words for review. These fields can be absent after checkpoint recovery. |
+
+| Observed result | Recommended action |
+|---|---|
+| Normal completion, EMPTY_PAGE, verified words needing review | NONE, SKIP_AUDIO, REVIEW_PAGE respectively |
+| INVALID_IMAGE_FORMAT, IMAGE_TOO_LARGE, IMAGE_CORRUPTED | CONVERT_IMAGE, RESIZE_IMAGE, REPLACE_SOURCE respectively |
+| PROVIDER_RATE_LIMITED, PROVIDER_TIMEOUT, transient PROVIDER_ERROR, RETRY_EXHAUSTED | RETRY_NEW_JOB with backoff after terminal failure |
+| UPLOAD_URL_EXPIRED | Attempt renewal internally when enabled. RETRY_NEW_JOB if expiry remains terminal. |
+| UPLOAD_FILE_ID_MISMATCH, UPLOAD_ACCESS_DENIED, persistent client errors or internal errors | INVESTIGATE |
+| V2 API error before acceptance | CHECK_REQUEST or RETRY_REQUEST using the original job ID |
+
+The provider adapter reads typed status values and timeout exceptions. It never infers a status from arbitrary message text. A bare 403 gives UPLOAD_ACCESS_DENIED. Expiration requires an explicit storage indicator. No confidence score is inferred from missing verifier output. In history, httpStatus represents the recorded exchange and upstreamHttpStatus gives context for an internal stage.

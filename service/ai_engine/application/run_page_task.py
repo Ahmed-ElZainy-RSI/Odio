@@ -232,7 +232,10 @@ class PageTaskExecutor:
             return await self._report_completed(spec.job.job_id, spec.page_number, file_ids)
         text = descriptors.get(ArtifactType.TEXT)
         words = len(text.payload.split()) if text else 0
-        return await self._report_completed(spec.job.job_id, spec.page_number, file_ids, words)
+        reviews = sum(v.status == "REVIEW" for v in verdicts)
+        return await self._report_completed(
+            spec.job.job_id, spec.page_number, file_ids, words, reviews
+        )
 
     def _produce(
         self, spec: PageTaskSpec, verdicts: list | None = None
@@ -253,7 +256,7 @@ class PageTaskExecutor:
         tokens = self._verify(spec, engine, image, tokens, verdicts)
         # after verification on purpose: correct letters first, then add marks (constitution I)
         tokens = self._diacritize(tokens, image, page)
-        text_artifact = build_text_artifact(tokens, page)
+        text_artifact = build_text_artifact(tokens, None if self._image_reader else page)
         if self._image_reader:
             return {ArtifactType.TEXT: text_artifact} if text_artifact.payload.strip() else {}
         image_artifact = ArtifactDescriptor(
@@ -370,7 +373,12 @@ class PageTaskExecutor:
         return file_ids
 
     async def _report_completed(
-        self, job_id: UUID, page: int, file_ids: dict[ArtifactType, str], words: int = 0
+        self,
+        job_id: UUID,
+        page: int,
+        file_ids: dict[ArtifactType, str],
+        words: int = 0,
+        reviews: int = 0,
     ) -> PageOutcome:
         await self._store.set_page_state(job_id, page, PageState.ARTIFACTS_UPLOADED)
         job = await self._store.get(job_id)
@@ -382,7 +390,9 @@ class PageTaskExecutor:
                 job_id=job_id,
                 kind=CallbackKind.PAGE_COMPLETED,
                 image_input=self._image_reader is not None,
-                measurements=history.summary(wordCount=words),
+                measurements=history.summary(
+                    wordCount=words, **({"reviewCount": reviews} if reviews else {})
+                ),
                 page_number=page,
                 artifacts=tuple((kind, file_ids[kind]) for kind in ordered),
             )

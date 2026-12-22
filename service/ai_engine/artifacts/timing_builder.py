@@ -29,6 +29,7 @@ from ai_engine.domain.tokens import AudioFormat, BindReport, PageProvenance, Tim
 #: Bump the MINOR for additive optional fields, the MAJOR for anything a consumer could
 #: break on. Consumers must ignore unknown fields.
 SCHEMA_VERSION = "1.0"
+LOCAL_SCHEMA_VERSION = "2.0"
 
 
 class TimingArtifactError(ValueError):
@@ -63,19 +64,20 @@ def _validate(tokens: Sequence[TimedToken], duration_ms: int) -> None:
 
 def build_timing_document(
     *,
-    page_number: int,
+    page_number: int | None,
     tokens: Sequence[TimedToken],
     duration_ms: int,
     audio_format: AudioFormat,
     bind_report: BindReport,
     provenance: PageProvenance,
 ) -> dict:
-    """Build the timing artifact as a plain dict, validated."""
+    """Use artifact-local IDs when the backend owns page identity (V2)."""
     _validate(tokens, duration_ms)
 
     token_entries: list[dict] = []
-    for token in tokens:
-        entry: dict = {"id": token.id, "txt": token.text}
+    for index, token in enumerate(tokens):
+        token_id = token.id if page_number is not None else f"w{index:03d}"
+        entry: dict = {"id": token_id, "txt": token.text}
         if token.is_timed:
             entry["t"] = [token.start_ms, token.end_ms]
             entry["t_src"] = token.source.value  # type: ignore[union-attr]
@@ -84,8 +86,8 @@ def build_timing_document(
         token_entries.append(entry)
 
     return {
-        "schema_version": SCHEMA_VERSION,
-        "page": page_number,
+        "schema_version": LOCAL_SCHEMA_VERSION if page_number is None else SCHEMA_VERSION,
+        **({} if page_number is None else {"page": page_number}),
         "duration_ms": duration_ms,
         "audio": {
             "codec": audio_format.codec,
@@ -110,7 +112,7 @@ def build_timing_document(
 
 def build_timing_artifact(
     *,
-    page_number: int,
+    page_number: int | None,
     tokens: Sequence[TimedToken],
     duration_ms: int,
     audio_format: AudioFormat,
@@ -130,5 +132,5 @@ def build_timing_artifact(
     return ArtifactDescriptor(
         artifact_type=ArtifactType.JSON,
         payload=payload,
-        file_name=f"p{page_number:03d}.json",
+        file_name="timing.json" if page_number is None else f"p{page_number:03d}.json",
     )

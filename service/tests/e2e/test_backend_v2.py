@@ -39,13 +39,13 @@ async def test_v2(tmp_path, case, extensions):
     config.update(
         backend_contract_v2=True,
         backend_v2_diagnostics=extensions,
-        backend_v2_upload_renewal=extensions,
         backend_to_ai_secret="in",
         ai_to_backend_secret="out",
         ocr_engine="auto",
         job_store_path=tmp_path / "jobs.db",
     )
     settings = Settings(**config)
+    assert settings.backend_v2_upload_renewal
     store = SqliteJobStore(settings.job_store_path, callback_backoff_base=0)
     await store.connect()
     app = create_app(settings=settings, store=store)
@@ -69,6 +69,10 @@ async def test_v2(tmp_path, case, extensions):
             )
             assert rejected.status_code == 401
             assert rejected.json()["stage"] == "authenticate"
+            assert ("recommendedAction" in rejected.json()) == extensions
+            if extensions:
+                assert rejected.json()["recommendedAction"] == "CHECK_REQUEST"
+                assert rejected.json()["retryable"] is False
             assert ("300 seconds" if age else "Signature does not match") in rejected.json()[
                 "reason"
             ]
@@ -78,6 +82,9 @@ async def test_v2(tmp_path, case, extensions):
         assert (await api.post("/api/jobs", content=raw, headers=auth)).status_code == 401
         assert (await api.post(path, content=raw)).status_code == 401
         for legacy in (
+            {"pageNumber": 7},
+            {"pageId": "page"},
+            {"bookId": "book"},
             {"folderId": "folder"},
             {"pathPrefix": "prefix"},
             {"jobType": "PAGES_IMG_AND_TEXT_EXTRACTION"},
@@ -106,6 +113,7 @@ async def test_v2(tmp_path, case, extensions):
     assert job.file_id == "source"
     puts = []
     reports = []
+    batch_requests = []
     batches = []
     calls = []
     signed_reports = []
@@ -171,6 +179,9 @@ async def test_v2(tmp_path, case, extensions):
         body = json.loads(req.content)
         if target == "/api/files/initialize-upload/batch":
             assert req.method == "POST" and set(body) == {"jobId", "files"}
+            batch_requests.append(req.content)
+            if audio and extensions and len(batch_requests) == 1:
+                raise httpx.ReadTimeout("Batch response lost", request=req)
             entries = {f["clientRef"]: f for f in body["files"]}
             if batches:
                 assert extensions and len(batches) == 1
@@ -179,8 +190,9 @@ async def test_v2(tmp_path, case, extensions):
                 assert set(entries) == ({"audio", "timing"} if audio else {"text"})
             for ref, entry in entries.items():
                 assert set(entry) == {"clientRef", "fileName", "contentType", "sizeInBytes"}
-                assert entry["fileName"].endswith(
-                    {"audio": ".wav", "timing": ".json", "text": ".txt"}[ref]
+                assert (
+                    entry["fileName"]
+                    == {"audio": "audio.wav", "timing": "timing.json", "text": "text.txt"}[ref]
                 )
                 assert (
                     entry["contentType"].split(";")[0]
@@ -227,6 +239,12 @@ async def test_v2(tmp_path, case, extensions):
                 }[case]
             )
             assert info["reason"]
+            assert info["recommendedAction"] == {
+                "invalid": "CONVERT_IMAGE",
+                "empty": "SKIP_AUDIO",
+            }.get(case, "NONE")
+            if case == "invalid":
+                assert info["causeCode"] == "INVALID_IMAGE_FORMAT"
             assert info["durationMs"] >= 0 and info["attempt"] == 1
             if case != "invalid":
                 assert info["wordCount"] == (0 if case == "empty" else len(ARABIC_TEXT.split()))
@@ -258,6 +276,10 @@ async def test_v2(tmp_path, case, extensions):
         await worker.run_job(job)
     assert reports and not await store.pending_callbacks(limit=100)
     assert len(set(signed_reports)) == 1
+    if audio and extensions:
+        assert len(batch_requests) == 3
+        assert batch_requests[0] == batch_requests[1]
+        assert [f["clientRef"] for f in batches[-1]["files"]] == ["timing"]
     assert len(batches) == int(case in ("audio", "text")) * (1 + extensions)
     if extensions and puts:
         assert puts[-1] == puts[-2]
@@ -284,6 +306,15 @@ async def test_v2(tmp_path, case, extensions):
     elif audio:
         assert [p for p, _ in puts] == ["/audio", "/timing", "/timing"]
         assert puts[1] == puts[2]
+        timing = json.loads(puts[1][1])
+        assert timing["schema_version"] == "2.0"
+        assert not {"page", "pageNumber", "pageId", "bookId"} & timing.keys()
+        words = timing["tokens"]
+        assert [word["id"] for word in words] == [
+            f"w{i:03d}" for i in range(len(ARABIC_TEXT.split()))
+        ]
+        assert [word["txt"] for word in words] == ARABIC_TEXT.split()
+        assert all(0 <= w["t"][0] <= w["t"][1] <= timing["duration_ms"] for w in words)
         assert (
             reports
             == [
@@ -333,7 +364,10 @@ async def test_v2(tmp_path, case, extensions):
             assert "Skip audio" in events[-1]["reason"]
         else:
             assert any(
-                e["stage"] == "ocr" and e["outcome"] == "failed" and e["code"] == "SOURCE_INVALID"
+                e["stage"] == "ocr"
+                and e["outcome"] == "failed"
+                and e["code"] == "SOURCE_INVALID"
+                and e["causeCode"] == "INVALID_IMAGE_FORMAT"
                 for e in events
             )
             assert any(

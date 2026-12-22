@@ -51,6 +51,11 @@ def _failure(
             location = ".".join(field["loc"])
             reason = f"{location}: {field['msg']}"[:512]
         content.update(code=code.value, stage=stage, reason=reason, requestId=request_id)
+        if request.app.state.settings.backend_v2_diagnostics:
+            content.update(
+                retryable=code.retryable,
+                recommendedAction="RETRY_REQUEST" if code.retryable else "CHECK_REQUEST",
+            )
         if request_id:
             headers["X-Request-ID"] = request_id
     return JSONResponse(status_code=code.http_status, content=content, headers=headers)
@@ -68,12 +73,16 @@ def install_error_handlers(app: FastAPI) -> None:
             405: ("METHOD_NOT_ALLOWED", "Use POST for submission or GET for job history."),
         }.get(exc.status_code, ("REQUEST_ERROR", "The AI API could not handle this request."))
         rid = _request_id(request)
+        advice = {}
+        if request.app.state.settings.backend_v2_diagnostics:
+            advice = {"retryable": False, "recommendedAction": "CHECK_REQUEST"}
         return JSONResponse(
             status_code=exc.status_code,
             headers=exc.headers,
             content={
                 "code": code,
                 "stage": "route",
+                **advice,
                 "reason": reason,
                 "requestId": rid,
                 "error": {"code": code, "message": reason, "details": {}, "requestId": rid},

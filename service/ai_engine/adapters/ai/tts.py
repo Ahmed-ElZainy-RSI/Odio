@@ -25,6 +25,7 @@ import struct
 import wave
 
 from ai_engine.adapters.ai.aligner_whisper import measure_wav_duration_ms
+from ai_engine.adapters.ai.provider_failure import provider_failure
 from ai_engine.domain.errors import PROGRAMMING_ERRORS, AiInferenceError, ModelUnavailableError
 from ai_engine.domain.tokens import AudioFormat
 from ai_engine.observability import usage
@@ -142,7 +143,9 @@ class GeminiTts:
             raise  # our bug, not the provider's: surfaces as INTERNAL_ERROR (spec 007)
         except Exception as exc:
             # Retries are owned by one layer; this adapter reports and does not loop.
-            raise AiInferenceError(f"TTS provider failed: {type(exc).__name__}") from exc
+            raise AiInferenceError(
+                f"TTS provider failed: {type(exc).__name__}", context=provider_failure(exc)
+            ) from exc
 
         if not pcm:
             raise AiInferenceError("TTS provider returned no audio")

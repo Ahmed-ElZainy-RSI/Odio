@@ -12,12 +12,18 @@ from uuid import UUID, uuid4
 import httpx
 
 from ai_engine.adapters.backend.upload_checkpoint import UploadCheckpoint
-from ai_engine.adapters.http.retry import RetryExhausted, RetryPolicy, send_with_retry
+from ai_engine.adapters.http.retry import (
+    RetryExhausted,
+    RetryPolicy,
+    send_with_retry,
+    upload_rejection,
+)
 from ai_engine.domain.callbacks import CallbackEnvelope
 from ai_engine.domain.enums import ArtifactType, CallbackKind
 from ai_engine.domain.errors import (
     CallbackFailedError,
     ErrorCode,
+    FailureContext,
     MissingArtifactsError,
     SourceUnavailableError,
     UploadFailedError,
@@ -62,6 +68,28 @@ def _response_reason(response: httpx.Response, stage: str) -> str:
     }.get(response.status_code, "Unexpected backend status")
 
 
+def failure_action(code: ErrorCode, cause: str | int | None, status: str | int | None) -> str:
+    """Advice for a terminal job. The engine never resubmits it automatically."""
+    if cause == "IMAGE_TOO_LARGE":
+        return "RESIZE_IMAGE"
+    if cause == "INVALID_IMAGE_FORMAT":
+        return "CONVERT_IMAGE"
+    if code == ErrorCode.SOURCE_INVALID:
+        return "REPLACE_SOURCE"
+    if cause in {"UPLOAD_FILE_ID_MISMATCH", "UPLOAD_ACCESS_DENIED"}:
+        return "INVESTIGATE"
+    if (
+        isinstance(status, int)
+        and 400 <= status < 500
+        and status not in (408, 425, 429)
+        and cause != "UPLOAD_URL_EXPIRED"
+    ):
+        return "INVESTIGATE"
+    if code == ErrorCode.INTERNAL_ERROR or not code.retryable:
+        return "INVESTIGATE"
+    return "RETRY_NEW_JOB"
+
+
 class _TicketRejected(UploadFailedError):
     """Storage denied the PUT. The URL may have expired."""
 
@@ -77,7 +105,7 @@ class BackendV2:
         store: JobStore | None = None,
         *,
         diagnostics: bool = False,
-        upload_renewal: bool = False,
+        upload_renewal: bool = True,
     ):
         self.diagnostics = diagnostics
         self.upload_renewal = upload_renewal
@@ -179,14 +207,16 @@ class BackendV2:
                     return url
         except RetryExhausted as exc:
             raise SourceUnavailableError(
-                f"Download URL refresh failed after {exc.attempts} attempts ({exc.last_error})"
+                f"Download URL refresh failed after {exc.attempts} attempts ({exc.last_error})",
+                context=exc.context("refresh_download", self.policy),
             ) from exc
         except (ValueError, KeyError, TypeError) as exc:
             raise SourceUnavailableError(
                 "Download URL refresh returned HTTP 200 without a valid url"
             ) from exc
         raise SourceUnavailableError(
-            f"Download URL refresh returned HTTP {response.status_code} without a usable url"
+            f"Download URL refresh returned HTTP {response.status_code} without a usable url",
+            context=FailureContext(status=response.status_code, stage="refresh_download"),
         )
 
     async def _put(self, ticket: dict, data: bytes) -> None:
@@ -205,14 +235,19 @@ class BackendV2:
             )
         except RetryExhausted as exc:
             raise UploadFailedError(
-                f"Storage PUT failed after {exc.attempts} attempts ({exc.last_error})"
+                f"Storage PUT failed after {exc.attempts} attempts ({exc.last_error})",
+                context=exc.context("storage.put", self.policy),
             ) from exc
-        if response.status_code in (401, 403) or (
-            response.status_code == 400 and b"<Code>ExpiredToken</Code>" in response.content
-        ):
-            raise _TicketRejected(f"storage returned {response.status_code}")
+        if cause := upload_rejection(response):
+            raise _TicketRejected(
+                f"storage returned {response.status_code}",
+                context=FailureContext(cause, response.status_code, "storage.put"),
+            )
         if not response.is_success:
-            raise UploadFailedError(f"storage returned {response.status_code}")
+            raise UploadFailedError(
+                f"storage returned {response.status_code}",
+                context=FailureContext(status=response.status_code, stage="storage.put"),
+            )
 
     async def _upload_ref(
         self,
@@ -233,7 +268,10 @@ class BackendV2:
         async with history.stage(f"renew_{ref}", f"Renewed {ref} upload ticket."):
             fresh = (await self._initialize(job_id, {ref: descriptor}, renewal=True))[ref]
             if fresh["fileId"] != tickets[ref]["fileId"]:
-                raise UploadFailedError("renewal changed fileId")
+                raise UploadFailedError(
+                    "renewal changed fileId",
+                    context=FailureContext("UPLOAD_FILE_ID_MISMATCH", 200, "initialize_upload"),
+                )
             await self._check_claim()
             tickets[ref] = fresh
             checkpoint.save(tickets, done)
@@ -322,7 +360,10 @@ class BackendV2:
                 else "Narration and word timing are ready for upload.",
             )
             if response.status_code != 200:
-                raise UploadFailedError(f"batch initialization returned {response.status_code}")
+                raise UploadFailedError(
+                    f"batch initialization returned {response.status_code}",
+                    context=FailureContext(status=response.status_code, stage="initialize_upload"),
+                )
             files = response.json()["files"]
             by_ref = {item["clientRef"]: item for item in files}
             if (
@@ -341,7 +382,8 @@ class BackendV2:
                     raise UploadFailedError("invalid upload ticket")
         except RetryExhausted as exc:
             raise UploadFailedError(
-                f"Batch initialization failed after {exc.attempts} attempts ({exc.last_error})"
+                f"Batch initialization failed after {exc.attempts} attempts ({exc.last_error})",
+                context=exc.context("initialize_upload", self.policy),
             ) from exc
         except (ValueError, KeyError, TypeError) as exc:
             raise UploadFailedError("invalid batch upload response") from exc
@@ -381,6 +423,7 @@ class BackendV2:
                 "reason": reason,
                 "historyPath": f"/api/jobs/{envelope.job_id}/history",
             }
+            details.update(envelope.measurements or {})
             if completed:
                 details["code"] = (
                     "EMPTY_PAGE"
@@ -389,12 +432,24 @@ class BackendV2:
                     if envelope.image_input
                     else "AUDIO_COMPLETED"
                 )
+                details["recommendedAction"] = "SKIP_AUDIO" if not envelope.artifacts else "NONE"
+                if envelope.image_input and envelope.artifacts and details.get("reviewCount"):
+                    details["warningCode"] = "OCR_UNCERTAIN"
+                    details["recommendedAction"] = "REVIEW_PAGE"
+                    details["reason"] = "OCR text uploaded. The verifier flagged words for review."
             else:
                 assert envelope.reason is not None
                 details["code"] = envelope.reason.code.value
-                details["retryable"] = envelope.reason.retryable
                 details["reason"] = body["reason"]
-            details.update(envelope.measurements or {})
+                if envelope.reason.context:
+                    details.update(envelope.reason.context.fields())
+                action = failure_action(
+                    envelope.reason.code,
+                    details.get("causeCode"),
+                    details.get("upstreamHttpStatus"),
+                )
+                details["recommendedAction"] = action
+                details["retryable"] = action == "RETRY_NEW_JOB"
             body["diagnostics"] = details
 
         async def report() -> httpx.Response:

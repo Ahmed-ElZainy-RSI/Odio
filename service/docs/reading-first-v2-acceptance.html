@@ -3,9 +3,9 @@
 <style>
 body{margin:3rem auto;padding:0 5%;max-width:780px;font:16px/1.5 system-ui;color:#162e44}h1{line-height:1.1}small,h2{color:#006d62}h2{font-size:1.22rem;border-top:1px solid #bed1d4;padding-top:1rem}pre{background:#edf6f5;padding:1em;white-space:pre-wrap}code,pre{overflow-wrap:anywhere;font-size:.9em}li{margin:.5em 0}@media print{body{font-size:11pt;margin:0}h2{break-after:avoid}pre{break-inside:avoid}}
 </style>
-<small>READING FIRST &nbsp; / &nbsp; AI ENGINE V2 &nbsp; / &nbsp; 21 DEC 2026</small>
+<small>READING FIRST &nbsp; / &nbsp; AI ENGINE V2 &nbsp; / &nbsp; 22 DEC 2026</small>
 <h1>Backend acceptance checklist</h1>
-<p>Both extensions are implemented on the AI side and disabled by default. Please reply with approval or requested changes for each numbered item. Numbers match the original decision form.</p>
+<p>V2 uses batch renewal by default. Signed callback diagnostics remain opt-in. Please reply with approval or requested changes for each numbered item. Numbers match the original decision form.</p>
 <h2>05 &nbsp; Signed diagnostics and job history</h2>
 <p>Can both terminal PATCH handlers accept and store the optional <code>diagnostics</code> object? Verify the signature against the exact body. Example of a blank page that should skip audio</p>
 <pre>{
@@ -13,16 +13,37 @@ body{margin:3rem auto;padding:0 5%;max-width:780px;font:16px/1.5 system-ui;color
   "diagnostics": {
     "code": "EMPTY_PAGE", "stage": "completed",
     "reason": "OCR succeeded with no text. Skip audio generation.",
+    "recommendedAction": "SKIP_AUDIO",
     "attempt": 1, "durationMs": 840, "wordCount": 0,
     "historyPath": "/api/jobs/6f2627b9-b395-4ad7-baf6-71cb49c65ad4/history"
   }
 }</pre>
 <p>Other successes use OCR_COMPLETED or AUDIO_COMPLETED. Audio can include audioDurationMs. Failures retain the top-level reason and include the error code, reason, retryable flag and observed failure stage when available. Measurements are optional. A 200 on /failed acknowledges a failed job.</p>
+<h3>How should the backend handle failures?</h3>
+<p>Example of a terminal upload failure after five HTTP attempts during the first worker attempt</p>
+<pre>{
+  "reason": "UPLOAD_FAILED: Storage PUT failed after 5 attempts (HTTP 503)",
+  "diagnostics": {
+    "code": "UPLOAD_FAILED", "stage": "storage.put",
+    "reason": "UPLOAD_FAILED: Storage PUT failed after 5 attempts (HTTP 503)",
+    "causeCode": "RETRY_EXHAUSTED", "upstreamHttpStatus": 503,
+    "attempt": 1, "httpAttempts": 5, "maxAttempts": 5,
+    "durationMs": 12600, "retryable": true,
+    "recommendedAction": "RETRY_NEW_JOB",
+    "historyPath": "/api/jobs/6f2627b9-b395-4ad7-baf6-71cb49c65ad4/history"
+  }
+}</pre>
+<ul>
+<li>Keep using code for the error category. Store optional causeCode and upstreamHttpStatus when available. A timeout may have no HTTP response.</li>
+<li>Use RETRY_NEW_JOB only after a terminal failure, with backoff and a fresh job ID. For submission errors, RETRY_REQUEST means replay the original request with the same job ID. CHECK_REQUEST means correct the request first.</li>
+<li>Handle CONVERT_IMAGE, RESIZE_IMAGE, REPLACE_SOURCE and INVESTIGATE before resubmitting. A changed upload file ID requires investigation.</li>
+<li>NONE means continue the usual success workflow. SKIP_AUDIO applies to blank pages. REVIEW_PAGE is advisory for successful OCR with warningCode OCR_UNCERTAIN and a positive reviewCount from the verifier.</li>
+</ul>
 <p>Can support tooling sign GET <code>/api/jobs/{jobId}/history?after=0&amp;limit=50</code> with the backend-to-AI secret and follow nextAfter? Confirm retention and who can view it.</p>
 <h2>02 &nbsp; Renew through the existing batch endpoint</h2>
-<p>For an expired timing URL, the AI resends only the timing entry to <code>POST /api/files/initialize-upload/batch</code> with the original jobId, clientRef, fileName, contentType and sizeInBytes. Confirm the same fileId, fresh URL and requiredHeaders, with audio left intact. Please specify ticket lifetime, replay window and metadata conflict response.</p>
+<p>As agreed, the existing batch endpoint handles renewal. For an expired timing URL, the AI resends only the timing entry to <code>POST /api/files/initialize-upload/batch</code> with the original jobId, clientRef, fileName, contentType and sizeInBytes. Confirm the same fileId, fresh URL and requiredHeaders, with audio left intact. Please specify ticket lifetime, replay window and metadata conflict response.</p>
 <h2>01, 04 and 03 &nbsp; Remaining integration checks</h2>
-<ul><li>01 · Confirm page-scoped word IDs on pages 2 and 7 or agree to add pageNumber to both job types before changing the schema.</li>
+<ul><li>01 · Backend owns page identity. Keep both four-field requests. Test identical text on pages 2 and 7 using timing schema 2.0 with no page field and local token IDs starting at w000. Verify highlighting and bookmarks stay on the correct page. Support older 1.0 artifacts during rollout.</li>
 <li>04 · Share representative Arabic PNG/JPEG pages and rendering settings. Agree on orientation, DPI, dimensions, byte limits and false-blank checks.</li>
 <li>03 · Confirm repeated terminal reports return 200 and provide the exact response for superseded jobs and conflicting results.</li></ul>
 <p><b>Staging test</b> · Expire a timing ticket during missing-file repair. Verify one renewed PUT, unchanged file IDs, identical completion JSON and an accessible signed timeline. Repeat with invalid image input and verify failure details.</p>

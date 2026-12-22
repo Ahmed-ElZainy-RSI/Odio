@@ -45,7 +45,7 @@ from ai_engine.domain.enums import (
     PageState,
     QualityTier,
 )
-from ai_engine.domain.errors import ErrorCode, FailureReason
+from ai_engine.domain.errors import ErrorCode, FailureContext, FailureReason
 from ai_engine.domain.history import Admission, HistoryEvent
 from ai_engine.domain.job import Artifact, Job, PageTask
 from ai_engine.observability.logging import get_logger
@@ -1029,16 +1029,13 @@ def _serialise(envelope: CallbackEnvelope) -> dict[str, Any]:
         "image_input": envelope.image_input,
         "measurements": envelope.measurements,
         "artifacts": [[t.value, f] for t, f in envelope.artifacts],
-        "reason": (
-            {"code": envelope.reason.code.value, "detail": envelope.reason.detail}
-            if envelope.reason
-            else None
-        ),
+        "reason": asdict(envelope.reason) if envelope.reason else None,
     }
 
 
 def _deserialise(payload: dict[str, Any]) -> CallbackEnvelope:
     reason = payload.get("reason")
+    context = reason.get("context") if reason else None
     return CallbackEnvelope(
         job_id=UUID(payload["job_id"]),
         kind=CallbackKind(payload["kind"]),
@@ -1047,7 +1044,15 @@ def _deserialise(payload: dict[str, Any]) -> CallbackEnvelope:
         image_input=payload.get("image_input", False),
         measurements=payload.get("measurements"),
         artifacts=tuple((ArtifactType(t), f) for t, f in payload.get("artifacts") or ()),
-        reason=(FailureReason(ErrorCode(reason["code"]), reason["detail"]) if reason else None),
+        reason=(
+            FailureReason(
+                ErrorCode(reason["code"]),
+                reason["detail"],
+                FailureContext(**context) if context else None,
+            )
+            if reason
+            else None
+        ),
     )
 
 

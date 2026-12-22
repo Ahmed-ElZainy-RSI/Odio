@@ -32,7 +32,7 @@ from time import monotonic as attempt_clock
 
 import httpx
 
-from ai_engine.domain.errors import ErrorCode
+from ai_engine.domain.errors import ErrorCode, FailureContext
 from ai_engine.observability import history
 from ai_engine.observability.logging import get_logger
 
@@ -174,8 +174,29 @@ class RetryStats:
     slept: float
 
 
+def upload_rejection(response: httpx.Response) -> str | None:
+    """A bare 403 does not establish expiry. Only trust known storage indicators."""
+    if response.status_code not in (400, 401, 403):
+        return None
+    if any(
+        marker in response.content
+        for marker in (
+            b"<Code>ExpiredToken</Code>",
+            b"<Code>RequestExpired</Code>",
+            b"<Message>Request has expired</Message>",
+        )
+    ):
+        return "UPLOAD_URL_EXPIRED"
+    return "UPLOAD_ACCESS_DENIED" if response.status_code in (401, 403) else None
+
+
 class RetryExhausted(Exception):
     """All attempts failed, or the budget ran out. Carries the last outcome."""
+
+    def context(self, operation: str, policy: RetryPolicy) -> FailureContext:
+        return FailureContext(
+            "RETRY_EXHAUSTED", self.last_status, operation, self.attempts, policy.max_attempts
+        )
 
     def __init__(
         self,
@@ -235,7 +256,7 @@ async def send_with_retry(
             response = await send()
         except httpx.HTTPError as exc:
             transport_error = True
-            last_status, last_error = None, f"{type(exc).__name__}: {exc}"
+            last_status, last_error = None, type(exc).__name__
             log.warning(
                 "http.transport_error",
                 operation=operation,
@@ -271,6 +292,9 @@ async def send_with_retry(
                 attempt_start,
                 http_status=last_status,
                 attempt=attempt,
+                cause_code=upload_rejection(response)
+                if operation == "storage.put" and response is not None
+                else None,
             )
         disposition = classify(
             status=last_status,

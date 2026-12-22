@@ -58,13 +58,24 @@ async def record(
     request_id: str | None = None,
     attempt: int | None = None,
     code: str | None = None,
+    cause_code: str | None = None,
+    upstream_http_status: int | None = None,
 ) -> None:
     active = _active.get()
     if active is None:
         return
     store, job_id = active
     event = HistoryEvent(
-        stage, outcome, reason, elapsed(started), http_status, request_id, attempt, code
+        stage,
+        outcome,
+        reason,
+        elapsed(started),
+        http_status,
+        request_id,
+        attempt,
+        code,
+        cause_code=cause_code,
+        upstream_http_status=upstream_http_status,
     )
     if stage == "worker" and outcome == "started":
         _worker.set((started, attempt or 1))
@@ -89,7 +100,16 @@ async def stage(name: str, success: str) -> AsyncIterator[None]:
         raise
     except Exception as exc:
         code = exc.reason.code if isinstance(exc, AiEngineError) else ErrorCode.INTERNAL_ERROR
-        await record(name, "failed", code.safe_message, start, code=code.value)
+        context = exc.reason.context if isinstance(exc, AiEngineError) else None
+        await record(
+            name,
+            "failed",
+            code.safe_message,
+            start,
+            code=code.value,
+            cause_code=context.cause if context else None,
+            upstream_http_status=context.status if context else None,
+        )
         raise
     else:
         await record(name, "succeeded", success, start)

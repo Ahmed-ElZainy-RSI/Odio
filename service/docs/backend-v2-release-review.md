@@ -22,15 +22,15 @@ Accept the page-level design. Proceed with joint staging. Hold production cutove
 
 ### B1 · Backend and reader — Preserve book page identity
 
-The four-field request omits pageNumber. The [router](../ai_engine/api/routers/jobs.py#L96) supplies 1 to audio. The [timing document](../ai_engine/artifacts/timing_builder.py#L88) embeds that number and [token IDs](../ai_engine/domain/tokens.py#L20) encode it. Two pages can therefore both start with p001w000. A reader that indexes within each page can handle this. A book-wide index can collide.
+**Dec 22 update.** The backend owns page identity. The engine uses an internal ledger slot. New V2 timing artifacts use schema 2.0 with local token IDs beginning at w000 and omit page.
 
-**Decision requested.** Demonstrate correct highlighting on pages 2 and 7 with identical text. If the reader needs book numbering, add a one-based pageNumber to both payloads and update the AI schema, ledger and timing output together. Today's strict schema rejects an uncoordinated field addition. Keep callbacks keyed by jobId.
+**Reader acceptance.** Demonstrate correct highlighting and bookmarks on pages 2 and 7 with identical text. Keep callbacks keyed by jobId and support saved 1.0 artifacts.
 
 ### B2 · Backend and AI — Make upload and callback retries deterministic
 
-[Batch initialization](../ai_engine/adapters/backend/v2.py#L218) can repeat after a timeout. The HTML defines idempotent completion but leaves batch replay, expired PUT renewal and repeated failure reports unspecified. [Selective repair](../ai_engine/adapters/backend/v2.py#L309) currently reuses the original ticket. An expired ticket can strand a completed page.
+[Batch initialization](../ai_engine/adapters/backend/v2.py#L218) can repeat after a timeout. The HTML defines idempotent completion but leaves batch replay, expired PUT renewal and repeated failure reports unspecified. [Selective repair](../ai_engine/adapters/backend/v2.py#L309) tries the original ticket first. On rejection, V2 requests one replacement for the affected file through the same batch endpoint.
 
-**Proposed contract edits.** Repeating initialization for the same jobId and clientRef with identical metadata returns the same fileId and a fresh ticket. Permit a subset for renewal. Reject conflicting metadata explicitly. A repeated identical failed callback returns 200. Define how to resolve opposite terminal reports, superseded job IDs and the deduplication retention window. Return actionable error codes and the affected fileIds. The AI team must implement renewal after agreement.
+**Proposed contract edits.** Repeating initialization for the same jobId and clientRef with identical metadata returns the same fileId and a fresh ticket. Permit a subset for renewal. Reject conflicting metadata explicitly. A repeated identical failed callback returns 200. Define how to resolve opposite terminal reports, superseded job IDs and the deduplication retention window. Return actionable error codes and the affected fileIds. Verify the implemented renewal flow against staging.
 
 **Acceptance.** Lose the first batch response, then expire the timing ticket and truncate its object. Recover the same timing file ID, leave audio untouched, perform no additional synthesis and complete once. Repeat a failed callback and deliver an older result after a replacement job succeeds.
 

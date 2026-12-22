@@ -131,6 +131,8 @@ class HistoryItem(BaseModel):
     http_status: int | None = Field(serialization_alias="httpStatus")
     request_id: str | None = Field(serialization_alias="requestId")
     attempt: int | None
+    cause_code: str | None = Field(default=None, serialization_alias="causeCode")
+    upstream_http_status: int | None = Field(default=None, serialization_alias="upstreamHttpStatus")
 
 
 class JobHistory(BaseModel):
