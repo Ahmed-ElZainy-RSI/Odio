@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reading First · V2 contract lab</title>
+<style>
+*{box-sizing:border-box}
+body{background:#f4f6f3;color:#183536;font:15px/1.55 system-ui;margin:0}
+main{max-width:1150px;margin:auto;padding:4vw 3vw}
+header,nav,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{justify-content:space-between}
+h1{font-size:clamp(30px,4vw,46px);letter-spacing:-.05em;margin:0}
+h2{font-size:19px;margin:0 0 15px}
+small,b{font-size:12px;font-weight:700;letter-spacing:.08em;color:#007364}
+button,select,a{color:#105e56;background:white;font:inherit;font-weight:600;border:1px solid #bfd2cd;border-radius:9px;padding:10px 14px;cursor:pointer;max-width:100%}
+button:first-of-type{background:#00695c;color:white}
+button:disabled{opacity:.5;cursor:wait}
+section{background:white;border:1px solid #dde6e2;padding:22px;border-radius:16px;min-width:0}
+nav{margin:22px 0}
+.grid{display:grid;grid-template-columns:3fr 2fr;gap:16px}
+#stats{background:#133b3d;color:white;margin:16px 0;border-radius:12px;padding:16px 22px}
+#cases button{font-size:13px;padding:5px 10px;background:#e0f3ec;color:#146353}
+#cases .bad,.bad{color:#aa4115;background:#fff0e5}
+#cases [aria-pressed=true]{outline:2px solid #137266}
+.event{display:grid;grid-template-columns:65px 45px 1fr;gap:5px;border-top:1px solid #edf1ee;padding:10px 0;font:13px/1.55 monospace;overflow-wrap:anywhere}
+.event div{font:14px/1.5 system-ui}
+.event span,summary{color:#53716f}
+summary{cursor:pointer}
+pre{font-size:12px;overflow:auto;max-height:350px}
+#words{font:28px/2 serif;margin:14px 0}
+.active{background:#ffd596;border-radius:5px}
+audio{width:100%}
+#links a{font-size:13px;padding:6px}
+@media(max-width:760px){.grid{grid-template-columns:1fr}aside{grid-row:1}section{padding:15px}}
+</style>
+<main>
+<header><div><small>READING FIRST　 /　 BACKEND V2</small><h1>Contract lab</h1></div><a href="/report" download>Download JSON ↓</a></header>
+Local simulation · Fixed Arabic OCR and synthetic tones · No paid providers
+<nav><select id="choice" aria-label="Scenario"></select><button id="run">Run scenario</button><button id="all">Run all 19</button></nav>
+<div class="row" id="cases"></div>
+<div id="stats" role="status">Connecting…</div>
+<div class="grid">
+<section><h2>Request timeline</h2><div id="timeline"></div></section>
+<aside>
+<section><h2>Stored files</h2><div class="row" id="links"></div>
+<div id="words" dir="rtl" lang="ar"></div><audio id="player" controls hidden></audio>
+<p>Pass means the observed outcome matched the scenario, including expected failures.</p></section>
+<br><section><h2>Jobs &amp; diagnostics</h2><div id="details"></div></section>
+</aside></div>
+</main>
+<script>
+const el=id=>document.getElementById(id)
+const add=(parent,tag,text)=>{const node=document.createElement(tag);node.textContent=text;parent.append(node);return node}
+let selected='',state,version=''
+async function launch(name){
+  el('run').disabled=el('all').disabled=true
+  selected='';version=''
+  const response=await fetch('/run/'+name,{method:'POST',headers:{'X-Lab':'run'}})
+  if(!response.ok && response.status!==409) throw Error('Unable to start')
+  await refresh()
+}
+el('run').onclick=()=>launch(el('choice').value)
+el('all').onclick=()=>launch('ALL')
+async function refresh(){
+  state=await (await fetch('/state')).json()
+  if(!el('choice').length){
+    for(const [key,name] of Object.entries(state.cases))el('choice').add(new Option(key+' · '+name,key))
+    if(!state.running&&!Object.keys(state.results).length)return launch('HAPPY')
+  }
+  el('run').disabled=el('all').disabled=state.running
+  render()
+  if(state.running)setTimeout(refresh,240)
+}
+async function render(){
+  const keys=Object.keys(state.results), key=selected||keys.at(-1), r=state.results[key]
+  if(!r)return
+  el('cases').replaceChildren()
+  for(const id of keys){
+    const result=state.results[id]
+    const btn=add(el('cases'),'button',id+(result.passed?' ✓':result.error?' ×':' …'))
+    btn.title=state.cases[id];btn.setAttribute('aria-pressed',id===key)
+    if(result.error)btn.className='bad'
+    btn.onclick=()=>{selected=id;el('choice').value=id;render()}
+  }
+  const passed=Object.values(state.results).filter(x=>x.passed).length
+  el('stats').textContent=[passed+'/'+keys.length+' passed',key+' · '+state.cases[key],r.jobs.filter(j=>j.state==='completed').length+'/'+r.jobs.length+' jobs completed',r.error|| (r.passed?r.durationMs+' ms':r.events.at(-1)?.action||'Starting')].join('   /   ')
+  el('timeline').replaceChildren()
+  for(const e of r.events){
+    const row=add(el('timeline'),'div','');row.className='event'
+    add(row,'span',e.ms+' ms')
+    add(row,'b',e.status||'—').className=e.status>=400?'bad':''
+    const action=add(row,'div',e.action+(e.attempt>1?' · #'+e.attempt:''))
+    if(e.reason)add(action,'span',' — '+e.reason)
+  }
+  el('details').replaceChildren()
+  function inspect(title,data){
+    const box=add(el('details'),'details','')
+    add(box,'summary',title);add(box,'pre',JSON.stringify(data,null,2))
+  }
+  r.jobs.forEach((j,i)=>inspect((i?'Audio':'OCR')+' · '+j.state,j))
+  r.callbacks.forEach((c,i)=>inspect('Callback '+(i+1)+' · '+c.diagnostics.reason,c))
+  const refs=state.files[key]||[],base='/files/'+key+'/',token=key+refs.join()
+  if(token===version)return
+  version=token
+  const player=el('player'),words=el('words')
+  player.pause();player.hidden=true;player.ontimeupdate=null
+  el('links').replaceChildren();words.replaceChildren()
+  for(const ref of refs){
+    const name={image:'source.png',text:'text.txt',audio:'audio.wav',timing:'timing.json'}[ref]
+    const link=add(el('links'),'a',name);link.download=name;link.href=base+ref
+  }
+  if(!refs.includes('text'))return
+  const text=await (await fetch(base+'text')).text()
+  if(version!==token)return
+  words.textContent=text
+  if(!refs.includes('timing')||r.jobs.at(-1).state!=='completed')return
+  const {tokens}=await (await fetch(base+'timing')).json()
+  if(version!==token)return
+  words.replaceChildren()
+  const spans=tokens.map(t=>add(words,'span',t.txt+' '))
+  player.src=base+'audio';player.hidden=false
+  player.ontimeupdate=()=>tokens.forEach(({t},i)=>spans[i].classList.toggle('active',player.currentTime*1000>=t[0]&&player.currentTime*1000<t[1]))
+}
+refresh().catch(err=>el('stats').textContent=err.message)
+</script>
+</html>
