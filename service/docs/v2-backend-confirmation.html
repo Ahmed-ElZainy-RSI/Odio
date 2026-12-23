@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Reading First · V2 backend confirmation</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f3f5f2;color:#19363c;font:16px/1.55 system-ui,sans-serif}
+main{max-width:950px;margin:auto;padding:32px 18px 90px}
+header,article,section{border-radius:18px;padding:clamp(16px,4vw,34px);margin:0 0 20px;background:white;border:1px solid #dae2df}
+header{background:#11383f;color:white}
+h1,h2{letter-spacing:-.035em;line-height:1.18;margin:12px 0}
+h1{font-size:clamp(31px,5vw,46px)}
+h2{font-size:25px}
+small{font-weight:700;color:#a2ede0;letter-spacing:.12em}
+p{margin:12px 0}
+header p{max-width:72ch}
+.row,fieldset{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+fieldset{border:0;padding:0;margin:20px 0 10px}
+legend{font-weight:700;margin-bottom:10px}
+button,fieldset label,.load{border:1px solid #bfd2ce;background:#fff;color:#18433e;padding:9px 13px;border-radius:9px;cursor:pointer;font:inherit;font-weight:600}
+button.primary,fieldset label:has(:checked){background:#006758;color:white;border-color:#006758}
+input{accent-color:#16ae95}
+input[type=text],textarea{font:inherit;color:inherit;border:1px solid #afc5c3;border-radius:8px;padding:9px;width:100%;resize:vertical}
+.row>label:not(.load){flex:1 1 220px}
+textarea{display:block;margin-top:4px}
+summary{color:#09695e;font-weight:650;cursor:pointer}
+pre{background:#102f38;color:#ecfaf4;padding:16px;border-radius:10px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
+code,article{overflow-wrap:anywhere}
+.tag{font-size:13px;font-weight:700;display:inline-block;background:#ffeed4;color:#79420e;border-radius:6px;padding:4px 9px}
+.known{background:#dcf4eb;color:#105f4c}
+#counter{font-weight:700}
+progress{width:100%;accent-color:#00796a}
+#bar{position:sticky;top:0;background:#f3f5f2;padding:10px 0;z-index:1}
+#message{color:#873c00}
+.print{display:none}
+@media print{
+body{background:white;font-size:11pt}main{padding:0}header{color:black;background:white}small{color:black}
+#bar,.tools,fieldset,.answer,#message,button{display:none}section,article,header{padding:12px;border:none;margin:0}
+.print{display:block;white-space:pre-wrap;overflow-wrap:anywhere}pre{background:#eee;color:black;white-space:pre-wrap;font-size:9pt}
+h2,summary{break-after:avoid}article{break-before:page}}
+</style></head><body><main>
+<header><small>READING FIRST　 /　 CONTRACT V2　 /　 FOLLOW-UP</small>
+<h1>Backend decisions before rollout</h1>
+<p>Please review six proposals. We kept the numbering from your reply and added retention as item 06. An open answer keeps a decision pending. Acceptance records agreement on the contract. Staging verification is separate.</p>
+<p>Use <strong>Save JSON</strong> to keep a draft or return your answers to the AI team. Reopen this file and load the JSON to continue. Nothing is sent automatically. Reloading clears unsaved changes.</p>
+</header>
+<section>
+<div class="row"><label>Reviewer or team<input type="text" id="reviewer" maxlength="120"></label>
+<label>Review date (YYYY-MM-DD)<input type="text" id="date" maxlength="10"></label></div>
+<p>Use test identifiers only. Keep keys, signed URLs, book content and raw logs out of notes.</p>
+<div class="row tools"><button id="load">Load saved JSON</button><input hidden type="file" accept=".json" id="file"><button id="print">Print / PDF</button></div>
+<p id="message" role="alert"></p>
+</section>
+<div id="bar"><div class="row"><span id="counter" aria-live="polite"></span><button id="save" class="primary">Save JSON</button><button id="text">Save text</button></div><progress max="6" value="0"></progress></div>
+<noscript>This form needs JavaScript to save answers. You can also print the proposals and reply separately.</noscript>
+<article>
+<span class="tag">Prior reply · Needs discussion</span>
+<h2>01　Page identity and scheduling</h2>
+<p><strong>Backend</strong> maps books, pages and revisions to jobs. Submit one image per OCR job. After accepting nonempty text, schedule a new audio job using the uploaded text file. Keep the mapping even when two pages contain identical words.</p>
+<p><strong>AI engine</strong> receives four fields. It emits job-local filenames and local timing IDs starting at <code>w000</code>. It never infers a book or page number. Confirmed blank pages complete with no artifacts and skip audio. Suspicious empty OCR goes to review through a failed callback.</p>
+<details><summary>Example · Submit OCR and schedule audio</summary>
+<pre>POST /api/jobs
+{
+  "jobId":"f2908033-5523-43e4-8157-6c47f036e75b",
+  "jobType":"PAGE_TEXT_EXTRACTION",
+  "fileId":"image-17",
+  "sourceDownloadUrl":"https://storage.example/image-17"
+}
+
+202
+{
+  "jobId":"f2908033-5523-43e4-8157-6c47f036e75b",
+  "status":"QUEUED","duplicate":false,
+  "acceptedAt":"2026-12-23T10:00:00Z",
+  "code":"JOB_ACCEPTED","stage":"enqueue",
+  "reason":"Job saved and queued for processing.",
+  "requestId":"0ab49fa1-4dfb-493e-9ebe-ef68ca636c06"
+}
+
+PATCH /api/jobs/f2908033-5523-43e4-8157-6c47f036e75b/completed
+{"artifacts":[{"fileId":"text-17","artifactType":"Text"}]}
+200
+
+POST /api/jobs
+{
+  "jobId":"0afc294d-f338-4b43-97b6-e3ec180516f4",
+  "jobType":"PAGE_AUDIO_AND_TEXT_TIMING_GENERATION",
+  "fileId":"text-17",
+  "sourceDownloadUrl":"https://storage.example/text-17"
+}
+202</pre></details>
+<fieldset><legend>Will backend own page mapping and audio scheduling?</legend></fieldset>
+</article>
+<article>
+<span class="tag known">Prior reply · Reuse batch endpoint</span>
+<h2>02　Renew an upload without changing file identity</h2>
+<p><strong>AI engine</strong> reuses the batch endpoint with the same job ID and unchanged metadata for the affected file only. It reuses saved bytes, matches tickets by <code>clientRef</code> and rejects a changed file ID.</p>
+<p><strong>Backend</strong> returns the original file ID, a fresh URL and the current required headers. For a missing or truncated object, return only affected IDs so the engine can repair them and repeat the completion.</p>
+<details><summary>Example · Renew only timing after an expired PUT</summary>
+<pre>POST /api/files/initialize-upload/batch
+{"jobId":"0afc294d-f338-4b43-97b6-e3ec180516f4",
+ "files":[{"clientRef":"timing","fileName":"timing.json",
+ "contentType":"application/json","sizeInBytes":812}]}
+
+200
+{"files":[{"clientRef":"timing","fileId":"timing-17",
+ "upload":{"url":"https://storage.example/fresh",
+ "requiredHeaders":{"Content-Type":"application/json"}}}]}
+
+PUT /fresh
+Content-Type: application/json
+[812 saved bytes]
+200
+
+PATCH /api/jobs/0afc294d-f338-4b43-97b6-e3ec180516f4/completed
+{"artifacts":[{"fileId":"audio-17","artifactType":"Audio"},
+              {"fileId":"timing-17","artifactType":"JSON"}]}
+
+422 if the timing object is missing or truncated
+{"errorCode":"FILE_NOT_UPLOADED","fileIds":["timing-17"]}
+
+200 after successful repair and identical PATCH</pre></details>
+<fieldset><legend>Will renewal preserve the file ID and support selective repair?</legend></fieldset>
+</article>
+<article>
+<span class="tag known">Prior reply · Retries and late results agreed in principle</span>
+<h2>03　Replay and late callback responses</h2>
+<p><strong>Backend</strong> retries uncertain submissions with the same job ID. A valid duplicate receives 202 without new work. Use a new ID after a terminal failure. Prevent stale writes and acknowledge identical accepted callbacks with 200, including failures.</p>
+<p><strong>AI engine</strong> retries the same callback body with fresh signatures after transport errors, 408, 425, 429 or 5xx. Only the exact superseded response stops delivery and releases files. Other conflicts park for investigation.</p>
+<details><summary>Example · Responses to a repeated terminal callback</summary>
+<pre>PATCH /api/jobs/f2908033-5523-43e4-8157-6c47f036e75b/failed
+{"reason":"SOURCE_INVALID: expected a JPEG or PNG page"}
+
+200 on first acceptance or identical replay
+
+409 when replaced by a newer job
+{"errorCode":"JOB_SUPERSEDED"}
+
+409 when terminal states disagree
+{"errorCode":"JOB_STATE_CONFLICT"}</pre></details>
+<fieldset><legend>Can backend return these exact replay and conflict responses?</legend></fieldset>
+</article>
+<article>
+<span class="tag">Prior reply · Needs discussion</span>
+<h2>04　Image and output formats</h2>
+<p><strong>Backend</strong> supplies one JPEG or PNG, including for a page rendered from PDF. No book metadata, fixed DPI or JPEG quality is required. Please record any lower source or storage limits.</p>
+<p><strong>AI engine</strong> defaults to 40 million pixels and 200 MiB, subject to lower source and provider limits. It corrects EXIF orientation and composites transparency over white. Output is UTF-8 text, WAV audio and schema 2.0 timing JSON. Untimed words have no interval.</p>
+<details><summary>Example · Download refresh and output metadata</summary>
+<pre>GET /api/files/image-17/get-download-url
+200
+{"url":"https://storage.example/fresh-image"}
+
+GET /fresh-image
+200
+Content-Type: image/png
+[PNG bytes]
+
+Batch filename    MIME type          Artifact type
+text.txt          text/plain         Text
+audio.wav         audio/wav          Audio
+timing.json       application/json   JSON</pre></details>
+<fieldset><legend>Are these inputs, limits and output types compatible?</legend></fieldset>
+</article>
+<article>
+<span class="tag">Prior reply · Needs discussion</span>
+<h2>05　Signed diagnostics and job history</h2>
+<p><strong>Backend</strong> verifies the signature over the full callback body and accepts an optional diagnostics object on both terminal routes. Use signed history for investigation. Keep original payloads valid when diagnostics are absent.</p>
+<p><strong>AI engine</strong> leaves callback diagnostics off by default pending agreement. History works independently. A 200 on a failure callback means receipt of the report. The job itself failed. Internal stages can have a null HTTP status.</p>
+<details><summary>Example · Optional diagnostics and signed history</summary>
+<pre>PATCH /api/jobs/f2908033-5523-43e4-8157-6c47f036e75b/failed
+{
+ "reason":"SOURCE_INVALID: expected a JPEG or PNG page",
+ "diagnostics":{
+  "stage":"ocr","code":"SOURCE_INVALID",
+  "causeCode":"INVALID_IMAGE_FORMAT",
+  "reason":"SOURCE_INVALID: expected a JPEG or PNG page",
+  "historyPath":"/api/jobs/f2908033-5523-43e4-8157-6c47f036e75b/history",
+  "attempt":1,"durationMs":7,
+  "recommendedAction":"CONVERT_IMAGE","retryable":false
+ }
+}
+200
+
+GET /api/jobs/f2908033-5523-43e4-8157-6c47f036e75b/history?after=0&amp;limit=1
+200
+{
+ "jobId":"f2908033-5523-43e4-8157-6c47f036e75b",
+ "requestId":"0ab49fa1-4dfb-493e-9ebe-ef68ca636c06",
+ "code":"HISTORY_READ","stage":"history",
+ "reason":"Job history retrieved.","nextAfter":1,
+ "events":[{"id":1,"at":"2026-12-23T10:00:00Z",
+ "stage":"authenticate","outcome":"succeeded",
+ "reason":"Request signature verified.","code":null,
+ "durationMs":0,"httpStatus":null,
+ "requestId":"0ab49fa1-4dfb-493e-9ebe-ef68ca636c06",
+ "attempt":null,"causeCode":null,"imageQuality":null,
+ "upstreamHttpStatus":null}]
+}</pre></details>
+<fieldset><legend>Can we enable signed diagnostics and use history in staging?</legend></fieldset>
+</article>
+<article>
+<span class="tag">New question · Retention and escalation</span>
+<h2>06　Cleanup and recovery ownership</h2>
+<p><strong>Backend</strong> manages remote objects and replacement decisions. Please specify the longest replay window, remote file retention period, required history retention and who handles parked callbacks.</p>
+<p><strong>AI engine</strong> releases local working files only after the job is terminal and every callback has been acknowledged or explicitly superseded. Pending and parked files stay available for recovery. History and duplicate IDs have no scheduled purge today. Any new expiry rule needs separate agreement.</p>
+<details><summary>Example · Same blank completion, different cleanup actions</summary>
+<pre>PATCH /api/jobs/f2908033-5523-43e4-8157-6c47f036e75b/completed
+{"artifacts":[]}
+
+503 → retain files and retry
+409 {"errorCode":"JOB_STATE_CONFLICT"} → retain and escalate
+200 → release local files once all callbacks are closed</pre></details>
+<fieldset><legend>Do you agree with cleanup ownership? Include windows and an escalation contact in notes.</legend></fieldset>
+</article>
+<section><h2>How to return your review</h2>
+<p>Save JSON and send it through the agreed team channel. Save text for a readable copy. Include a proposed response body for any API change. Use Print / PDF for a full record including the examples.</p>
+<p>Each example is independent. URLs and IDs are illustrative. API calls use separate HMAC-SHA256 keys in each direction. Sign the method, raw path including query, Unix timestamp and lowercase SHA-256 body digest joined by newlines. Send <code>X-Timestamp</code> and <code>X-Signature</code>. Storage calls use the supplied URL and required headers without service signatures.</p>
+</section>
+</main>
+<script>
+const byId=id=>document.getElementById(id)
+const options=['Open','Accept','Reject','Propose changes']
+const revision='reading-first-v2-confirmation-2026-12-23'
+const add=(parent,tag,text='')=>{
+ const node=document.createElement(tag)
+ node.textContent=text
+ parent.append(node)
+ return node
+}
+const items=Array.from(document.querySelectorAll('article'),(article,index)=>{
+ const group=article.querySelector('fieldset')
+ const title=article.querySelector('h2').textContent
+ const question=group.querySelector('legend').textContent
+ const radios=options.map((value,i)=>{
+  const label=add(group,'label')
+  const input=add(label,'input')
+  input.type='radio'
+  input.name='item'+index
+  input.value=value
+  input.checked=i===0
+  label.append(' '+value)
+  return input
+ })
+ const label=add(article,'label','Notes, requested changes or owner')
+ label.className='answer'
+ const notes=add(label,'textarea')
+ notes.rows=3
+ notes.maxLength=4000
+ const printed=add(article,'p')
+ printed.className='print'
+ return {title,question,notes,radios,printed}
+})
+const read=()=>({
+ revision,reviewer:byId('reviewer').value,date:byId('date').value,
+ answers:items.map(({title,question,radios,notes})=>({
+  title,question,decision:radios.find(r=>r.checked).value,notes:notes.value
+ }))
+})
+function update(){
+ const data=read()
+ const count=value=>data.answers.filter(a=>a.decision===value).length
+ document.querySelector('progress').value=items.length-count('Open')
+ byId('counter').textContent=count('Open')+' open · '+count('Accept')+' accepted · '+count('Reject')+' rejected · '+count('Propose changes')+' changes proposed'
+ data.answers.forEach((a,i)=>items[i].printed.textContent=a.decision+'\n'+a.notes)
+}
+let dirty=false
+document.addEventListener('input',event=>{
+ if(event.target.type==='file')return
+ dirty=true
+ byId('message').textContent=''
+ update()
+})
+window.addEventListener('beforeunload',event=>{
+ if(dirty){event.preventDefault();event.returnValue=true}
+})
+function save(format){
+ const data=read()
+ const lines=['Reading First V2 · '+data.revision,'Reviewer — '+data.reviewer,'Date — '+data.date]
+ for(const a of data.answers)lines.push('',a.title,a.question,a.decision,a.notes)
+ const json=format==='json'
+ const blob=new Blob([json?JSON.stringify(data,null,2):lines.join('\n')],{type:json?'application/json':'text/plain;charset=utf-8'})
+ const link=document.createElement('a')
+ link.href=URL.createObjectURL(blob)
+ link.download='reading-first-v2-confirmation.'+format
+ link.click()
+ setTimeout(()=>URL.revokeObjectURL(link.href),2000)
+ if(json)dirty=false
+ byId('message').textContent='Check your downloads before closing. Return the saved file to the AI team.'
+}
+byId('save').onclick=()=>save('json')
+byId('text').onclick=()=>save('txt')
+byId('load').onclick=()=>byId('file').click()
+const valid=(value,max)=>typeof value==='string' && value.length<=max
+byId('file').onchange=async event=>{
+ const file=event.target.files[0]
+ event.target.value=''
+ if(!file)return
+ try{
+  if(file.size>250000)throw Error()
+  const data=JSON.parse(await file.text())
+  if(data.revision!==revision||!valid(data.reviewer,120)||!valid(data.date,10)||
+     !Array.isArray(data.answers)||data.answers.length!==items.length||
+     !data.answers.every((a,i)=>a.title===items[i].title&&a.question===items[i].question&&
+       options.includes(a.decision)&&valid(a.notes,4000)))throw Error()
+  if(dirty&&!confirm('Replace your unsaved answers with this file?'))return
+  byId('reviewer').value=data.reviewer
+  byId('date').value=data.date
+  data.answers.forEach((a,i)=>{
+   items[i].radios[options.indexOf(a.decision)].checked=true
+   items[i].notes.value=a.notes
+  })
+  dirty=false
+  update()
+  byId('message').textContent='Saved answers loaded.'
+ }catch{
+  byId('message').textContent='This file does not match the review. Your answers are unchanged.'
+ }
+}
+let closed=[]
+window.onbeforeprint=()=>{
+ update()
+ closed=Array.from(document.querySelectorAll('details:not([open])'))
+ closed.forEach(d=>d.open=true)
+}
+window.onafterprint=()=>closed.forEach(d=>d.open=false)
+byId('print').onclick=()=>window.print()
+update()
+</script></body></html>
