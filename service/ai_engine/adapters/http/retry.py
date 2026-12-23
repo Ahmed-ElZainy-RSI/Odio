@@ -174,18 +174,23 @@ class RetryStats:
     slept: float
 
 
-def upload_rejection(response: httpx.Response) -> str | None:
-    """A bare 403 does not establish expiry. Only trust known storage indicators."""
-    if response.status_code not in (400, 401, 403):
-        return None
-    if any(
-        marker in response.content
+def expired_storage_ticket(body: bytes) -> bool:
+    """Recognize explicit storage expiry without logging the upstream body."""
+    return any(
+        marker in body
         for marker in (
             b"<Code>ExpiredToken</Code>",
             b"<Code>RequestExpired</Code>",
             b"<Message>Request has expired</Message>",
         )
-    ):
+    )
+
+
+def upload_rejection(response: httpx.Response) -> str | None:
+    """A bare 403 does not establish expiry. Only trust known storage indicators."""
+    if response.status_code not in (400, 401, 403):
+        return None
+    if expired_storage_ticket(response.content):
         return "UPLOAD_URL_EXPIRED"
     return "UPLOAD_ACCESS_DENIED" if response.status_code in (401, 403) else None
 

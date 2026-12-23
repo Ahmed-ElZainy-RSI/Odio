@@ -74,6 +74,8 @@ class WorkerContext:
         async with maintain_claim(self.store, job, self.settings.worker_lease_seconds):
             outcome = await self._process(job)
         await self.drainer.drain()
+        if self.uploads and job.attempt > 1:
+            await self.uploads.release_local_files(job.job_id)
         return outcome
 
     async def _process(self, job: Job) -> JobOutcome | AudioJobOutcome:
@@ -150,7 +152,10 @@ class WorkerContext:
         """Feed the reconciler the jobs worth examining."""
         candidates = getattr(self.store, "running_jobs", None)
         jobs = await candidates() if candidates is not None else []
-        return await self.reconciler.run(list(jobs))
+        result = await self.reconciler.run(list(jobs))
+        if self.uploads:
+            await self.uploads.reconcile_local_files()
+        return result
 
     async def drain_until_quiet(self, *, rounds: int = 5) -> None:
         for _ in range(rounds):
@@ -229,6 +234,7 @@ def build_worker(
         allowed_hosts=tuple(settings.source_url_allowed_hosts),
         require_https=settings.source_url_require_https,
         max_bytes=settings.max_source_bytes,
+        check_storage_expiry=settings.backend_contract_v2,
         # This must default ON. The API's allowlist runs at accept time and checks the
         # *literal* host; the worker fetches later and over real HTTP, so a hostname
         # that is on the allowlist but resolves to 169.254.169.254 -- a rebind, a

@@ -275,6 +275,17 @@ class InMemoryJobStore:
 
     # ── Callback outbox ───────────────────────────────────────────────────────────
 
+    async def closed_jobs(self, candidates: set[UUID]) -> set[UUID]:
+        async with self._lock:
+            seen, pending = set(), set()
+            for row in self._outbox.values():
+                job_id = row.envelope.job_id
+                if job_id in candidates:
+                    seen.add(job_id)
+                    if not row.closed:
+                        pending.add(job_id)
+            return {key for key in seen - pending if self._jobs[key].state.is_terminal}
+
     async def terminal_callback(self, job_id: UUID) -> CallbackEnvelope | None:
         return next(
             (

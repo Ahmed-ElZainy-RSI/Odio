@@ -29,7 +29,12 @@ from uuid import uuid4
 
 import httpx
 
-from ai_engine.adapters.http.retry import RetryExhausted, RetryPolicy, send_with_retry
+from ai_engine.adapters.http.retry import (
+    RetryExhausted,
+    RetryPolicy,
+    expired_storage_ticket,
+    send_with_retry,
+)
 from ai_engine.domain.errors import (
     ErrorCode,
     FailureContext,
@@ -86,6 +91,7 @@ class SourcePolicy:
     max_bytes: int = 209_715_200
     resolve_and_check: bool = True
     image_max_bytes: int | None = None
+    check_storage_expiry: bool = False
 
 
 def validate_source_url(url: str, policy: SourcePolicy) -> None:
@@ -146,7 +152,7 @@ class PresignedSourceFetcher:
                 # One refresh only. A second expiry means something else is wrong.
                 raise SourceUnavailableError(
                     "download URL was still rejected after one refresh",
-                    context=FailureContext(status=403, stage="storage.get"),
+                    context=FailureContext(status=exc.status, stage="storage.get"),
                 ) from exc
 
         log.info("source.fetched", file_id=file_id, size_in_bytes=result.size_in_bytes)
@@ -156,6 +162,14 @@ class PresignedSourceFetcher:
         """Publish only complete, bounded downloads, including after a retry."""
         async with self._client.stream("GET", url, follow_redirects=False) as response:
             if not response.is_success:
+                if self._policy.check_storage_expiry and response.status_code in (400, 401):
+                    # Bound error reads too. Retain only the expiry decision.
+                    sample = bytearray()
+                    async for chunk in response.aiter_bytes():
+                        sample.extend(chunk[: 8192 - len(sample)])
+                        if len(sample) >= 8192:
+                            break
+                    response.extensions["expired_ticket"] = expired_storage_ticket(bytes(sample))
                 return response
             partial = target.with_suffix(f".{uuid4().hex}.part")
             size = 0
@@ -206,8 +220,15 @@ class PresignedSourceFetcher:
             raise SourceInvalidError(
                 f"source download redirected (HTTP {response.status_code}); redirects are refused"
             )
-        if response.status_code == 403:
-            raise _PresignedExpired
+        expired = response.status_code == 403
+        if self._policy.check_storage_expiry and response.status_code in (400, 401):
+            expired = (
+                response.extensions.get("expired_ticket", False)
+                if self._policy.image_max_bytes is not None
+                else expired_storage_ticket(response.content[:8192])
+            )
+        if expired:
+            raise _PresignedExpired(response.status_code)
         if response.status_code >= 400:
             raise SourceUnavailableError(
                 f"source download returned HTTP {response.status_code}",
@@ -234,7 +255,11 @@ class PresignedSourceFetcher:
 
 
 class _PresignedExpired(Exception):
-    """Internal signal: a presigned URL returned 403, i.e. it needs refreshing."""
+    """An expired or rejected presigned URL may be refreshed once."""
+
+    def __init__(self, status: int):
+        self.status = status
+        super().__init__(status)
 
 
 def verify_pdf(path: str) -> None:

@@ -6,6 +6,8 @@ import asyncio
 import json
 import shutil
 import time
+from collections.abc import Iterator
+from itertools import islice
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -128,7 +130,9 @@ class BackendV2:
         self.base = base_url.rstrip("/")
         self.client = client
         self.secret = secret
+        self.scratch = scratch
         self.spool = scratch / "pending-v2"
+        self._scan: Iterator[UUID] | None = None
         self.policy = policy
 
     async def _api(
@@ -404,13 +408,70 @@ class BackendV2:
             raise UploadFailedError("invalid batch upload response") from exc
         return by_ref
 
-    async def discard_superseded(self, job_id: UUID) -> None:
+    def _remove_files(self, job_id: UUID) -> None:
+        # Only the two engine-owned UUID directories. Never touch backend storage.
+        for root in (self.spool, self.scratch):
+            directory = root / str(job_id)
+            try:
+                if root.is_symlink() or directory.is_symlink():
+                    log.warning("outbox.cleanup_skipped_symlink", job_id=str(job_id))
+                    continue
+                if root == self.spool:
+                    shutil.rmtree(directory)
+                    continue
+                # Remove only the source and markers created by the image/audio workers.
+                if not directory.is_dir():
+                    continue
+                (directory / "source.bin").unlink(missing_ok=True)
+                for part in directory.glob("source.*.part"):
+                    tag = part.name.split(".")[1]
+                    if len(tag) == 32 and all(c in "0123456789abcdef" for c in tag):
+                        part.unlink(missing_ok=True)
+                page = directory / "p001"
+                if not page.is_symlink() and page.is_dir():
+                    (page / "blank-verification.started").unlink(missing_ok=True)
+                    if not any(page.iterdir()):
+                        page.rmdir()
+                if not any(directory.iterdir()):
+                    directory.rmdir()
+            except FileNotFoundError:
+                pass
+            except OSError as exc:
+                log.warning("outbox.cleanup_failed", job_id=str(job_id), error=type(exc).__name__)
+
+    async def release_local_files(self, job_id: UUID) -> None:
+        """Called only after durable acknowledgement or explicit supersession."""
         try:
-            await asyncio.to_thread(shutil.rmtree, self.spool / str(job_id))
-        except FileNotFoundError:
-            pass
-        except OSError as exc:
-            log.warning("outbox.cleanup_failed", job_id=str(job_id), error=type(exc).__name__)
+            if self.store is not None and job_id not in await self.store.closed_jobs({job_id}):
+                return
+            await asyncio.to_thread(self._remove_files, job_id)
+        except Exception as exc:
+            # Reconciliation retries cleanup. Never replay a persisted delivery for cleanup.
+            log.warning("outbox.cleanup_deferred", job_id=str(job_id), error=type(exc).__name__)
+
+    def _local_jobs(self) -> Iterator[UUID]:
+        for root in (self.scratch, self.spool):
+            if not root.is_dir() or root.is_symlink():
+                continue
+            for entry in root.iterdir():
+                try:
+                    key = UUID(entry.name)
+                except ValueError:
+                    continue
+                if str(key) == entry.name and not entry.is_symlink() and entry.is_dir():
+                    yield key
+
+    async def reconcile_local_files(self) -> None:
+        """Retry interrupted cleanup in batches without inferring expiry from file age."""
+        if self.store is None:
+            return
+        if self._scan is None:
+            self._scan = self._local_jobs()
+        batch = await asyncio.to_thread(list, islice(self._scan, 100))
+        if len(batch) < 100:
+            self._scan = None
+        for key in await self.store.closed_jobs(set(batch)):
+            await asyncio.to_thread(self._remove_files, key)
 
     async def send(self, envelope: CallbackEnvelope) -> None:
         if envelope.kind is CallbackKind.METADATA:
@@ -565,4 +626,3 @@ class BackendV2:
             response = await report()
         if response.status_code != 200:
             raise CallbackFailedError(f"V2 callback returned {response.status_code}")
-        shutil.rmtree(directory, ignore_errors=True)

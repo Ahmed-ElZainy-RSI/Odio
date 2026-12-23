@@ -72,7 +72,7 @@ class OutboxDrainer:
                             code="JOB_SUPERSEDED",
                             http_status=409,
                         )
-                    cleanup = getattr(self._sender, "discard_superseded", None)
+                    cleanup = getattr(self._sender, "release_local_files", None)
                     if cleanup:
                         await cleanup(record.envelope.job_id)
                     log.info(
@@ -118,6 +118,9 @@ class OutboxDrainer:
             else:
                 delivered += 1
                 await self._store.mark_callback_delivered(record.id)
+                cleanup = getattr(self._sender, "release_local_files", None)
+                if cleanup:
+                    await cleanup(record.envelope.job_id)
                 # metadata delivery is a gate: page work may not start before it lands.
                 if record.envelope.kind is CallbackKind.METADATA:
                     await self._store.set_job_state(

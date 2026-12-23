@@ -204,3 +204,11 @@ The two named 409 codes are proposed and require staging confirmation. The defau
 ### SQLite upgrade
 
 Schema 6 adds superseded_at and parked to callback_outbox. The shared SQLite adapter upgrades versions 3–5 on open, retaining existing rows and recognizing previously parked MissingArtifactsError entries. This affects both schema users even though the new response policy applies only to V2. Back up the database and coordinate API, worker and reconciler upgrades. Older builds reject schema 6. For rollback use a compatible build or reconcile newer work before restoring a backup.
+
+## V2 expiration and local retention
+
+The backend controls URL validity. The engine does not assume a ticket lifetime. A storage GET returning 403 or an explicit expiry indicator on HTTP 400 or 401 triggers one signed download refresh and a single replacement URL. The worker revalidates the host and refuses redirects. Uploads use the existing batch renewal flow with the original file ID and saved bytes.
+
+The engine releases local working copies after recording a terminal callback acknowledgement (HTTP 200 on completed or failed), or the explicit supersession outcome described above. The worker checks the job is terminal and every recorded callback is closed. The reconciler also checks up to 100 local job directories per pass to recover interrupted cleanup. The source copy, partial downloads, blank verification marker and pending upload directory belong to the engine. Remote storage remains under backend control.
+
+A timeout, transient error, unresolved conflict, parked callback, absent callback or unknown job never authorizes cleanup. Local files for these jobs can accumulate. Monitor disk space and resolve parked callbacks. No time-based purge of job history, duplicate IDs, provider cache, cost or verification data is scheduled by this change. Confirm the backend replay and retention windows before adopting automatic expiry.

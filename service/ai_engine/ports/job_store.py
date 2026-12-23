@@ -138,6 +138,10 @@ class JobStore(Protocol):
         """Jobs in RUNNING state, for the reconciler to examine."""
         ...
 
+    async def closed_jobs(self, candidates: set[UUID]) -> set[UUID]:
+        """Terminal jobs with at least one callback and no unresolved deliveries."""
+        ...
+
     async def terminal_callback(self, job_id: UUID) -> CallbackEnvelope | None: ...
 
     async def enqueue_callback(self, envelope: CallbackEnvelope) -> OutboxRecord:

@@ -42,6 +42,9 @@ body{margin:3rem auto;padding:0 5%;max-width:780px;font:16px/1.5 system-ui;color
 <p>Can support tooling sign GET <code>/api/jobs/{jobId}/history?after=0&amp;limit=50</code> with the backend-to-AI secret and follow nextAfter? Confirm retention and who can view it.</p>
 <h2>02 &nbsp; Renew through the existing batch endpoint</h2>
 <p>As agreed, the existing batch endpoint handles renewal. For an expired timing URL, the AI resends only the timing entry to <code>POST /api/files/initialize-upload/batch</code> with the original jobId, clientRef, fileName, contentType and sizeInBytes. Confirm the same fileId, fresh URL and requiredHeaders, with audio left intact. Please specify ticket lifetime, replay window and metadata conflict response.</p>
+<h3>Expiration and retention</h3>
+<p>The engine refreshes rejected download URLs and renews upload tickets through the existing endpoints. After acknowledgement or explicit supersession it releases local working files. Pending and parked deliveries keep their repair files. The engine does not delete backend objects.</p>
+<p>Please specify download and upload URL lifetimes, the renewal window and the maximum period for replaying a job ID. No time-based deletion policy has been assumed.</p>
 <h2>01, 04 and 03 &nbsp; Remaining integration checks</h2>
 <ul><li>01 · Backend owns page identity. Keep both four-field requests. Test identical text on pages 2 and 7 using timing schema 2.0 with no page field and local token IDs starting at w000. Verify highlighting and bookmarks stay on the correct page. Support older 1.0 artifacts during rollout.</li>
 <li>04 · Please share representative Arabic pages and current rendering settings, including small diacritics, low contrast, scans and true blanks. Confirm formats and typical file sizes. No new request fields or fixed DPI are required.</li>

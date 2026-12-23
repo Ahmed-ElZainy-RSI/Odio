@@ -336,6 +336,7 @@ async def test_v2(tmp_path, case, extensions):
         assert puts == [("/text", (ARABIC_TEXT + "\n").encode())]
         assert reports == [{"artifacts": [{"fileId": "text", "artifactType": "Text"}]}] * 3
     assert not (settings.scratch_dir / "pending-v2" / str(job_id)).exists()
+    assert not (settings.scratch_dir / str(job_id)).exists()
     await store.close()
     # A new API process can read the same timeline without the worker's in-memory state.
     async with SqliteJobStore(settings.job_store_path) as reopened:

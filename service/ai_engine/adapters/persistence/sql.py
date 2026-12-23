@@ -826,6 +826,27 @@ class SqliteJobStore:
 
     # ── Callback outbox ───────────────────────────────────────────────────────────
 
+    async def closed_jobs(self, candidates: set[UUID]) -> set[UUID]:
+        if not candidates:
+            return set()
+
+        def work(connection: sqlite3.Connection) -> set[UUID]:
+            keys = tuple(str(key) for key in candidates)
+            slots = ",".join("?" for _ in keys)
+            rows = connection.execute(
+                f"""SELECT j.job_id FROM jobs j
+                    JOIN callback_outbox c ON c.job_id=j.job_id
+                    WHERE j.job_id IN ({slots}) AND j.state IN ('COMPLETED','FAILED','DEAD_LETTER')
+                    GROUP BY j.job_id
+                    HAVING COUNT(*) FILTER (
+                        WHERE c.delivered_at IS NULL AND c.superseded_at IS NULL
+                    ) = 0""",
+                keys,
+            )
+            return {UUID(row[0]) for row in rows}
+
+        return await self._run(work)
+
     async def terminal_callback(self, job_id: UUID) -> CallbackEnvelope | None:
         def work(connection: sqlite3.Connection) -> CallbackEnvelope | None:
             row = connection.execute(
