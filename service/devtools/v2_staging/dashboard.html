@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reading First · Evidence</title>
+<style>
+body{max-width:1020px;margin:auto;padding:5vw;background:#f2f6f5;color:#173436;font:16px/1.6 system-ui}
+header,section{background:white;border:1px solid #d8e5e2;border-radius:16px;padding:22px;margin:15px 0}
+header{background:#103a3b;color:white}
+h1,h2{margin:0;letter-spacing:-.04em}h2{font-size:21px}
+small{letter-spacing:.12em;color:#9de2ce}a,button{float:right;font:inherit;background:#cff4e4;color:#103a3b;border:none;border-radius:8px;padding:6px 12px;cursor:pointer}
+#checks{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0}
+b{background:#ddf4e9;color:#115943;padding:7px 12px;border-radius:8px}
+.bad{background:#ffebdc;color:#9a3712}
+table{border-collapse:collapse;width:100%;text-align:left}td,th{padding:7px;border-bottom:1px solid #e2e9e7}section{overflow:auto}
+summary{cursor:pointer;font-weight:bold}p{margin:8px 0}
+@media(max-width:540px){body{font-size:14px}a,button{float:none;display:block;width:fit-content}section{padding:12px}}
+</style>
+<header><a id="save" download="v2-evidence.json">Save JSON ↓</a><small>READING FIRST / V2</small>
+<h1 id="mode">Run the staging toolkit to generate evidence</h1>
+<p id="score"></p></header>
+<section><h2>Verification</h2><div id="checks"></div>
+<p id="notes"></p>Backend ownership, reader playback and release approval require separate confirmation.</section>
+<main></main>
+<script>
+const data=/*REPORT*/null
+if(data){
+const el=id=>document.getElementById(id)
+const add=(parent,tag,text)=>{const node=document.createElement(tag);node.textContent=text;parent.append(node);return node}
+el('save').href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}))
+el('mode').textContent=data.mode==='Staging'?'Staging evidence':'Offline demo · Staging unverified'
+const values=Object.values(data.checks)
+el('score').textContent=values.filter(Boolean).length+' of '+values.length+' checks passed'
+for(const [name,ok] of Object.entries(data.checks))add(el('checks'),'b',(ok?'✓ ':'× ')+name).className=ok?'':'bad'
+el('notes').textContent=Object.entries(data.missing).map(([k,v])=>k+' check — '+v+'. ').join('')+(data.untimed?'Review '+data.untimed+' untimed words. ':'')
+function table(title,rows,cols){
+ const section=add(document.querySelector('main'),'section','')
+ add(section,'h2',title)
+ const t=add(section,'table','')
+ const tr=add(t,'tr','')
+ cols.forEach(c=>add(tr,'th',c))
+ rows.forEach(row=>{
+   const r=add(t,'tr','')
+   if(row.status>=400||row.outcome==='failed')r.className='bad'
+   cols.forEach(c=>add(r,'td',row[c]??'—'))
+ })
+}
+if(data.requests.length)table('Signed API and unsigned storage requests',data.requests,['check','status'])
+for(const [name,rows] of Object.entries(data.history))table(name+' · Job history',rows,['stage','outcome','status','attempt','ms'])
+}
+</script></html>

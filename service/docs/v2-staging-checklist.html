@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reading First · Backend staging acceptance</title>
+<style>
+body{max-width:900px;margin:3em auto;padding:0 5%;font:16px/1.55 system-ui;color:#183535}
+header{background:#103b3b;color:white;padding:25px;border-radius:16px}
+h1{letter-spacing:-.04em;line-height:1.15}h2{font-size:20px;color:#07665d;margin-top:30px}
+label{display:flex;gap:13px;align-items:baseline;padding:11px 0;border-bottom:1px solid #d9e5df;break-inside:avoid}
+input{accent-color:#007363;flex:none}button{border:0;padding:10px 15px;color:#103b3b;background:#caf2dd;border-radius:7px;font:inherit;cursor:pointer}
+progress{accent-color:#48c699;width:100%}small{letter-spacing:.08em}code{overflow-wrap:anywhere}
+@media print{header{background:white;color:black;padding:0}button{display:none}body{font-size:12px;margin:0}h2{break-after:avoid}}
+</style>
+<header><small>READING FIRST / V2 / JOINT STAGING</small>
+<h1>Backend acceptance checklist</h1>
+<p>Check only verified items. Send the printed PDF with the staging build, test date, owners and outstanding decisions. Keep keys, signed URLs, book contents and raw logs out of the report.</p>
+<progress id="progress" value="0"></progress><p id="count"></p>
+<button onclick="window.print()">Print or save PDF</button> <button id="save">Download results</button></header>
+<p>Selections last until the page closes. Share test identifiers privately with the AI team. A completed checklist still requires owner approval.</p>
+<h2>01 · Prepare the test run</h2>
+<label><input type="checkbox">Provide staging AI, backend and storage origins. Provision separate signing keys in both directions through the approved secret manager.</label>
+<label><input type="checkbox">Enable signed job history and confirm which signed diagnostic fields the backend accepts. Verify the failure reason remains available with extensions disabled.</label>
+<label><input type="checkbox">Backend owns book and page mapping. Choose a nonblank Arabic page beyond page one, repeated text, a blank image and a corrupt image. Confirm accepted PNG and JPEG limits.</label>
+<label><input type="checkbox">For one successful page supply both job UUIDs and four file IDs privately. Confirm the OCR text file is the exact audio input and all four files support download refresh.</label>
+<h2>02 · Verify the eight contract examples</h2>
+<label><input type="checkbox">1. Submit OCR twice with one job ID. Both requests return 202 and only one extraction runs.</label>
+<label><input type="checkbox">2. Submit audio with a fresh job ID and the stored text. Check Arabic word highlighting on the selected page.</label>
+<label><input type="checkbox">3. Expire a download. Signed URL refresh returns 200 and the unsigned storage GET succeeds.</label>
+<label><input type="checkbox">4. Return batch tickets in reverse order. Match by clientRef and verify required PUT headers, object sizes and no service credentials at storage.</label>
+<label><input type="checkbox">5. Accept one Text artifact. Identical completion replay returns 200 without scheduling a second audio job.</label>
+<label><input type="checkbox">6. Accept empty artifacts for a confirmed blank. Skip uploads and audio.</label>
+<label><input type="checkbox">7. Accept Audio plus JSON. Omitting either returns 422 MISSING_ARTIFACTS.</label>
+<label><input type="checkbox">8. Accept a failed callback and its replay with 200. The original ID stays consumed. A fresh ID can run.</label>
+<h2>03 · Confirm recovery decisions together</h2>
+<label><input type="checkbox">Both directions reject wrong signatures and clock skew beyond 300 seconds with 401 through staging proxies.</label>
+<label><input type="checkbox">Reuse the batch endpoint for an expired timing PUT. Identical metadata preserves fileId and returns a fresh ticket. No extra audio upload or synthesis occurs.</label>
+<label><input type="checkbox">Remove and truncate one object in separate trials. Verify 422 FILE_NOT_UPLOADED lists only affected file IDs and only those files are resent.</label>
+<label><input type="checkbox">Confirm proposed 409 JOB_SUPERSEDED stops delivery and protects a completed replacement from stale results.</label>
+<label><input type="checkbox">Confirm proposed 409 JOB_STATE_CONFLICT parks the callback. Agree on alert owner, file retention and manual recovery.</label>
+<label><input type="checkbox">Simulate callback outage, restart and reconciliation from shared storage. Check retries, queue counts, inference charges and rollback.</label>
+<script>
+const boxes=Array.from(document.querySelectorAll('input'))
+const progress=document.getElementById('progress')
+progress.max=boxes.length
+function update(){
+ progress.value=boxes.filter(b=>b.checked).length
+ document.getElementById('count').textContent=progress.value+' of '+boxes.length+' verified'
+}
+document.onchange=update
+update()
+document.getElementById('save').onclick=()=>{
+ const rows=boxes.map(b=>({check:b.parentElement.textContent,verified:b.checked}))
+ const link=document.createElement('a')
+ link.href=URL.createObjectURL(new Blob([JSON.stringify(rows,null,2)],{type:'application/json'}))
+ link.download='backend-v2-checklist.json'
+ link.click()
+ setTimeout(()=>URL.revokeObjectURL(link.href),1000)
+}
+</script></html>
