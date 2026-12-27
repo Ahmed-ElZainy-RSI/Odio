@@ -1,0 +1,750 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>مقارنة حالات مراجعة الـ OCR — ReadingFirst</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&family=Fira+Code:wght@400;600&display=swap');
+
+  :root {
+    --bg: #f4f6f9;
+    --card: #ffffff;
+    --border: #d9e2ec;
+    --text: #102a43;
+    --muted: #486581;
+    --primary: #1d4ed8;
+    --primary-light: #eff6ff;
+    --success: #047857;
+    --success-bg: #ecfdf5;
+    --warn: #b45309;
+    --warn-bg: #fffbeb;
+    --danger: #b91c1c;
+    --danger-bg: #fef2f2;
+    --purple: #6d28d9;
+    --purple-bg: #f5f3ff;
+    --slate: #475569;
+    --slate-bg: #f1f5f9;
+    --code-bg: #0f172a;
+    --code-text: #e2e8f0;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    font-family: 'Cairo', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    margin: 0;
+    padding: 24px;
+    line-height: 1.6;
+  }
+
+  .container {
+    max-width: 1120px;
+    margin: 0 auto;
+  }
+
+  .header {
+    background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
+    color: #fff;
+    padding: 28px 32px;
+    border-radius: 16px;
+    margin-bottom: 24px;
+    box-shadow: 0 10px 25px rgba(15, 23, 42, 0.12);
+  }
+  .header h1 {
+    margin: 0 0 8px 0;
+    font-size: 26px;
+    font-weight: 800;
+  }
+  .header p {
+    margin: 0;
+    color: #cbd5e1;
+    font-size: 15px;
+  }
+
+  /* Constraint Banner */
+  .constraint-banner {
+    background: var(--danger-bg);
+    border: 2px solid #fca5a5;
+    border-right: 8px solid var(--danger);
+    border-radius: 12px;
+    padding: 18px 22px;
+    margin-bottom: 28px;
+  }
+  .constraint-banner h2 {
+    margin: 0 0 6px 0;
+    color: var(--danger);
+    font-size: 18px;
+    font-weight: 800;
+  }
+  .constraint-banner p {
+    margin: 0;
+    font-size: 14.5px;
+    color: #7f1d1d;
+  }
+
+  /* Pipeline Flow */
+  .pipeline {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 20px 24px;
+    margin-bottom: 28px;
+  }
+  .pipeline h3 {
+    margin: 0 0 16px 0;
+    font-size: 17px;
+    color: var(--text);
+  }
+  .flow-steps {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .flow-node {
+    flex: 1;
+    min-width: 140px;
+    background: var(--primary-light);
+    border: 1px solid #bfdbfe;
+    border-radius: 10px;
+    padding: 12px;
+    text-align: center;
+    font-size: 13px;
+  }
+  .flow-node strong {
+    display: block;
+    color: var(--primary);
+    font-size: 14px;
+    margin-bottom: 4px;
+  }
+  .flow-node.tts {
+    background: var(--purple-bg);
+    border-color: #ddd6fe;
+  }
+  .flow-node.tts strong { color: var(--purple); }
+  .flow-arrow {
+    font-size: 20px;
+    color: var(--muted);
+    font-weight: bold;
+  }
+
+  /* Case Cards */
+  .case-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    margin-bottom: 24px;
+    overflow: hidden;
+    box-shadow: 0 4px 12px rgba(16, 42, 67, 0.04);
+  }
+  .case-header {
+    padding: 14px 22px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .case-header.c1 { background: var(--success-bg); border-right: 6px solid var(--success); }
+  .case-header.c2 { background: var(--danger-bg); border-right: 6px solid var(--danger); }
+  .case-header.c3 { background: var(--warn-bg); border-right: 6px solid var(--warn); }
+  .case-header.c4 { background: var(--purple-bg); border-right: 6px solid var(--purple); }
+  .case-header.c5 { background: var(--slate-bg); border-right: 6px solid var(--slate); }
+
+  .case-title {
+    font-size: 18px;
+    font-weight: 800;
+    margin: 0;
+  }
+  .badge {
+    padding: 4px 12px;
+    border-radius: 999px;
+    font-size: 12.5px;
+    font-weight: 700;
+  }
+  .badge-green { background: #d1fae5; color: #065f46; }
+  .badge-red { background: #fee2e2; color: #991b1b; }
+  .badge-amber { background: #fef3c7; color: #92400e; }
+  .badge-purple { background: #ede9fe; color: #5b21b6; }
+  .badge-slate { background: #e2e8f0; color: #334155; }
+
+  .case-body {
+    padding: 20px 22px;
+    display: grid;
+    grid-template-columns: 1fr 44px 1.2fr 44px 1fr;
+    gap: 12px;
+    align-items: center;
+  }
+  @media (max-width: 900px) {
+    .case-body {
+      grid-template-columns: 1fr;
+    }
+    .mid-arrow { transform: rotate(-90deg); }
+  }
+
+  .stage-box {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px;
+    background: #fafbfc;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+  }
+  .stage-label {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--muted);
+    margin-bottom: 10px;
+    display: flex;
+    justify-content: space-between;
+  }
+  .mid-arrow {
+    text-align: center;
+    font-size: 24px;
+    color: var(--primary);
+    font-weight: 800;
+  }
+
+  /* Token Chips (The 5 boxes) */
+  .tokens-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 6px;
+  }
+  .token {
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-size: 13.5px;
+    font-weight: 600;
+    text-align: center;
+    min-width: 68px;
+    position: relative;
+  }
+  .token small {
+    display: block;
+    font-family: 'Fira Code', monospace;
+    font-size: 9.5px;
+    color: var(--muted);
+    margin-bottom: 2px;
+    direction: ltr;
+  }
+  .token.hidden-box {
+    background: #fff;
+    border: 1px dashed #cbd5e1;
+    color: var(--text);
+  }
+  .token.editing {
+    background: #eff6ff;
+    border: 2px solid var(--primary);
+    color: var(--primary);
+    box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.12);
+  }
+  .token.cleared {
+    background: #f1f5f9;
+    border: 1px dashed #94a3b8;
+    color: #94a3b8;
+    font-style: italic;
+  }
+  .token.empty-incoming {
+    background: #f5f3ff;
+    border: 2px dashed #8b5cf6;
+    color: #6d28d9;
+  }
+  .token.blocked-add {
+    background: #fef2f2;
+    border: 2px dashed #ef4444;
+    color: #b91c1c;
+    opacity: 0.9;
+  }
+  .token.raw-ghost {
+    display: block;
+    font-size: 10.5px;
+    color: #b45309;
+    background: #fef3c7;
+    padding: 1px 4px;
+    border-radius: 4px;
+    margin-top: 3px;
+  }
+
+  /* JSON snippet */
+  .code-block {
+    background: var(--code-bg);
+    color: var(--code-text);
+    font-family: 'Fira Code', monospace;
+    font-size: 11px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    direction: ltr;
+    text-align: left;
+    overflow-x: auto;
+    line-height: 1.5;
+    margin-top: 6px;
+  }
+  .code-key { color: #93c5fd; }
+  .code-str { color: #86efac; }
+  .code-num { color: #fca5a5; }
+  .code-empty { color: #94a3b8; }
+
+  .action-row {
+    display: flex;
+    gap: 8px;
+    margin-top: 10px;
+    flex-wrap: wrap;
+  }
+  .btn-mock {
+    padding: 6px 12px;
+    border-radius: 7px;
+    font-size: 12.5px;
+    font-weight: 700;
+    border: none;
+  }
+  .btn-accept { background: var(--warn); color: #fff; }
+  .btn-reject { background: var(--danger); color: #fff; }
+  .btn-disabled { background: #e2e8f0; color: #94a3b8; text-decoration: line-through; }
+
+  .case-note {
+    background: #f8fafc;
+    border-top: 1px solid var(--border);
+    padding: 12px 22px;
+    font-size: 13.5px;
+    color: var(--muted);
+  }
+  .case-note strong { color: var(--text); }
+
+  /* Comparison Table */
+  .summary-table-wrap {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    overflow: hidden;
+    margin-top: 28px;
+  }
+  .summary-table-wrap h3 {
+    margin: 0;
+    padding: 16px 22px;
+    background: #f1f5f9;
+    border-bottom: 1px solid var(--border);
+    font-size: 17px;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14px;
+  }
+  th, td {
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+    text-align: right;
+  }
+  th {
+    background: #f8fafc;
+    font-weight: 700;
+    color: var(--text);
+  }
+  .yes { color: var(--success); font-weight: 700; }
+  .no { color: var(--danger); font-weight: 700; }
+
+  /* Real JSON Example Section */
+  .json-sample-box {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 18px 22px;
+    margin-top: 24px;
+  }
+  .json-sample-box h3 {
+    margin: 0 0 8px 0;
+    font-size: 16px;
+  }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <div class="header">
+    <h1>مقارنة حالات مراجعة وتعديل مخرجات الـ OCR</h1>
+    <p>عرض مرئي للحالات الخمس والقيود التقنية المفروضة من الـ AI Engine تمهيداً لاتخاذ قرار من الـ Tech Lead</p>
+  </div>
+
+  <!-- AI Limitation Banner -->
+  <div class="constraint-banner">
+    <h2>⚠️ قيد أساسي من الـ AI Engine (لماذا لا يوجد Free Text Editing؟)</h2>
+    <p>
+      نتيجة تعديل المراجع في الواجهة (UI) <strong>لا تُحفظ كنص حر</strong>، بل تُترجم إلى تعديل مباشر على مصفوفة <code>tokens</code> داخل ملف الـ OCR JSON (مثل المثال الفعلي <code>p001.json</code> الذي يحتوي على <strong>99 token ثابت</strong>). هذا الملف نفسه يُسلّم لاحقاً إلى مرحلة <strong>توليد الصوت (Audio / TTS Generation)</strong>. لذلك: إذا دخل من الـ AI Engine مثلاً <strong>5 مربعات (tokens)</strong>، يجب أن يخرج من الـ UI <strong>نفس الـ 5 مربعات تماماً</strong> (مسموح تعديل <code>txt</code> أو تفريغه فقط — وممنوع إضافة مربع سادس أو الدمج العشوائي).
+    </p>
+  </div>
+
+  <!-- Pipeline Diagram -->
+  <div class="pipeline">
+    <h3>المسار العام (End-to-End Pipeline)</h3>
+    <div class="flow-steps">
+      <div class="flow-node">
+        <strong>1. رفع الملف</strong>
+        المستخدم يرفع كتاب <code>PDF</code>
+      </div>
+      <div class="flow-arrow">←</div>
+      <div class="flow-node">
+        <strong>2. الـ Backend</strong>
+        يفتح الـ PDF ويحوله لصور (صفحة/صورة)
+      </div>
+      <div class="flow-arrow">←</div>
+      <div class="flow-node">
+        <strong>3. الـ AI Engine</strong>
+        يرسل صورة صورة ويرجع <code>OCR JSON</code> (Tokens)
+      </div>
+      <div class="flow-arrow">←</div>
+      <div class="flow-node">
+        <strong>4. شاشة المراجع</strong>
+        مقارنة الصورة بالنص وتعديل كل <code>token</code> بمفرده
+      </div>
+      <div class="flow-arrow">←</div>
+      <div class="flow-node tts">
+        <strong>5. توليد الصوت (TTS)</strong>
+        يعتمد على نفس عدد وهيكل الـ <code>tokens</code>
+      </div>
+    </div>
+  </div>
+
+  <!-- CASE 1 -->
+  <div class="case-card">
+    <div class="case-header c1">
+      <h2 class="case-title">الحالة 1: المسار الطبيعي — مراجعة وتعديل كلمة بكلمة (Fixed 5 Tokens)</h2>
+      <span class="badge badge-green">Normal Flow · عدد ثابت (5 ← 5)</span>
+    </div>
+    <div class="case-body">
+      <div class="stage-box">
+        <div class="stage-label"><span>القادم من الـ AI Engine</span><span>5 tokens</span></div>
+        <div class="tokens-grid">
+          <div class="token hidden-box"><small>w000</small>سلسلة</div>
+          <div class="token hidden-box"><small>w001</small>قيمي</div>
+          <div class="token hidden-box"><small>w002</small>التربويه</div>
+          <div class="token hidden-box"><small>w003</small>الاجتهاد</div>
+          <div class="token hidden-box"><small>w004</small>كبارا.</div>
+        </div>
+      </div>
+
+      <div class="mid-arrow">←</div>
+
+      <div class="stage-box">
+        <div class="stage-label"><span>سلوك واجهة المراجع (UI)</span><span>مربعات مخفية تظهر عند الضغط</span></div>
+        <div class="tokens-grid">
+          <div class="token hidden-box"><small>w000</small>سلسلة</div>
+          <div class="token hidden-box"><small>w001</small>قيمي</div>
+          <div class="token editing"><small>w002 (تعديل)</small>التربوية</div>
+          <div class="token cleared"><small>w003 (مُفرّغ)</small>(فارغ)</div>
+          <div class="token hidden-box"><small>w004</small>كبارا.</div>
+        </div>
+        <div style="margin-top:8px; font-size:12px; color:#b91c1c;">
+          🚫 <strong>محاولة إضافة مربع سادس:</strong> غير مسموح — الحد الأقصى 5 مربعات.
+        </div>
+      </div>
+
+      <div class="mid-arrow">←</div>
+
+      <div class="stage-box">
+        <div class="stage-label"><span>الناتج النهائي (JSON)</span><span>5 tokens</span></div>
+        <div class="code-block">
+<span class="code-key">"tokens"</span>: [<br>
+&nbsp;{<span class="code-key">"id"</span>:<span class="code-str">"w000"</span>, <span class="code-key">"txt"</span>:<span class="code-str">"سلسلة"</span>},<br>
+&nbsp;{<span class="code-key">"id"</span>:<span class="code-str">"w001"</span>, <span class="code-key">"txt"</span>:<span class="code-str">"قيمي"</span>},<br>
+&nbsp;{<span class="code-key">"id"</span>:<span class="code-str">"w002"</span>, <span class="code-key">"txt"</span>:<span class="code-str">"التربوية"</span>},<br>
+&nbsp;{<span class="code-key">"id"</span>:<span class="code-str">"w003"</span>, <span class="code-key">"txt"</span>:<span class="code-empty">""</span>},<br>
+&nbsp;{<span class="code-key">"id"</span>:<span class="code-str">"w004"</span>, <span class="code-key">"txt"</span>:<span class="code-str">"كبارا."</span>}<br>
+]
+        </div>
+      </div>
+    </div>
+    <div class="case-note">
+      <strong>القاعدة:</strong> تظهر الكلمات متصلة كأنها نص عادي (مربعات مخفية)، وعند الضغط على أي كلمة يظهر مربعها لتعديل <code>txt</code> أو مسح محتواها تماماً. العدد الداخل (5) = العدد الخارج (5).
+    </div>
+  </div>
+
+  <!-- CASE 2 -->
+  <div class="case-card">
+    <div class="case-header c2">
+      <h2 class="case-title">الحالة 2: استثناء Timeout — صفحة لم يرجع لها OCR من الـ AI Engine</h2>
+      <span class="badge badge-red">Exception · لا يوجد ملف OCR أصلاً</span>
+    </div>
+    <div class="case-body">
+      <div class="stage-box" style="background:#fef2f2; border-color:#fecaca;">
+        <div class="stage-label"><span>القادم من الـ AI Engine</span><span>Timeout</span></div>
+        <div style="text-align:center; padding:18px 8px; color:#991b1b;">
+          <div style="font-size:28px;">⏱️❌</div>
+          <strong>لا يوجد ملف OCR لهذه الصفحة</strong>
+          <div style="font-size:12px; margin-top:4px;">انتهى الـ Timeout قبل رد المحرك</div>
+        </div>
+      </div>
+
+      <div class="mid-arrow">←</div>
+
+      <div class="stage-box">
+        <div class="stage-label"><span>سلوك واجهة المراجع (UI)</span><span>التعديل مُغلق تماماً</span></div>
+        <div style="font-size:13px; color:#486581; margin-bottom:8px;">
+          يُعرض الكتاب كاملاً للمراجع بما فيه هذه الصفحة، لكن <strong>بدون أي مربعات إدخال</strong>:
+        </div>
+        <div class="action-row">
+          <span class="btn-mock btn-accept">✓ Accept Empty</span>
+          <span class="btn-mock btn-reject">✕ Reject</span>
+          <span class="btn-mock btn-disabled">✎ تعديل النص</span>
+        </div>
+      </div>
+
+      <div class="mid-arrow">←</div>
+
+      <div class="stage-box">
+        <div class="stage-label"><span>القرار / الناتج</span><span>قرار إداري</span></div>
+        <ul style="margin:6px 0 0 0; padding-right:18px; font-size:13px;">
+          <li><strong>Accept Empty:</strong> اعتماد الصفحة كصفحة فارغة والمتابعة لتوليد الصوت.</li>
+          <li><strong>Reject:</strong> رفض الكتاب / الصفحة لإعادة المعالجة.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="case-note">
+      <strong>السبب:</strong> لا يمكن فتح الكتابة الحرة للمراجع لأنه لا يوجد ملف <code>OCR JSON</code> به <code>id</code>s ومربعات لتُسقط عليها الكلمات.
+    </div>
+  </div>
+
+  <!-- CASE 3 -->
+  <div class="case-card">
+    <div class="case-header c3">
+      <h2 class="case-title">الحالة 3: المراجع يمسح المحتوى كله ويكتب نصاً جديداً بالكامل</h2>
+      <span class="badge badge-amber">Clear All & Rewrite · يجب إظهار المربعات والأصل</span>
+    </div>
+    <div class="case-body">
+      <div class="stage-box">
+        <div class="stage-label"><span>القادم من الـ AI Engine</span><span>5 tokens</span></div>
+        <div class="tokens-grid">
+          <div class="token hidden-box"><small>w000</small>سلسلة</div>
+          <div class="token hidden-box"><small>w001</small>قيمي</div>
+          <div class="token hidden-box"><small>w002</small>التربوية</div>
+          <div class="token hidden-box"><small>w003</small>بناء</div>
+          <div class="token hidden-box"><small>w004</small>شخصيتك</div>
+        </div>
+      </div>
+
+      <div class="mid-arrow">←</div>
+
+      <div class="stage-box">
+        <div class="stage-label"><span>سلوك واجهة المراجع (UI)</span><span>إظهار الحدود + النص الأصلي (raw)</span></div>
+        <div class="tokens-grid">
+          <div class="token editing"><small>w000</small>قصة<span class="raw-ghost">الأصل: سلسلة</span></div>
+          <div class="token editing"><small>w001</small>جميلة<span class="raw-ghost">الأصل: قيمي</span></div>
+          <div class="token editing"><small>w002</small>جداً<span class="raw-ghost">الأصل: التربوية</span></div>
+          <div class="token cleared"><small>w003</small>(فارغ)<span class="raw-ghost">الأصل: بناء</span></div>
+          <div class="token cleared"><small>w004</small>(فارغ)<span class="raw-ghost">الأصل: شخصيتك</span></div>
+        </div>
+        <div style="margin-top:8px; font-size:12px; color:#b45309;">
+          ⚠️ لو أخفينا المربعات بعد "مسح الكل" سيضيع المراجع ولن يعرف أين يكتب!
+        </div>
+      </div>
+
+      <div class="mid-arrow">←</div>
+
+      <div class="stage-box">
+        <div class="stage-label"><span>الناتج النهائي (JSON)</span><span>5 tokens</span></div>
+        <div class="code-block">
+<span class="code-key">"tokens"</span>: [<br>
+&nbsp;{<span class="code-key">"id"</span>:<span class="code-str">"w000"</span>, <span class="code-key">"raw"</span>:<span class="code-str">"سلسلة"</span>, <span class="code-key">"txt"</span>:<span class="code-str">"قصة"</span>},<br>
+&nbsp;{<span class="code-key">"id"</span>:<span class="code-str">"w001"</span>, <span class="code-key">"raw"</span>:<span class="code-str">"قيمي"</span>, <span class="code-key">"txt"</span>:<span class="code-str">"جميلة"</span>},<br>
+&nbsp;{<span class="code-key">"id"</span>:<span class="code-str">"w002"</span>, <span class="code-key">"raw"</span>:<span class="code-str">"التربوية"</span>, <span class="code-key">"txt"</span>:<span class="code-str">"جداً"</span>},<br>
+&nbsp;{<span class="code-key">"id"</span>:<span class="code-str">"w003"</span>, <span class="code-key">"raw"</span>:<span class="code-str">"بناء"</span>, <span class="code-key">"txt"</span>:<span class="code-empty">""</span>},<br>
+&nbsp;{<span class="code-key">"id"</span>:<span class="code-str">"w004"</span>, <span class="code-key">"raw"</span>:<span class="code-str">"شخصيتك"</span>, <span class="code-key">"txt"</span>:<span class="code-empty">""</span>}<br>
+]
+        </div>
+      </div>
+    </div>
+    <div class="case-note">
+      <strong>التحدي في الـ UI:</strong> عند مسح المحتوى بالكامل لإعادة الكتابة، يجب أن يظل المراجع <strong>شايفاً حدود الـ 5 مربعات</strong> وشايفاً <strong>ماذا كان موجوداً في كل مربع (<code>raw</code>)</strong> حتى يملأها بشكل سليم دون تجاوز الـ 5 مربعات.
+    </div>
+  </div>
+
+  <!-- CASE 4 -->
+  <div class="case-card">
+    <div class="case-header c4">
+      <h2 class="case-title">الحالة 4: الصفحة قادمة أصلاً بـ 5 مربعات فارغة من الـ AI Engine</h2>
+      <span class="badge badge-purple">Empty Incoming Tokens · تعبئة القوالب</span>
+    </div>
+    <div class="case-body">
+      <div class="stage-box">
+        <div class="stage-label"><span>القادم من الـ AI Engine</span><span>5 tokens فارغة</span></div>
+        <div class="tokens-grid">
+          <div class="token empty-incoming"><small>w000</small>""</div>
+          <div class="token empty-incoming"><small>w001</small>""</div>
+          <div class="token empty-incoming"><small>w002</small>""</div>
+          <div class="token empty-incoming"><small>w003</small>""</div>
+          <div class="token empty-incoming"><small>w004</small>""</div>
+        </div>
+      </div>
+
+      <div class="mid-arrow">←</div>
+
+      <div class="stage-box">
+        <div class="stage-label"><span>سلوك واجهة المراجع (UI)</span><span>المربعات مرئية وجاهزة للكتابة</span></div>
+        <div class="tokens-grid">
+          <div class="token editing"><small>w000</small>أهلاً</div>
+          <div class="token editing"><small>w001</small>بكم</div>
+          <div class="token editing"><small>w002</small>في</div>
+          <div class="token editing"><small>w003</small>كتابنا</div>
+          <div class="token blocked-add"><small>w004</small>+ أضف كلمة (حد أقصى)</div>
+        </div>
+        <div style="margin-top:8px; font-size:12px; color:#5b21b6;">
+          ℹ️ يرى المراجع 5 خانات محددة بوضوح ويكتب داخلها فقط (لا يمكن إضافة خانة 6).
+        </div>
+      </div>
+
+      <div class="mid-arrow">←</div>
+
+      <div class="stage-box">
+        <div class="stage-label"><span>الناتج النهائي (JSON)</span><span>5 tokens</span></div>
+        <div class="code-block">
+<span class="code-key">"tokens"</span>: [<br>
+&nbsp;{<span class="code-key">"id"</span>:<span class="code-str">"w000"</span>, <span class="code-key">"txt"</span>:<span class="code-str">"أهلاً"</span>},<br>
+&nbsp;{<span class="code-key">"id"</span>:<span class="code-str">"w001"</span>, <span class="code-key">"txt"</span>:<span class="code-str">"بكم"</span>},<br>
+&nbsp;{<span class="code-key">"id"</span>:<span class="code-str">"w002"</span>, <span class="code-key">"txt"</span>:<span class="code-str">"في"</span>},<br>
+&nbsp;{<span class="code-key">"id"</span>:<span class="code-str">"w003"</span>, <span class="code-key">"txt"</span>:<span class="code-str">"كتابنا"</span>},<br>
+&nbsp;{<span class="code-key">"id"</span>:<span class="code-str">"w004"</span>, <span class="code-key">"txt"</span>:<span class="code-empty">""</span>}<br>
+]
+        </div>
+      </div>
+    </div>
+    <div class="case-note">
+      <strong>القاعدة:</strong> لأن المربعات قادمة فارغة <code>""</code>، لو كانت مخفية تماماً فلن يرى المراجع شيئاً ليضغط عليه! لذا يجب عرضها كخانات مرئية منقطة جاهزة للكتابة داخل الـ 5 فقط.
+    </div>
+  </div>
+
+  <!-- CASE 5 (NEW) -->
+  <div class="case-card">
+    <div class="case-header c5">
+      <h2 class="case-title">الحالة 5: نجاح الـ AI Engine ولكن بدون نص (Success + Empty Tokens [])</h2>
+      <span class="badge badge-slate">No Text Found · موافقة أو رفض فقط</span>
+    </div>
+    <div class="case-body">
+      <div class="stage-box" style="background:#f8fafc; border-color:#cbd5e1;">
+        <div class="stage-label"><span>القادم من الـ AI Engine</span><span>200 OK · 0 tokens</span></div>
+        <div class="code-block">
+{<br>
+&nbsp;&nbsp;<span class="code-key">"status"</span>: <span class="code-str">"extracted"</span>,<br>
+&nbsp;&nbsp;<span class="code-key">"tokens"</span>: <span class="code-empty">[]</span>,<br>
+&nbsp;&nbsp;<span class="code-key">"box_fit"</span>: {<span class="code-key">"fitted"</span>: <span class="code-num">0</span>, <span class="code-key">"total"</span>: <span class="code-num">0</span>}<br>
+}
+        </div>
+        <div style="font-size:12px; color:#475569; margin-top:8px; text-align:center;">
+          الرد نجح، لكن المحرك لم يجد أي نص أو لم يستطع استخراج نص من الصفحة.
+        </div>
+      </div>
+
+      <div class="mid-arrow">←</div>
+
+      <div class="stage-box">
+        <div class="stage-label"><span>سلوك واجهة المراجع (UI)</span><span>التعديل مُغلق تماماً</span></div>
+        <div style="font-size:13px; color:#486581; margin-bottom:8px;">
+          لا توجد أي مربعات (<code>tokens: []</code>)، لذلك لا يمكن للمراجع الكتابة أو الإضافة. يظهر له خياران فقط:
+        </div>
+        <div class="action-row">
+          <span class="btn-mock btn-accept">✓ Approve (Accept Empty)</span>
+          <span class="btn-mock btn-reject">✕ Reject</span>
+          <span class="btn-mock btn-disabled">✎ تعديل النص</span>
+        </div>
+      </div>
+
+      <div class="mid-arrow">←</div>
+
+      <div class="stage-box">
+        <div class="stage-label"><span>القرار / الناتج</span><span>قرار مراجع</span></div>
+        <ul style="margin:6px 0 0 0; padding-right:18px; font-size:13px;">
+          <li><strong>Approve (Accept Empty):</strong> يوافق المراجع أن الصفحة بالفعل فارغة/بدون نص (مثل صفحة صورة فقط) وتكمل المسار.</li>
+          <li><strong>Reject:</strong> يرفض لأن الصفحة بها نص فعلاً والـ AI فشل في اكتشافه.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="case-note">
+      <strong>الفرق عن الحالة 2 (Timeout):</strong> هنا الـ AI Engine رد بنجاح <code>Success</code> وليس <code>Timeout</code>، لكن النتيجة فارغة (<code>tokens: []</code> — "لم أجد نصاً"). مع ذلك سلوك الـ UI واحد: <strong>ممنوع التعديل</strong>، والخيارات المتاحة هي <strong>موافقة (Accept Empty)</strong> أو <strong>رفض (Reject)</strong> فقط.
+    </div>
+  </div>
+
+  <!-- Summary Comparison Table -->
+  <div class="summary-table-wrap">
+    <h3>جدول المقارنة السريع لعرضه على الـ Tech Lead</h3>
+    <table>
+      <thead>
+        <tr>
+          <th>الحالة</th>
+          <th>حالة الـ OCR القادم</th>
+          <th>هل المربعات مرئية؟</th>
+          <th>هل يُسمح بالتعديل؟</th>
+          <th>هل يُسمح بإضافة مربعات فوق الـ 5؟</th>
+          <th>الأزرار المتاحة للمراجع</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>1. الطبيعي</strong></td>
+          <td>5 tokens فيها نص</td>
+          <td>مخفية (تظهر عند الضغط)</td>
+          <td class="yes">نعم (داخل نفس المربع)</td>
+          <td class="no">لا (5 ← 5)</td>
+          <td>تعديل / تفريغ / اعتماد</td>
+        </tr>
+        <tr>
+          <td><strong>2. Timeout</strong></td>
+          <td>لا يوجد ملف OCR</td>
+          <td>لا توجد مربعات</td>
+          <td class="no">لا (مُغلق)</td>
+          <td class="no">لا</td>
+          <td><code>Accept Empty</code> أو <code>Reject</code></td>
+        </tr>
+        <tr>
+          <td><strong>3. مسح الكل وإعادة الكتابة</strong></td>
+          <td>5 tokens فيها نص (<code>raw</code>)</td>
+          <td>مرئية مع إظهار الأصل (<code>raw</code>)</td>
+          <td class="yes">نعم (داخل نفس الـ 5)</td>
+          <td class="no">لا (5 ← 5)</td>
+          <td>تعديل / تفريغ / استرجاع الأصل</td>
+        </tr>
+        <tr>
+          <td><strong>4. مربعات فارغة أصلاً</strong></td>
+          <td>5 tokens فارغة <code>""</code></td>
+          <td>مرئية كخانات فارغة منقطة</td>
+          <td class="yes">نعم (ملء نفس الـ 5)</td>
+          <td class="no">لا (5 ← 5)</td>
+          <td>تعبئة الخانات / اعتماد</td>
+        </tr>
+        <tr>
+          <td><strong>5. Success + Empty Tokens</strong></td>
+          <td><code>tokens: []</code> (لا يوجد نص)</td>
+          <td>لا توجد مربعات</td>
+          <td class="no">لا (مُغلق)</td>
+          <td class="no">لا</td>
+          <td><code>Approve (Accept Empty)</code> أو <code>Reject</code></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Real Sample Reference -->
+  <div class="json-sample-box">
+    <h3>مقتطف من ملف الـ OCR الحقيقي المرجعي (<code>p001.json</code> — إجمالي 99 token)</h3>
+    <div class="code-block">
+{<br>
+&nbsp;&nbsp;<span class="code-key">"book"</span>: <span class="code-str">"الاجتهاد"</span>, <span class="code-key">"page"</span>: <span class="code-num">1</span>, <span class="code-key">"ocr_engine"</span>: <span class="code-str">"gemini-3.8-flash"</span>, <span class="code-key">"box_level"</span>: <span class="code-str">"none"</span>,<br>
+&nbsp;&nbsp;<span class="code-key">"tokens"</span>: [<br>
+&nbsp;&nbsp;&nbsp;&nbsp;{ <span class="code-key">"id"</span>: <span class="code-str">"p001w000"</span>, <span class="code-key">"raw"</span>: <span class="code-str">"سلسلة"</span>, <span class="code-key">"txt"</span>: <span class="code-str">"سلسلة"</span>, <span class="code-key">"fixes"</span>: [] },<br>
+&nbsp;&nbsp;&nbsp;&nbsp;{ <span class="code-key">"id"</span>: <span class="code-str">"p001w001"</span>, <span class="code-key">"raw"</span>: <span class="code-str">"قيمي"</span>, <span class="code-key">"txt"</span>: <span class="code-str">"قيمي"</span>, <span class="code-key">"fixes"</span>: [] },<br>
+&nbsp;&nbsp;&nbsp;&nbsp;{ <span class="code-key">"id"</span>: <span class="code-str">"p001w002"</span>, <span class="code-key">"raw"</span>: <span class="code-str">"التربوية"</span>, <span class="code-key">"txt"</span>: <span class="code-str">"التربوية"</span>, <span class="code-key">"fixes"</span>: [] }<br>
+&nbsp;&nbsp;&nbsp;&nbsp;<span class="code-empty">// ... حتى p001w098 (total: 99)</span><br>
+&nbsp;&nbsp;],<br>
+&nbsp;&nbsp;<span class="code-key">"box_fit"</span>: { <span class="code-key">"fitted"</span>: <span class="code-num">0</span>, <span class="code-key">"total"</span>: <span class="code-num">99</span> }<br>
+}
+    </div>
+  </div>
+
+</div>
+</body>
+</html>

@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Reading First · AI and backend API guide</title>
+<style>
+*{box-sizing:border-box}body{max-width:940px;padding:28px 5%;margin:auto;color:#17363c;font:16px/1.55 system-ui,sans-serif}
+header{background:#10383e;color:white;padding:24px;border-radius:14px}
+h1,h2{line-height:1.2;letter-spacing:-.03em}h1{margin:8px 0;font-size:clamp(26px,5vw,38px)}
+h2{margin:30px 0 12px;font-size:22px}header p{margin-bottom:0}
+strong,th{color:#076757}header strong{color:#abe9d9}
+table{width:100%;border-collapse:collapse;text-align:left}td,th{padding:10px 8px;border-bottom:1px solid #d4e1df;vertical-align:top;overflow-wrap:anywhere}th{background:#edf6f3}
+pre,aside{border-radius:8px;background:#f0f5f6;padding:14px;white-space:pre-wrap;overflow-wrap:anywhere}
+code,pre{font:14px/1.55 ui-monospace,monospace;overflow-wrap:anywhere}
+aside{background:#fff3dc}summary{cursor:pointer;color:#076757;font-weight:650;padding:8px 0}
+@media(max-width:590px){body{padding:14px}td,th{padding:9px 4px}table,code{font-size:14px}td:first-child{width:40%}}
+@media print{body{padding:0;font-size:11pt}header{background:white;color:black;padding:0}header strong{color:black}tr,pre,aside{break-inside:avoid}h2{break-after:avoid}}
+</style>
+<header><strong>READING FIRST / API V2</strong>
+<h1>Backend and AI engine</h1>
+<p>Backend submits one page image. AI uploads the extracted text. Backend then submits that text as a new job. AI uploads the WAV audio and word timing JSON.</p></header>
+<p><strong>202 means the job was accepted.</strong> Processing finishes later. A <strong>200 on a callback</strong> means backend received the result, even when the job failed. Check whether AI called <code>/completed</code> or <code>/failed</code>.</p>
+<h2>1. Backend calls AI</h2>
+<table><tr><th>API</th><th>Result</th></tr>
+<tr><td><code>POST /api/jobs</code></td><td><b>202</b> with job ID, status, duplicate flag and reason. A repeated job ID starts no additional work.</td></tr>
+<tr><td><code>GET /api/jobs/{jobId}/history?after=0&amp;limit=50</code></td><td><b>200</b> with events showing stage, outcome, reason, HTTP status and duration. Use nextAfter for more events. Internal stages can have a null HTTP status. <b>404</b> means unknown job.</td></tr></table>
+<p>Backend keeps book, page and revision information. Each job uses only these four fields.</p>
+<pre>POST /api/jobs
+{
+  "jobId": "f2908033-5523-43e4-8157-6c47f036e75b",
+  "jobType": "PAGE_TEXT_EXTRACTION",
+  "fileId": "image-17",
+  "sourceDownloadUrl": "https://storage.example/image-17"
+}</pre>
+<p><strong>Example response</strong></p>
+<pre>202 Accepted
+{
+  "jobId": "f2908033-5523-43e4-8157-6c47f036e75b",
+  "status": "QUEUED",
+  "duplicate": false,
+  "acceptedAt": "2026-12-23T10:00:00Z",
+  "code": "JOB_ACCEPTED",
+  "stage": "enqueue",
+  "reason": "Job saved and queued for processing.",
+  "requestId": "0ab49fa1-4dfb-493e-9ebe-ef68ca636c06"
+}</pre>
+<p><strong>After text completion</strong>, backend submits a new job with the returned text file ID and its download URL.</p>
+<pre>POST /api/jobs
+{
+  "jobId": "0afc294d-f338-4b43-97b6-e3ec180516f4",
+  "jobType": "PAGE_AUDIO_AND_TEXT_TIMING_GENERATION",
+  "fileId": "text-17",
+  "sourceDownloadUrl": "https://storage.example/text-17"
+}</pre>
+<h2>2. AI calls backend for file access</h2>
+<table><tr><th>API</th><th>Result</th></tr>
+<tr><td><code>GET /api/files/{fileId}/get-download-url</code></td><td>When the source URL expires, backend returns <b>200</b> with <code>{"url":"https://storage.example/fresh"}</code>. AI retries the download once.</td></tr>
+<tr><td><code>POST /api/files/initialize-upload/batch</code></td><td><b>200</b> with a file ID, upload URL and required headers per file. AI matches by clientRef, then uploads bytes directly to storage.</td></tr></table>
+<details><summary>Example upload request and response</summary>
+<pre>POST /api/files/initialize-upload/batch
+{
+  "jobId": "f2908033-5523-43e4-8157-6c47f036e75b",
+  "files": [{"clientRef":"text","fileName":"text.txt",
+             "contentType":"text/plain","sizeInBytes":120}]
+}
+
+200 OK
+{
+  "files": [{"clientRef":"text","fileId":"text-17",
+    "upload":{"url":"https://storage.example/upload-17",
+              "requiredHeaders":{"Content-Type":"text/plain"}}}]
+}</pre>
+<p>The audio job requests two tickets together for audio.wav (audio/wav) and timing.json (application/json). For renewal, AI repeats the batch request for the affected file with unchanged metadata and requires the same file ID.</p></details>
+<h2>3. AI reports the result to backend</h2>
+<p><code>PATCH /api/jobs/{jobId}/completed</code> · Backend returns <b>200</b> on acceptance or identical replay.</p>
+<table><tr><th>Outcome</th><th>Request body</th></tr>
+<tr><td>Text extracted</td><td><code>{"artifacts":[{"fileId":"text-17","artifactType":"Text"}]}</code></td></tr>
+<tr><td>Confirmed blank<br>Skip audio</td><td><code>{"artifacts":[]}</code></td></tr>
+<tr><td>Audio and timing</td><td><code>{"artifacts":[{"fileId":"audio-17","artifactType":"Audio"},{"fileId":"timing-17","artifactType":"JSON"}]}</code></td></tr></table>
+<p><code>PATCH /api/jobs/{jobId}/failed</code> · Backend returns <b>200</b> to acknowledge the failure. Use a fresh job ID to retry processing.</p>
+<pre>{"reason":"SOURCE_INVALID: expected a JPEG or PNG page"}</pre>
+<p>For more detail, read job history. Optional signed callback diagnostics can include stage, reason, causeCode, durationMs and recommendedAction. They are disabled by default pending backend agreement.</p>
+<h2>4. What to do when a request fails</h2>
+<table><tr><th>Response</th><th>Action</th></tr>
+<tr><td>401</td><td>Check the signing key, timestamp and exact request bytes.</td></tr>
+<tr><td>422 on submission</td><td>Correct the request using the validation reason.</td></tr>
+<tr><td>422 FILE_NOT_UPLOADED</td><td>Backend lists missing or wrong-size fileIds. AI reuploads only those files and repeats completion.</td></tr>
+<tr><td>422 MISSING_ARTIFACTS</td><td>Required references are absent. AI stops automatic delivery for investigation.</td></tr>
+<tr><td>Timeout, 429 or 5xx</td><td>Retry with backoff. Backend preserves the submission ID. AI preserves the callback body and signs each attempt again.</td></tr></table>
+<aside><b>Proposed 409 responses awaiting confirmation</b><br><code>JOB_SUPERSEDED</code> ends delivery for a replaced job. <code>JOB_STATE_CONFLICT</code> pauses delivery and retains files for investigation.</aside>
+<h2>Signing</h2>
+<p>Use separate keys per direction. Send <code>X-Timestamp</code> in Unix seconds and <code>X-Signature</code> as lowercase HMAC-SHA256 hex. Join the method, raw path including query, timestamp and SHA-256 hex digest of the exact body with line breaks. Clock tolerance is five minutes.</p>
+<p>Storage GET and PUT use presigned URLs without service signatures. The URLs above are examples.</p>
+</html>
