@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import socket
+import threading
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -43,14 +44,16 @@ async def until(condition: Callable[[], object], seconds: float = 10) -> None:
 
 
 @asynccontextmanager
-async def serving(tmp_path: Path, backend: Callable) -> AsyncIterator[tuple]:
+async def serving(
+    tmp_path: Path, backend: Callable, ocr: Ocr | None = None
+) -> AsyncIterator[tuple]:
     """The engine on an ephemeral loopback socket, stopped and awaited on the way out."""
     async with httpx.AsyncClient(transport=httpx.MockTransport(backend)) as client:
         engine = StatelessEngine(
             stateless_settings(tmp_path),
             http_client=client,
             metrics=Metrics(),
-            ocr=Ocr(),
+            ocr=ocr or Ocr(),
             tts=SyntheticTts(),
             transcriber=perfect_transcriber(ARABIC_TEXT),
         )
@@ -119,3 +122,34 @@ async def test_a_slow_callback_is_sent_by_one_loop_only(tmp_path: Path) -> None:
         await asyncio.sleep(1.5)  # outlast any second sender that started before the first ack
         assert len(attempts) == 1
         assert await engine.store.pending_callbacks() == []
+
+
+class BlockedOcr(Ocr):
+    """Holds every page until released, so a job can be caught in flight."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.release = threading.Event()
+
+    def extract_page(self, **kwargs):
+        result = super().extract_page(**kwargs)
+        assert self.release.wait(30), "the test never released the OCR"
+        return result
+
+
+async def test_stop_delivers_the_callback_of_a_job_still_running(tmp_path: Path) -> None:
+    backend = FakeBackend()
+    ocr = BlockedOcr()
+    async with serving(tmp_path, backend, ocr) as (engine, api, task):
+        try:
+            job_id = await post_page(api)
+            await until(lambda: ocr.calls)
+            engine.stop()
+            # Longer than a loop's one-second idle sleep: a delivery loop told to stop at
+            # the same moment as the workers would be gone by now.
+            await asyncio.sleep(2.5)
+            assert not task.done()
+        finally:
+            ocr.release.set()
+        await asyncio.wait_for(task, 10)
+        assert [patch[:2] for patch in backend.patches] == [(job_id, "completed")]

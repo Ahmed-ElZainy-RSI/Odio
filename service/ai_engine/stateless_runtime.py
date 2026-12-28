@@ -201,10 +201,17 @@ class StatelessEngine:
         loops: list[WorkerLoop],
         running: list[asyncio.Task],
     ) -> None:
-        """Let every loop finish its current job, then stop the server."""
-        for loop in loops:
+        """Let the workers finish their jobs, then the delivery loop, then stop the server.
+
+        In that order: the delivery loop's last drain has to see the callbacks of the jobs
+        the workers were still running. ``loops`` and ``running`` end with the delivery loop.
+        """
+        *workers, delivery = loops
+        for loop in workers:
             loop.request_stop()
         try:
+            await asyncio.wait(running[:-1])
+            delivery.request_stop()
             await asyncio.gather(*running)
         finally:
             server.should_exit = True
