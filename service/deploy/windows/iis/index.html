@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Engine console</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1d2433; --muted:#5b6478; --line:#dde1e8;
+          --ok:#1a7f37; --bad:#c62828; --warn:#9a6700; --accent:#2f5bd3; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; background:var(--bg); color:var(--ink); }
+  header { padding:18px 24px; border-bottom:1px solid var(--line); background:var(--card); }
+  header h1 { margin:0; font-size:19px; }
+  header p { margin:4px 0 0; color:var(--muted); font-size:13px; }
+  main { max-width:980px; margin:0 auto; padding:20px 24px 60px; display:grid; gap:16px; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px 18px; }
+  h2 { margin:0 0 10px; font-size:16px; }
+  label { display:block; font-size:13px; color:var(--muted); margin:10px 0 4px; }
+  input, select { width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:6px; font:inherit; }
+  .row { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  .actions { margin-top:12px; display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  button { padding:8px 14px; border:1px solid var(--accent); background:var(--accent); color:#fff; border-radius:6px; font:inherit; cursor:pointer; }
+  button.secondary { background:#fff; color:var(--accent); }
+  button:disabled { opacity:.5; cursor:default; }
+  .status { font-weight:600; }
+  .ok { color:var(--ok); } .bad { color:var(--bad); } .warn { color:var(--warn); }
+  pre { background:#0f1420; color:#e6e9ef; padding:12px; border-radius:6px; overflow:auto; font-size:12.5px; max-height:340px; margin:10px 0 0; }
+  table { width:100%; border-collapse:collapse; font-size:13px; margin-top:10px; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:600; }
+  .hint { font-size:12.5px; color:var(--muted); margin-top:6px; }
+  ul.checks { list-style:none; padding:0; margin:10px 0 0; }
+  ul.checks li { padding:4px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>AI Engine console</h1>
+  <p id="where"></p>
+</header>
+<main>
+  <section>
+    <h2>1. Secret</h2>
+    <label for="secret">BACKEND_TO_AI_SECRET (kept in this tab's memory only; never stored or sent)</label>
+    <input id="secret" type="password" autocomplete="off" spellcheck="false" placeholder="paste the 64-character secret">
+    <div class="hint">Every request below is signed in your browser: X-Signature = HMAC-SHA256(secret, METHOD, path, timestamp, SHA-256 of body). Your computer's clock must be within 5 minutes of the server's.</div>
+  </section>
+
+  <section>
+    <h2>2. Health checks</h2>
+    <div class="actions">
+      <button id="runChecks">Run checks</button>
+      <span class="hint">Unsigned and wrong-secret requests must be refused; a signed request must be accepted.</span>
+    </div>
+    <ul class="checks" id="checks"></ul>
+  </section>
+
+  <section>
+    <h2>3. Send a job</h2>
+    <div class="row">
+      <div>
+        <label for="jobType">Job type</label>
+        <select id="jobType">
+          <option value="PAGE_TEXT_EXTRACTION">PAGE_TEXT_EXTRACTION (text)</option>
+          <option value="PAGE_AUDIO_AND_TEXT_TIMING_GENERATION">PAGE_AUDIO_AND_TEXT_TIMING_GENERATION (audio)</option>
+        </select>
+      </div>
+      <div>
+        <label for="fileId">fileId (letters, digits, _ and -)</label>
+        <input id="fileId" value="console-test">
+      </div>
+    </div>
+    <label for="sourceUrl">sourceDownloadUrl (https, host must be in SOURCE_URL_ALLOWED_HOSTS)</label>
+    <input id="sourceUrl" value="https://storage.invalid/console/page-1.png">
+    <div class="actions">
+      <button id="sendJob">Send job</button>
+      <span id="jobStatus" class="status"></span>
+    </div>
+    <pre id="jobOut" hidden></pre>
+  </section>
+
+  <section>
+    <h2>4. Job history</h2>
+    <label for="jobId">jobId</label>
+    <input id="jobId" placeholder="filled in after you send a job">
+    <div class="actions">
+      <button id="loadHistory">Load history</button>
+      <button id="follow" class="secondary">Follow (every 3 s)</button>
+      <span id="historyStatus" class="status"></span>
+    </div>
+    <table id="history" hidden>
+      <thead><tr><th>#</th><th>Time (UTC)</th><th>Stage</th><th>Outcome</th><th>Code</th><th>ms</th><th>Reason</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </section>
+</main>
+<script>
+(function () {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  $('where').textContent = location.origin + ' \u00b7 this page talks only to this engine';
+  const enc = new TextEncoder();
+
+  function hex(buffer) {
+    return Array.from(new Uint8Array(buffer)).map((b) => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  async function sign(secret, method, target, timestamp, body) {
+    const bodyHash = hex(await crypto.subtle.digest('SHA-256', enc.encode(body)));
+    const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    const message = [method, target, timestamp, bodyHash].join('\n');
+    return hex(await crypto.subtle.sign('HMAC', key, enc.encode(message)));
+  }
+
+  // target is the path plus query exactly as sent, e.g. /api/jobs or /api/jobs/<id>/history?after=0
+  async function call(method, target, bodyObject, options) {
+    const opts = options || {};
+    const body = bodyObject === undefined ? '' : JSON.stringify(bodyObject);
+    const headers = {};
+    if (body) { headers['Content-Type'] = 'application/json'; }
+    if (!opts.unsigned) {
+      const secret = opts.secret !== undefined ? opts.secret : $('secret').value.trim();
+      if (!secret) { throw new Error('Paste the secret first (step 1).'); }
+      const timestamp = String(Math.floor(Date.now() / 1000));
+      headers['X-Timestamp'] = timestamp;
+      headers['X-Signature'] = await sign(secret, method, target, timestamp, body);
+    }
+    const response = await fetch(target, { method, headers, body: body || undefined, cache: 'no-store' });
+    let json = null;
+    try { json = await response.json(); } catch (e) { json = null; }
+    return { status: response.status, json };
+  }
+
+  function show(el, text, cls) { el.textContent = text; el.className = 'status ' + (cls || ''); }
+
+  $('runChecks').addEventListener('click', async () => {
+    const list = $('checks');
+    list.textContent = '';
+    const sample = { jobId: crypto.randomUUID(), jobType: 'PAGE_TEXT_EXTRACTION', fileId: 'console-check', sourceDownloadUrl: 'https://example.com/x.png' };
+    const checks = [
+      ['Unsigned request is refused (401)', () => call('POST', '/api/jobs', sample, { unsigned: true }), (r) => r.status === 401],
+      ['Wrong secret is refused (401)', () => call('POST', '/api/jobs', sample, { secret: 'not-the-secret' }), (r) => r.status === 401],
+      ['Signed request passes the signature check (not 401)', () => call('POST', '/api/jobs', {}), (r) => r.status === 422],
+      ['Unknown job history is 404 (signed)', () => call('GET', '/api/jobs/00000000-0000-4000-8000-00000000dead/history'), (r) => r.status === 404],
+    ];
+    for (const [name, run, pass] of checks) {
+      const li = document.createElement('li');
+      li.textContent = '\u2026 ' + name;
+      list.appendChild(li);
+      try {
+        const r = await run();
+        const ok = pass(r);
+        li.className = ok ? 'ok' : 'bad';
+        li.textContent = (ok ? '\u2713 ' : '\u2717 ') + name + ' \u2192 ' + r.status + (r.json && r.json.reason ? ' \u00b7 ' + r.json.reason : '');
+      } catch (e) {
+        li.className = 'bad';
+        li.textContent = '\u2717 ' + name + ' \u2192 ' + e.message;
+      }
+    }
+  });
+
+  $('sendJob').addEventListener('click', async () => {
+    const out = $('jobOut');
+    const body = {
+      jobId: crypto.randomUUID(),
+      jobType: $('jobType').value,
+      fileId: $('fileId').value.trim(),
+      sourceDownloadUrl: $('sourceUrl').value.trim(),
+    };
+    show($('jobStatus'), 'Sending\u2026');
+    try {
+      const r = await call('POST', '/api/jobs', body);
+      out.hidden = false;
+      out.textContent = JSON.stringify(r.json, null, 2);
+      if (r.status === 202) {
+        show($('jobStatus'), '202 ' + (r.json && r.json.code), 'ok');
+        $('jobId').value = body.jobId;
+        loadHistory();
+      } else {
+        show($('jobStatus'), r.status + ' ' + ((r.json && r.json.code) || ''), 'bad');
+      }
+    } catch (e) {
+      show($('jobStatus'), e.message, 'bad');
+    }
+  });
+
+  async function loadHistory() {
+    const jobId = $('jobId').value.trim();
+    if (!jobId) { show($('historyStatus'), 'Enter a jobId', 'warn'); return; }
+    try {
+      const r = await call('GET', '/api/jobs/' + encodeURIComponent(jobId) + '/history?after=0&limit=200');
+      if (r.status !== 200) { show($('historyStatus'), r.status + ' ' + ((r.json && (r.json.reason || r.json.code)) || ''), 'bad'); return; }
+      const tbody = $('history').querySelector('tbody');
+      tbody.textContent = '';
+      for (const e of r.json.events) {
+        const tr = document.createElement('tr');
+        const cls = e.outcome === 'failed' ? 'bad' : (e.outcome === 'succeeded' || e.outcome === 'accepted' ? 'ok' : '');
+        [e.id, String(e.at).replace('T', ' ').slice(0, 19), e.stage, e.outcome, e.code || '', e.durationMs, e.reason].forEach((v, i) => {
+          const td = document.createElement('td');
+          td.textContent = v === null || v === undefined ? '' : String(v);
+          if (i === 3 && cls) { td.className = cls; }
+          tr.appendChild(td);
+        });
+        tbody.appendChild(tr);
+      }
+      $('history').hidden = false;
+      show($('historyStatus'), r.json.events.length + ' events \u00b7 ' + new Date().toLocaleTimeString(), 'ok');
+    } catch (e) {
+      show($('historyStatus'), e.message, 'bad');
+    }
+  }
+  $('loadHistory').addEventListener('click', loadHistory);
+
+  let timer = null;
+  $('follow').addEventListener('click', () => {
+    if (timer) { clearInterval(timer); timer = null; $('follow').textContent = 'Follow (every 3 s)'; return; }
+    loadHistory();
+    timer = setInterval(loadHistory, 3000);
+    $('follow').textContent = 'Stop following';
+  });
+})();
+</script>
+</body>
+</html>
