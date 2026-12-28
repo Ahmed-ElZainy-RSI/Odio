@@ -59,7 +59,7 @@ jobs:
       - name: Locks are up to date with pyproject.toml / requirements-pipeline.in
         # spec 011: re-compiling an up-to-date lock reproduces it byte for byte
         run: |
-          python -m pip install --upgrade pip uv
+          python -m pip install --upgrade pip "uv==0.13.9"  # the uv that wrote the locks; another may rewrite markers
           service/devtools/update_locks.sh --check
 
       - name: Install (from the locks, never from floors)
