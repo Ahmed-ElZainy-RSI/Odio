@@ -1,5 +1,7 @@
 """Recovery invariants for both ledger implementations."""
 
+from datetime import timedelta
+
 import pytest
 
 from ai_engine.adapters.persistence.memory import InMemoryJobStore
@@ -9,6 +11,10 @@ from ai_engine.domain.callbacks import CallbackEnvelope
 from ai_engine.domain.enums import CallbackKind
 from ai_engine.observability.metrics import Metrics
 from tests.e2e.test_job_a_end_to_end import make_job
+
+# A cutoff a second ahead of now. Zero would compare `updated_at < now`, and two readings of
+# the Windows clock (about 15 ms resolution) can be identical.
+PAST_RETENTION = timedelta(seconds=-1)
 
 
 @pytest.fixture(params=["memory", "sqlite"])
@@ -132,8 +138,6 @@ async def test_missing_artifacts_parks_without_further_retries(ledger):
 
 
 async def test_retention_keeps_undelivered_records(tmp_path):
-    from datetime import timedelta
-
     from ai_engine.domain.enums import JobState
 
     async with SqliteJobStore(tmp_path / "retention.db") as db:
@@ -145,9 +149,9 @@ async def test_retention_keeps_undelivered_records(tmp_path):
             )
         )
         await db.set_job_state(job.job_id, JobState.COMPLETED)
-        assert await db.purge_terminal_jobs(timedelta(0)) == 0
+        assert await db.purge_terminal_jobs(PAST_RETENTION) == 0
         await db.mark_callback_delivered(row.id)
-        assert await db.purge_terminal_jobs(timedelta(0)) == 1
+        assert await db.purge_terminal_jobs(PAST_RETENTION) == 1
 
 
 @pytest.mark.parametrize(
@@ -290,7 +294,6 @@ async def test_duplicate_url_rotation_and_changed_file(ledger):
 
 async def test_v5_upgrade_retains_parked_intents_and_supersession(tmp_path):
     import sqlite3
-    from datetime import timedelta
 
     from ai_engine.domain.enums import JobState
 
@@ -319,7 +322,7 @@ async def test_v5_upgrade_retains_parked_intents_and_supersession(tmp_path):
     async with SqliteJobStore(path) as store:
         assert not await store.pending_callbacks()
         assert (await store.outbox_records())[0].superseded_at
-        assert await store.purge_terminal_jobs(timedelta(0)) == 1
+        assert await store.purge_terminal_jobs(PAST_RETENTION) == 1
 
 
 async def test_transient_delivery_replays_same_body(ledger, tmp_path):
