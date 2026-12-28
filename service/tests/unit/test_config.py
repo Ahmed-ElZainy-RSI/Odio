@@ -86,7 +86,7 @@ def test_dotenv_on_disk_is_refused(tmp_path: Path) -> None:
     The legacy modules call `load_dotenv()` at import in 11 places, so this is a real
     override path rather than a hypothetical one.
     """
-    (tmp_path / ".env").write_text("GEMINI_API_KEY=leaked\n")
+    (tmp_path / ".env").write_text("GEMINI_API_KEY=leaked\n", encoding="utf-8")
     with pytest.raises(RuntimeError, match="refusing to start"):
         assert_no_dotenv_on_disk(tmp_path)
 

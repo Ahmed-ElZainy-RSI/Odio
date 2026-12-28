@@ -88,6 +88,8 @@ if __name__ == "__main__":
     if args.check:
         asyncio.run(suite(args.check))
         if args.report:
-            args.report.write_text(json.dumps(results, indent=2, ensure_ascii=False))
+            args.report.write_text(
+                json.dumps(results, indent=2, ensure_ascii=False), encoding="utf-8"
+            )
         raise SystemExit(int(any(not r["passed"] for r in results.values())))
     uvicorn.run(app, host="127.0.0.1", port=args.port, access_log=False)

@@ -15,7 +15,7 @@ REPO = Path(__file__).resolve().parents[3]
 
 def _copied_sources() -> set[str]:
     sources: set[str] = set()
-    for line in (REPO / "service" / "Dockerfile").read_text().splitlines():
+    for line in (REPO / "service" / "Dockerfile").read_text(encoding="utf-8").splitlines():
         parts = line.split()
         if not parts or parts[0] != "COPY" or any(p.startswith("--from") for p in parts):
             continue
@@ -24,7 +24,7 @@ def _copied_sources() -> set[str]:
 
 
 def _admitted_roots() -> set[str]:
-    rules = (REPO / ".dockerignore").read_text().splitlines()
+    rules = (REPO / ".dockerignore").read_text(encoding="utf-8").splitlines()
     return {m.group(1) for r in rules if (m := re.fullmatch(r"!([^/*]+)/?", r.strip()))}
 
 

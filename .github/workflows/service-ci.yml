@@ -138,3 +138,36 @@ jobs:
       - name: Stop the container
         if: always()
         run: docker rm -f ci-smoke || true
+
+  windows-test:
+    # The deployment target is native Windows Server. Lint, the lock check and Docker are
+    # covered by the Linux job. PYTHONUTF8 is deliberately not set here: the suites must
+    # run against the real cp1252 default.
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            service/requirements-dev.lock
+            requirements-pipeline.lock
+
+      - name: Install (from the locks, never from floors)
+        # bash, so that any failing command fails the step (pwsh reports only the last one)
+        shell: bash
+        run: |
+          pip install -r service/requirements-dev.lock -r requirements-pipeline.lock
+          pip install --no-deps -e service
+          pip check
+
+      - name: Service tests
+        working-directory: service
+        run: pytest -q
+
+      - name: Legacy pipeline tests
+        if: ${{ !cancelled() }}
+        run: pytest src/tests -q

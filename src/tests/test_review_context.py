@@ -200,7 +200,8 @@ class TestServer:
         srv, _ = server
         status, out = call(srv, "POST", "/book-lighton/api/decisions", json.dumps(body))
         assert status == 400 and why in json.loads(out)["error"]
-        assert json.loads((book / "context_decisions.json").read_text()) == {"p001w001": "reject"}
+        saved = (book / "context_decisions.json").read_text(encoding="utf-8")
+        assert json.loads(saved) == {"p001w001": "reject"}
 
     def test_refuses_another_origin_and_another_host(self, server):
         srv, _ = server

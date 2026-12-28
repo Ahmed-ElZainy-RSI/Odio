@@ -107,7 +107,7 @@ class TestAlignPage:
 def test_find_pages_only_matches_pnnn_json(tmp_path):
     write_page(tmp_path, 1, [make_token("p001w000", "a")])
     write_page(tmp_path, 2, [make_token("p002w000", "b")])
-    (tmp_path / "notes.txt").write_text("not a page")
+    (tmp_path / "notes.txt").write_text("not a page", encoding="utf-8")
     pages = find_pages(tmp_path)
     assert set(pages.keys()) == {1, 2}
 

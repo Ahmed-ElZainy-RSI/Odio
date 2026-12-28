@@ -25,10 +25,10 @@ async def demo():
 def write(report, output):
     output.mkdir(parents=True, exist_ok=True)
     data = json.dumps(report, indent=2)
-    (output / "report.json").write_text(data)
-    template = Path(__file__).with_name("dashboard.html").read_text()
+    (output / "report.json").write_text(data, encoding="utf-8")
+    template = Path(__file__).with_name("dashboard.html").read_text(encoding="utf-8")
     (output / "index.html").write_text(
-        template.replace("/*REPORT*/null", data.replace("<", "\\u003c"))
+        template.replace("/*REPORT*/null", data.replace("<", "\\u003c")), encoding="utf-8"
     )
 
 
