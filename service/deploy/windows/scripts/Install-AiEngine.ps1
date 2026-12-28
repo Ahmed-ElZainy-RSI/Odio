@@ -110,17 +110,18 @@ function Assert-RealFolder([string]$Path) {
     $attributes = Get-PathAttributes $Path
     if ($null -eq $attributes) { return }
     if (($attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
-        throw "$Path is a link or junction; it must be a real folder. Remove the link (cmd /c rmdir `"$Path`"), check what it pointed at, then run this again."
+        throw "$Path is a link or junction; it must be a real folder. Remove the link itself (never its contents), check what it pointed at, then run this again."
     }
     if (($attributes -band [IO.FileAttributes]::Directory) -eq 0) {
         throw "$Path is a file; it must be a folder. Move it away, then run this again."
     }
 }
 
-# Removes the link itself, never what it points at.
+# Removes the link itself, never what it points at: a non-recursive delete of a junction or
+# directory symlink removes only the reparse point. No path ever goes through cmd.exe.
 function Remove-Link([string]$Path) {
     if (([IO.File]::GetAttributes($Path) -band [IO.FileAttributes]::Directory) -ne 0) {
-        Invoke-Native "Removing the link $Path" 'cmd.exe' @('/c', 'rmdir', $Path)
+        [IO.Directory]::Delete($Path, $false)
     }
     else {
         [IO.File]::Delete($Path)
@@ -419,6 +420,48 @@ function Test-NoDotEnvInside([string]$Root) {
 
 # --- ownership and permissions -----------------------------------------------
 
+# Processes running as the service account (they could write into state\ and logs\).
+function Get-AccountProcesses($AccountSid) {
+    foreach ($process in @(Get-CimInstance Win32_Process)) {
+        $owner = Invoke-CimMethod -InputObject $process -MethodName GetOwnerSid -ErrorAction SilentlyContinue
+        if ($null -ne $owner -and $owner.ReturnValue -eq 0 -and $owner.Sid -eq $AccountSid.Value) { $process }
+    }
+}
+
+# Stops the service and waits until nothing runs as its account, so nothing can change the
+# folders while they are checked. It stays stopped until the install starts it at the end.
+function Stop-EngineProcesses($AccountSid) {
+    $running = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
+    if ($null -ne $running -and $running.Status -ne 'Stopped') {
+        Write-Host "Stopping the $ServiceName service."
+        Stop-Service -Name $ServiceName
+    }
+    $left = @()
+    for ($attempt = 0; $attempt -lt 60; $attempt++) {
+        $left = @(Get-AccountProcesses $AccountSid)
+        if ($left.Count -eq 0) { return }
+        Start-Sleep -Seconds 5
+    }
+    throw "Processes still run as the service account (process id $(@($left | ForEach-Object { $_.ProcessId }) -join ', ')). Stop them, then run this again."
+}
+
+# The install folder is adopted only if this script locked it (-Prepare or an earlier
+# install), or if it is empty, or if it holds nothing but services\host.toml (written by
+# hand before -Prepare existed). Anything else may hold planted files: refused.
+function Test-AdoptableRoot([string]$Root) {
+    if (-not (Test-PathExists $Root) -or (Test-Locked $Root)) { return }
+    $entries = @((New-Object IO.DirectoryInfo($Root)).GetFileSystemInfos())
+    if ($entries.Count -eq 0) { return }
+    $real = { param($Item) ($Item.Attributes -band [IO.FileAttributes]::ReparsePoint) -eq 0 }
+    if ($entries.Count -eq 1 -and $entries[0].Name -eq 'services' -and $entries[0] -is [IO.DirectoryInfo] -and (& $real $entries[0])) {
+        $inner = @($entries[0].GetFileSystemInfos())
+        if ($inner.Count -eq 1 -and $inner[0].Name -eq 'host.toml' -and $inner[0] -isnot [IO.DirectoryInfo] -and (& $real $inner[0])) { return }
+    }
+    throw ("$Root already exists, is not empty and was not locked by this script, so it may hold " +
+        'planted files. Check what it holds and delete it (or pick a new folder), run ' +
+        'Install-AiEngine.ps1 -Prepare -Root <folder>, then run this again.')
+}
+
 # Every folder of the layout, parents first. `Versions` are python\<v> and releases\<v>.
 function Get-LayoutFolders([string]$Root, [string[]]$Versioned = @()) {
     $folders = @($Root)
@@ -494,7 +537,8 @@ function Test-TrustedOwnerSafely([string]$Path) {
     catch { return $false }
 }
 
-# The code folders (python, releases, models, and every python\<v> and releases\<v>) that
+# The code folders (python, releases, models, services\ai-engine, and every python\<v> and
+# releases\<v>) that
 # must be deleted rather than reused. Decided BEFORE anything changes an owner or a
 # permission, because Lock-Root makes Administrators the owner of everything:
 #   - the root was not locked before this run (others could write in it): all of them;
@@ -506,14 +550,14 @@ function Get-UntrustedCodeFolders([string]$Root) {
     $locked = $false
     try { $locked = Test-Locked $Root }
     catch { $locked = $false }
-    foreach ($name in @('python', 'releases', 'models')) {
+    foreach ($name in @('python', 'releases', 'models', 'services\ai-engine')) {
         $folder = Join-Path $Root $name
         if (-not (Test-PathExists $folder) -or (Test-ReparsePoint $folder)) { continue }
         if (-not $locked -or -not (Test-TrustedOwnerSafely $folder)) {
             $untrusted += $folder
             continue
         }
-        if ($name -eq 'models') { continue }
+        if ($name -eq 'models' -or $name -eq 'services\ai-engine') { continue }
         try { $children = @((New-Object IO.DirectoryInfo($folder)).GetFileSystemInfos()) }
         catch {
             $untrusted += $folder
@@ -527,48 +571,72 @@ function Get-UntrustedCodeFolders([string]$Root) {
     return $untrusted
 }
 
-# Takes the root back before anything in it is trusted: refuses a root that someone else
-# owns, makes Administrators the owner of everything in it, removes links, replaces the
-# permissions top-down, and deletes the code folders found untrusted beforehand. icacls /L
-# acts on a link itself, never on its target. The untrusted folders are deleted even when
-# an earlier step fails, so that a failed run cannot leave planted code owned by
-# Administrators for the next run to trust.
-function Lock-Root([string]$Root, [string[]]$Layout, $AccountSid, [string[]]$Untrusted) {
-    $failures = @()
-    if (Test-PathExists $Root) {
-        Assert-RealFolder $Root
-        if (-not (Test-TrustedOwner $Root)) {
-            throw ("$Root is owned by $(Get-AccountName (Get-OwnerSid $Root)), not by Administrators or SYSTEM. " +
-                'Someone else made it: check what it holds, delete it, then run this again.')
-        }
-        try { Invoke-Native "Taking ownership of $Root" 'icacls.exe' @($Root, '/setowner', '*S-1-5-32-544', '/T', '/C', '/L', '/Q') }
-        catch { $failures += $_.Exception.Message }
-    }
-    else {
-        # Created closed: there is no moment at which other users may add to it.
-        [void][IO.Directory]::CreateDirectory($Root, (New-FolderSecurity $AccountSid 'ReadAndExecute'))
-    }
-    Repair-CurrentJunction $Root
-    $layoutLinks = @(Remove-StrayLinks $Root $Layout)
-    if ($layoutLinks.Count -ne 0) {
-        # Permissions set on the root would be propagated through the link: not now.
-        $failures += "$($layoutLinks[0]) is a link or junction; it must be a real folder. Remove the link (cmd /c rmdir `"$($layoutLinks[0])`"), check what it pointed at, then run this again."
-    }
-    else {
-        try {
-            Set-FolderAcl $Root $AccountSid 'ReadAndExecute'
-            foreach ($child in @((New-Object IO.DirectoryInfo($Root)).GetFileSystemInfos())) {
-                if (($child.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { continue }
-                Invoke-Native "Resetting the permissions under $($child.FullName)" 'icacls.exe' @($child.FullName, '/reset', '/T', '/C', '/L', '/Q')
-            }
-        }
-        catch { $failures += $_.Exception.Message }
-    }
+function Remove-UntrustedFolders([string[]]$Untrusted, [bool]$Strict) {
+    $failed = @()
     foreach ($folder in $Untrusted) {
         if (-not (Test-PathExists $folder) -or (Test-ReparsePoint $folder)) { continue }
         Write-Warning "Deleting $folder : it was not made by this installer (its owner, or the install folder's permissions, were not Administrators' own)."
-        Remove-Folder $folder
+        try { Remove-Folder $folder }
+        catch {
+            if ($Strict) { throw }
+            $failed += $folder
+        }
     }
+    return $failed
+}
+
+# Takes the root back before anything in it is trusted, in this order:
+#   1. refuse a root that someone else owns;
+#   2. remove every link under it (a layout folder that is a link stops the install) and
+#      delete the code folders found untrusted beforehand. This comes first because
+#      `icacls /T` recurses THROUGH junctions even with /L (/L only stops it acting on the
+#      target as an object), and an inheritable permission set on a folder could reach
+#      through one too;
+#   3. take the service account's write access to state\ and logs\ai-engine away (no
+#      process runs as it: Stop-EngineProcesses), and look for links once more;
+#   4. make Administrators the owner of everything, replace the permissions top-down;
+#   5. delete what step 2 could not, now that Administrators own it.
+# Planted code is deleted in the same run even if a later step fails, so a failed run
+# cannot leave it owned by Administrators for the next run to trust.
+function Lock-Root([string]$Root, [string[]]$Layout, $AccountSid, [string[]]$Untrusted) {
+    if (-not (Test-PathExists $Root)) {
+        # Created closed: there is no moment at which other users may add to it.
+        [void][IO.Directory]::CreateDirectory($Root, (New-FolderSecurity $AccountSid 'ReadAndExecute'))
+        return
+    }
+    Assert-RealFolder $Root
+    if (-not (Test-TrustedOwner $Root)) {
+        throw ("$Root is owned by $(Get-AccountName (Get-OwnerSid $Root)), not by Administrators or SYSTEM. " +
+            'Someone else made it: check what it holds, delete it, then run this again.')
+    }
+    Repair-CurrentJunction $Root
+    $layoutLinks = @(Remove-StrayLinks $Root $Layout)
+    $remaining = @(Remove-UntrustedFolders $Untrusted $false)
+    if ($layoutLinks.Count -ne 0) {
+        # Nothing below may change an owner or a permission while a link is there.
+        if ($remaining.Count -ne 0) { [void](Remove-UntrustedFolders $remaining $true) }
+        throw "$($layoutLinks[0]) is a link or junction; it must be a real folder. Remove the link itself (never its contents), check what it pointed at, then run this again."
+    }
+
+    $failures = @()
+    try {
+        if ($null -ne $AccountSid) {
+            foreach ($writable in @((Join-Path $Root 'state'), (Join-Path $Root 'logs\ai-engine'))) {
+                if (-not (Test-PathExists $writable) -or (Test-ReparsePoint $writable)) { continue }
+                Invoke-Native "Removing the service account's access to $writable" 'icacls.exe' @($writable, '/remove:g', "*$($AccountSid.Value)", '/C', '/L', '/Q')
+            }
+        }
+        $layoutLinks = @(Remove-StrayLinks $Root $Layout)
+        if ($layoutLinks.Count -ne 0) { Assert-RealFolder $layoutLinks[0] }
+        Invoke-Native "Taking ownership of $Root" 'icacls.exe' @($Root, '/setowner', '*S-1-5-32-544', '/T', '/C', '/L', '/Q')
+        Set-FolderAcl $Root $AccountSid 'ReadAndExecute'
+        foreach ($child in @((New-Object IO.DirectoryInfo($Root)).GetFileSystemInfos())) {
+            if (($child.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { continue }
+            Invoke-Native "Resetting the permissions under $($child.FullName)" 'icacls.exe' @($child.FullName, '/reset', '/T', '/C', '/L', '/Q')
+        }
+    }
+    catch { $failures += $_.Exception.Message }
+    [void](Remove-UntrustedFolders $remaining $true)
     if ($failures.Count -ne 0) { throw $failures[0] }
 }
 
@@ -579,6 +647,11 @@ function New-Layout([string]$Root, $AccountSid, [string[]]$Layout, [string[]]$Ve
         if ($Versioned -notcontains $folder) { [void][IO.Directory]::CreateDirectory($folder) }
     }
     # The service reads its code and its settings, and writes only its state and its logs.
+    # Those two get an inheritable Modify grant: look for links in them once more first.
+    foreach ($writable in @((Join-Path $Root 'state'), (Join-Path $Root 'logs\ai-engine'))) {
+        $layoutLinks = @(Remove-StrayLinks $writable $Layout)
+        if ($layoutLinks.Count -ne 0) { Assert-RealFolder $layoutLinks[0] }
+    }
     Set-FolderAcl $Root $AccountSid 'ReadAndExecute'
     Set-FolderAcl (Join-Path $Root 'services') $AccountSid 'ReadAndExecute'
     Set-FolderAcl (Join-Path $Root 'services\ai-engine') $AccountSid 'ReadAndExecute'
@@ -739,6 +812,16 @@ function Install-Service([string]$Root, [string]$Release, [string]$HostToml, $Se
     $folder = Join-Path $Root "services\$ServiceName"
     $xml = Join-Path $folder "$ServiceName.xml"
     $before = if (Test-Path -LiteralPath $xml) { (Get-FileHash -LiteralPath $xml).Hash } else { '' }
+    # The wrapper runs as a service: next to it, a file such as ai-engine.exe.config or a DLL
+    # would be loaded too. Only the wrapper and its XML stay (both are written again below);
+    # WinSW writes its own logs to logs\ai-engine.
+    $keep = @("$ServiceName.exe", "$ServiceName.xml")
+    foreach ($item in @((New-Object IO.DirectoryInfo($folder)).GetFileSystemInfos())) {
+        if ($keep -notcontains $item.Name -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 -or $item -is [IO.DirectoryInfo]) {
+            Write-Warning "Removing $($item.FullName): only the service wrapper and its XML belong there."
+            Remove-Folder $item.FullName
+        }
+    }
     # The folder was closed to other users before this: the XML holds every secret.
     Invoke-Native 'Rendering the service XML' (Join-Path $Release 'venv\Scripts\python.exe') @(
         '-I', (Join-Path $Release 'deploy\render_service.py'), '--host-config', $HostToml, '--out', $folder)
@@ -802,11 +885,7 @@ function Invoke-Prepare([string]$Path) {
     if (Test-PathExists (Join-Path $services $ServiceName)) {
         throw "$prepareRoot is already installed. Edit $services\host.toml and run the install again instead."
     }
-    # A root this script did not lock may hold anything: it is not adopted.
-    if ((Test-PathExists $prepareRoot) -and -not (Test-Locked $prepareRoot) -and
-        @((New-Object IO.DirectoryInfo($prepareRoot)).GetFileSystemInfos()).Count -ne 0) {
-        throw "$prepareRoot already exists, is not empty and was not locked by this script. Check what it holds, delete it (or pick another folder), then run this again."
-    }
+    Test-AdoptableRoot $prepareRoot
     $untrusted = @(Get-UntrustedCodeFolders $prepareRoot)
     Write-Step "Locking $prepareRoot"
     Lock-Root $prepareRoot (Get-LayoutFolders $prepareRoot) $null $untrusted
@@ -874,6 +953,10 @@ try {
     Test-ExistingService $service $installRoot $release $accountSid
     Test-PortFree $service
     Test-NoDotEnvAbove $installRoot
+    Test-AdoptableRoot $installRoot
+
+    Write-Step 'Stopping the engine'
+    Stop-EngineProcesses $accountSid
 
     Write-Step "Ownership and permissions of $installRoot"
     # Decided before Lock-Root makes Administrators the owner of everything.
@@ -884,12 +967,6 @@ try {
     $hostToml = Install-HostConfig $configPath $installRoot
 
     Write-Step "Python $pythonVersion"
-    # Its venv is rebuilt and its files checked: nothing may be in use.
-    $running = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
-    if ($null -ne $running -and $running.Status -ne 'Stopped') {
-        Write-Host "Stopping the $ServiceName service."
-        Stop-Service -Name $ServiceName
-    }
     Install-Python $archive $check $python
 
     Write-Step "Release $($manifest.Version)"

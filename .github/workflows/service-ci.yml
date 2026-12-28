@@ -243,17 +243,24 @@ jobs:
           Assert-Locked (Join-Path $root 'services')
 
           Write-Host '-- a stray junction inside is removed, its target left alone'
-          cmd /c mklink /J (Join-Path $root 'services\stray') $outside | Out-Host
+          New-Item -ItemType Junction -Path (Join-Path $root 'services\stray') -Value $outside | Out-Null
           Invoke-Prepare $root 0
           if (Test-Path -LiteralPath (Join-Path $root 'services\stray')) { throw 'the stray junction is still there' }
           Assert-OutsideUntouched
           Assert-Locked (Join-Path $root 'services')
 
+          Write-Host '-- a junction named with & and % is removed as a link, never through cmd.exe'
+          $odd = Join-Path $root 'services\odd & name %PATH%'
+          New-Item -ItemType Junction -Path $odd -Value $outside | Out-Null
+          Invoke-Prepare $root 0
+          if (Test-Path -LiteralPath $odd) { throw 'the junction with & and % in its name is still there' }
+          Assert-OutsideUntouched
+
           Write-Host '-- a layout folder that is a junction stops it'
-          cmd /c mklink /J (Join-Path $root 'logs') $outside | Out-Host
+          New-Item -ItemType Junction -Path (Join-Path $root 'logs') -Value $outside | Out-Null
           Invoke-Prepare $root 1
           Assert-OutsideUntouched
-          cmd /c rmdir (Join-Path $root 'logs')
+          [IO.Directory]::Delete((Join-Path $root 'logs'), $false)
 
           Write-Host '-- a root that someone else owns is refused'
           $foreign = Join-Path $base 'foreign'
