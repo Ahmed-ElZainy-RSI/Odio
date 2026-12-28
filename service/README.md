@@ -124,7 +124,7 @@ docker build -f service/Dockerfile -t ai-engine:dev .
 docker compose -f service/docker-compose.yml up
 ```
 
-See [docs/08-operations.md](docs/08-operations.md#running-it) for what to scale.
+See [docs/08-operations.md](docs/08-operations.md#running-it) for what to scale. To deploy on Windows Server, follow [docs/09-windows-deployment.md](docs/09-windows-deployment.md).
 
 ## The invariant this service exists to satisfy
 

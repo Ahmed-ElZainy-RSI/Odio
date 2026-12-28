@@ -14,6 +14,7 @@ requirements extraction, the architecture options, the decision records — see
 | [06-extending.md](06-extending.md) | **You are implementing the next piece.** Start here. |
 | [07-status-and-roadmap.md](07-status-and-roadmap.md) | You want to know what is done and what is next |
 | [08-operations.md](08-operations.md) | Something is wrong in a deployed environment |
+| [09-windows-deployment.md](09-windows-deployment.md) | Deploying or updating the engine on Windows Server |
 
 ## The short version
 
