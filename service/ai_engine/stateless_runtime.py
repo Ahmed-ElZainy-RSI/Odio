@@ -254,7 +254,15 @@ class StatelessEngine:
         evicted = await self.store.evict_closed(
             retain_seconds=self.settings.stateless_retain_seconds,
             max_jobs=self.settings.stateless_max_retained_jobs,
+            max_attempts=self.settings.callback_max_attempts,
         )
+        if evicted.parked:
+            # The Backend never acknowledged these, and nothing here remembers them now.
+            log.error("stateless.parked_evicted", job_ids=[str(key) for key in evicted.parked])
+        # A forgotten job is invisible to reconciliation, so this is its last cleanup.
+        assert self.context.uploads is not None  # the stateless role requires V2
+        for job_id in evicted:
+            await self.context.uploads.discard_local_files(job_id)
         job_ids = [str(job_id) for job_id in evicted]
         await self._usage.forget(job_ids)
         await self._verdicts.forget(job_ids)

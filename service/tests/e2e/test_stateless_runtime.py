@@ -12,7 +12,9 @@ from pathlib import Path
 from uuid import uuid4
 
 import httpx
+import pytest
 
+from ai_engine import stateless_runtime
 from ai_engine.adapters.ai.tts import SyntheticTts
 from ai_engine.config.settings import Settings
 from ai_engine.domain.evidence import Evidence
@@ -190,6 +192,44 @@ async def test_a_failed_housekeeping_pass_is_retried(tmp_path: Path) -> None:
         engine.store.evict_closed = broken
         await until(lambda: len(calls) >= 2)
         assert not task.done()
+
+
+@pytest.mark.parametrize("status", [200, 400], ids=["delivered", "parked"])
+async def test_housekeeping_removes_an_evicted_jobs_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, status: int
+) -> None:
+    fake = FakeBackend()
+    logged: list[tuple] = []
+    monkeypatch.setattr(
+        stateless_runtime.log, "error", lambda event, **fields: logged.append((event, fields))
+    )
+
+    def backend(request: httpx.Request) -> httpx.Response:
+        if request.method == "PATCH" and status != 200:
+            fake(request)
+            return httpx.Response(status)  # rejected for good: the callback is parked
+        return fake(request)
+
+    async with serving(tmp_path, backend, reconcile_interval_seconds=1) as (engine, api, _):
+        job_id = await post_page(api)
+        await until(lambda: fake.patches)
+        async with asyncio.timeout(10):
+            while await engine.store.pending_callbacks():
+                await asyncio.sleep(0.05)
+        # The V2 adapter's layout. Written again, as if removal had failed at delivery.
+        scratch = engine.settings.scratch_dir
+        spool = scratch / "pending-v2" / job_id
+        spool.mkdir(parents=True, exist_ok=True)
+        (spool / "progress.json").write_text("{}", encoding="utf-8")
+        (scratch / job_id).mkdir(exist_ok=True)
+        (scratch / job_id / "source.bin").write_bytes(b"x")
+
+        engine.settings.stateless_retain_seconds = 0
+        await until(lambda: not spool.exists() and not (scratch / job_id).exists())
+        assert await engine.store.retained_jobs() == 0
+
+    parked = [fields for event, fields in logged if event == "stateless.parked_evicted"]
+    assert parked == ([] if status == 200 else [{"job_ids": [job_id]}])
 
 
 def engine_metrics(engine: StatelessEngine) -> str:

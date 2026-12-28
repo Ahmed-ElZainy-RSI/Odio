@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
+import pytest
+
 from ai_engine.adapters.backend.v2 import failure_action
 from ai_engine.adapters.persistence.memory import InMemoryJobStore
 from ai_engine.adapters.persistence.usage_store import InMemoryUsageSink
@@ -74,7 +76,7 @@ async def test_a_superseded_callback_also_closes_a_job() -> None:
     assert await store.evict_closed(retain_seconds=0, max_jobs=100) == [job_id]
 
 
-async def test_never_evicts_open_or_parked_jobs() -> None:
+async def test_never_evicts_open_jobs_or_parked_ones_inside_the_window() -> None:
     store = InMemoryJobStore()
     parked = await accept(store)
     record_id = await finish(store, parked, JobState.FAILED)
@@ -85,14 +87,54 @@ async def test_never_evicts_open_or_parked_jobs() -> None:
     await store.set_job_state(silent, JobState.COMPLETED)
     running = await accept(store)
     await store.claim_job("worker")
+    # Terminal but unsent: a pending callback keeps a job even beside a parked one.
+    both = await accept(store)
+    await store.mark_callback_failed(await finish(store, both, JobState.FAILED), "x", park_at=1)
+    await store.enqueue_callback(CallbackEnvelope(both, CallbackKind.METADATA, pages_count=1))
+
     queued = await accept(store)
 
-    assert await store.evict_closed(retain_seconds=0, max_jobs=100) == []
-    assert await store.evict_closed(retain_seconds=0, max_jobs=1) == []
-    assert await store.retained_jobs() == 5
+    later = datetime.now(UTC) + timedelta(seconds=59)
+    assert await store.evict_closed(retain_seconds=60, max_jobs=1, now=later) == []
+    assert await store.retained_jobs() == 6
     assert await store.queued_count() == 1
     assert (await store.get(running)).state is JobState.RUNNING
     assert (await store.get(queued)).state is JobState.QUEUED
+
+
+async def park(store: InMemoryJobStore, *, exhausted: bool = False) -> UUID:
+    """A failed job whose callback will never be sent: rejected, or out of attempts."""
+    job_id = await accept(store)
+    record_id = await finish(store, job_id, JobState.FAILED)
+    for _ in range(3 if exhausted else 1):
+        await store.mark_callback_failed(record_id, "x", park_at=0 if exhausted else 3)
+    return job_id
+
+
+@pytest.mark.parametrize("exhausted", [False, True], ids=["rejected", "out-of-attempts"])
+async def test_parked_jobs_are_evicted_after_the_retention_window(exhausted: bool) -> None:
+    store = InMemoryJobStore()
+    job_id = await park(store, exhausted=exhausted)
+    updated = (await store.get(job_id)).updated_at
+
+    async def evict(age: int):
+        now = updated + timedelta(seconds=age)
+        return await store.evict_closed(retain_seconds=60, max_jobs=100, max_attempts=3, now=now)
+
+    assert await evict(59) == []
+    evicted = await evict(61)
+    assert evicted == [job_id] and evicted.parked == [job_id]
+    assert await store.get(job_id) is None
+    assert await store.outbox_records() == [] and store._outbox_keys == {}
+
+
+async def test_parked_jobs_survive_the_cap() -> None:
+    store = InMemoryJobStore()
+    parked = [await park(store) for _ in range(3)]
+    delivered = await run_one_job_to_delivered(store)
+    evicted = await store.evict_closed(retain_seconds=10**9, max_jobs=1)
+    assert evicted == [delivered] and evicted.parked == []
+    assert [await store.get(job_id) is not None for job_id in parked] == [True] * 3
 
 
 async def test_cap_evicts_the_oldest_closed_jobs_first() -> None:
@@ -116,6 +158,8 @@ async def test_memory_stays_bounded_over_many_jobs() -> None:
     await store.evict_closed(retain_seconds=0, max_jobs=200)
     assert await store.retained_jobs() <= 200
     assert len(await store.outbox_records()) <= 200
+    for index in (store._history, store._pages, store._artifacts, store._outbox_keys):
+        assert len(index) <= 200
 
 
 async def test_forget_drops_usage_and_verdicts_of_evicted_jobs() -> None:

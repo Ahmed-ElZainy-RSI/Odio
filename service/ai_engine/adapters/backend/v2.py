@@ -449,6 +449,13 @@ class BackendV2:
             # Reconciliation retries cleanup. Never replay a persisted delivery for cleanup.
             log.warning("outbox.cleanup_deferred", job_id=str(job_id), error=type(exc).__name__)
 
+    async def discard_local_files(self, job_id: UUID) -> None:
+        """For a job the store has forgotten, which ``release_local_files`` cannot check."""
+        try:
+            await asyncio.to_thread(self._remove_files, job_id)
+        except Exception as exc:
+            log.warning("outbox.cleanup_failed", job_id=str(job_id), error=type(exc).__name__)
+
     def _local_jobs(self) -> Iterator[UUID]:
         for root in (self.scratch, self.spool):
             if not root.is_dir() or root.is_symlink():

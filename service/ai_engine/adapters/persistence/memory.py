@@ -35,6 +35,14 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
+class Evicted(list[UUID]):
+    """The ids one eviction pass forgot; ``parked`` names those with an unsent callback."""
+
+    def __init__(self, job_ids: list[UUID], parked: list[UUID]) -> None:
+        super().__init__(job_ids)
+        self.parked = parked
+
+
 class InMemoryJobStore:
     """Non-durable JobStore. Local development and tests only."""
 
@@ -104,35 +112,49 @@ class InMemoryJobStore:
         return len(self._jobs)
 
     async def evict_closed(
-        self, *, retain_seconds: float, max_jobs: int, now: datetime | None = None
-    ) -> list[UUID]:
-        """Forget closed jobs: those past the window, then the oldest while over the cap.
+        self,
+        *,
+        retain_seconds: float,
+        max_jobs: int,
+        max_attempts: int | None = None,
+        now: datetime | None = None,
+    ) -> Evicted:
+        """Forget finished jobs: those past the window, then the oldest while over the cap.
 
-        A job is closed once it is terminal and every one of its callbacks (at least one)
-        is delivered or superseded. Open jobs stay, even if that leaves more than
-        ``max_jobs``. Returns the forgotten ids.
+        Only a terminal job with at least one callback and none still to be sent qualifies.
+        It is closed when every callback is delivered or superseded, and parked when one
+        was rejected or ran out of ``max_attempts``: nothing will send that one, so the
+        job is dropped too, but only by age, never to meet ``max_jobs``. Open jobs stay,
+        even if that leaves more than ``max_jobs``.
         """
         async with self._lock:
             now = now or _now()
-            reported, unsent = set(), set()
+            reported, pending, parked = set(), set(), set()
             for row in self._outbox.values():
-                reported.add(row.envelope.job_id)
-                if not row.closed:
-                    unsent.add(row.envelope.job_id)
-            closed = sorted(
+                job_id = row.envelope.job_id
+                reported.add(job_id)
+                if row.closed:
+                    continue
+                exhausted = max_attempts is not None and row.attempt >= max_attempts
+                (parked if row.parked or exhausted else pending).add(job_id)
+
+            def expired(job: Job) -> bool:
+                return (now - (job.updated_at or now)).total_seconds() >= retain_seconds
+
+            done = sorted(
                 (
                     job
                     for job_id, job in self._jobs.items()
-                    if job.state.is_terminal and job_id in reported and job_id not in unsent
+                    if job.state.is_terminal and job_id in reported and job_id not in pending
                 ),
                 key=lambda job: job.updated_at or now,
             )
+            stuck = [job.job_id for job in done if job.job_id in parked and expired(job)]
+            closed = [job for job in done if job.job_id not in parked]
             # Oldest first, so the expired jobs lead and the cap continues where they end.
-            expired = sum(
-                (now - (job.updated_at or now)).total_seconds() >= retain_seconds for job in closed
-            )
-            count = max(expired, min(len(closed), len(self._jobs) - max_jobs))
-            evicted = [job.job_id for job in closed[:count]]
+            over_cap = len(self._jobs) - len(stuck) - max_jobs
+            count = max(sum(map(expired, closed)), min(len(closed), over_cap))
+            evicted = Evicted([job.job_id for job in closed[:count]] + stuck, stuck)
             self._drop(set(evicted))
             return evicted
 
