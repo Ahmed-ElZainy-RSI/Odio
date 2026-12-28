@@ -8,8 +8,11 @@
 FROM python:3.11-slim-bookworm
 
 ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONUNBUFFERED=1
-COPY requirements-dev.lock /tmp/constraints.txt
-RUN pip install -c /tmp/constraints.txt fastapi uvicorn python-multipart
+COPY requirements-dev.lock /tmp/requirements-dev.lock
+# The lock's hashes are dropped for this never-deployed image: as constraints they would put
+# pip in hash-checking mode, which refuses the unpinned names below.
+RUN sed -e '/--hash=/d' -e 's/ *\\$//' /tmp/requirements-dev.lock > /tmp/constraints.txt \
+    && pip install -c /tmp/constraints.txt fastapi uvicorn python-multipart
 
 WORKDIR /opt/fake
 COPY devtools/fake_backend_server.py ./devtools/

@@ -22,7 +22,10 @@ check=0
 out_dir="$root"
 if (( check )); then out_dir="$(mktemp -d)"; mkdir -p "$out_dir/service"; fi
 
-opts=(--python-version 3.11 --universal --no-header --no-annotate --quiet)
+# --generate-hashes: pip verifies every download against the lock (hash-checking mode). All
+# three are hashed because CI installs the dev and pipeline locks in one command, and in
+# that mode one hash anywhere requires them everywhere.
+opts=(--python-version 3.11 --universal --no-header --no-annotate --generate-hashes --quiet)
 
 compile() {  # compile <source> <lock path relative to root> [extra ...]
   local src="$1" lock="$2"; shift 2

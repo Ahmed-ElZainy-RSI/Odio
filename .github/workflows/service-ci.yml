@@ -203,14 +203,16 @@ jobs:
       - name: Install (from the lock)
         run: |
           pip install -r service/requirements.lock
-          pip install --no-deps -e service
+          pip install --no-deps --no-build-isolation -e service
           pip check
 
       - name: Build the wheelhouse
-        # On Windows, so that the lock's environment markers resolve for the server.
+        # On Windows, so that the lock's environment markers resolve for the server. Every
+        # download is checked against the lock's hashes, and our own wheel is built with
+        # the setuptools installed from the lock, not one fetched for the build.
         run: |
-          pip download -r service/requirements.lock --only-binary=:all: -d wheels
-          pip wheel --no-deps service -w wheels
+          pip download --require-hashes --only-binary=:all: -r service/requirements.lock -d wheels
+          pip wheel --no-deps --no-build-isolation service -w wheels
 
       - name: Download WinSW and check it
         run: |
