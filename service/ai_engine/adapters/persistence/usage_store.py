@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -44,6 +44,14 @@ class InMemoryUsageSink:
 
     async def records(self, *, job_id: str | None = None) -> list[UsageRecord]:
         return [r for j, _t, r in self._rows if job_id is None or j == job_id]
+
+    async def forget(self, job_ids: Collection[str]) -> int:
+        """Drop the rows of these jobs. Returns how many."""
+        gone = set(job_ids)
+        kept = [row for row in self._rows if row[0] not in gone]
+        dropped = len(self._rows) - len(kept)
+        self._rows = kept
+        return dropped
 
 
 class SqlUsageSink:

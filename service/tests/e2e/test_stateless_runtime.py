@@ -15,6 +15,8 @@ import httpx
 
 from ai_engine.adapters.ai.tts import SyntheticTts
 from ai_engine.config.settings import Settings
+from ai_engine.domain.evidence import Evidence
+from ai_engine.domain.usage import UsageRecord
 from ai_engine.observability.metrics import Metrics
 from ai_engine.stateless_runtime import StatelessEngine
 from tests.e2e.test_job_a_end_to_end import BACKEND, make_settings
@@ -45,12 +47,12 @@ async def until(condition: Callable[[], object], seconds: float = 10) -> None:
 
 @asynccontextmanager
 async def serving(
-    tmp_path: Path, backend: Callable, ocr: Ocr | None = None
+    tmp_path: Path, backend: Callable, ocr: Ocr | None = None, **overrides: object
 ) -> AsyncIterator[tuple]:
     """The engine on an ephemeral loopback socket, stopped and awaited on the way out."""
     async with httpx.AsyncClient(transport=httpx.MockTransport(backend)) as client:
         engine = StatelessEngine(
-            stateless_settings(tmp_path),
+            stateless_settings(tmp_path, **overrides),
             http_client=client,
             metrics=Metrics(),
             ocr=ocr or Ocr(),
@@ -153,3 +155,42 @@ async def test_stop_delivers_the_callback_of_a_job_still_running(tmp_path: Path)
             ocr.release.set()
         await asyncio.wait_for(task, 10)
         assert [patch[:2] for patch in backend.patches] == [(job_id, "completed")]
+
+
+async def test_housekeeping_forgets_finished_jobs_and_reports_the_gauges(tmp_path: Path) -> None:
+    backend = FakeBackend()
+    async with serving(tmp_path, backend, reconcile_interval_seconds=1) as (engine, api, _):
+        assert engine.app.state.gate is engine.gate
+        job_id = await post_page(api)
+        await until(lambda: backend.patches)
+        await engine.context.usage.write(
+            [UsageRecord(provider="p", model="m", operation="ocr")], job_id=job_id, tier=None
+        )
+        evidence = Evidence("t1", "a", "b", False, "REVIEW", "ensemble", "rule", "rule")
+        await engine.context.verdicts.replace_page(job_id=job_id, page=1, evidence=[evidence])
+        assert await engine.store.retained_jobs() == 1  # the default window is a day
+
+        engine.settings.stateless_retain_seconds = 0
+        async with asyncio.timeout(10):
+            while await engine.context.usage.records() or await engine.store.retained_jobs():
+                await asyncio.sleep(0.05)
+        assert await engine.context.verdicts.for_job(job_id) == []
+        await until(lambda: "ai_engine_jobs_retained 0.0" in engine_metrics(engine))
+        assert "ai_engine_jobs_queued 0.0" in engine_metrics(engine)
+
+
+async def test_a_failed_housekeeping_pass_is_retried(tmp_path: Path) -> None:
+    async with serving(tmp_path, FakeBackend(), reconcile_interval_seconds=1) as (engine, _, task):
+        calls: list[int] = []
+
+        async def broken(**kwargs: object) -> list:
+            calls.append(1)
+            raise RuntimeError("boom")
+
+        engine.store.evict_closed = broken
+        await until(lambda: len(calls) >= 2)
+        assert not task.done()
+
+
+def engine_metrics(engine: StatelessEngine) -> str:
+    return engine.app.state.metrics.render()[0].decode()

@@ -136,6 +136,8 @@ these exact names.
 | `ai_engine_inference_calls_total` | counter | `provider`, `model`, `stage` | **Cost.** The only cost visibility that will exist — nothing counts paid calls today. |
 | `ai_engine_external_call_duration_seconds` | histogram | `target` ∈ `backend`\|`s3`\|`keycloak`, `operation` | Is the Backend slow? |
 | `ai_engine_callback_attempts_total` | counter | `endpoint`, `outcome` | Are callbacks landing? |
+| `ai_engine_jobs_queued` | gauge | — | Is the stateless engine's queue close to its limit? |
+| `ai_engine_jobs_retained` | gauge | — | Is the stateless engine's memory bounded? |
 | `ai_engine_outbox_pending` | gauge | — | **Is the Backend being stranded right now?** |
 | `ai_engine_token_refresh_total` | counter | `outcome` | Is single-flight working? A rate ≫ 1 per 270 s per replica means it is not. |
 | `ai_engine_alignment_anchor_ratio` | histogram | `align_method`, `tts_model` | **Timing quality.** Corpus baseline **0.78 measured** over 95 pages. |

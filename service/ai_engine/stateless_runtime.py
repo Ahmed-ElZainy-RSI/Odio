@@ -23,11 +23,15 @@ from ai_engine.adapters.persistence.memory import InMemoryJobStore
 from ai_engine.adapters.persistence.rate_budget import build_rate_budget
 from ai_engine.adapters.persistence.usage_store import build_usage_sink
 from ai_engine.adapters.persistence.verdict_store import build_verdict_store
+from ai_engine.api.admission import AdmissionGate
 from ai_engine.api.app import create_app
 from ai_engine.application.worker_loop import WorkerLoop
 from ai_engine.config.settings import Settings
-from ai_engine.observability.metrics import Metrics
+from ai_engine.observability.logging import get_logger
+from ai_engine.observability.metrics import JOBS_QUEUED, JOBS_RETAINED, Metrics
 from ai_engine.worker import build_worker
+
+log = get_logger(__name__)
 
 
 class UnsafeWipeError(ValueError):
@@ -144,6 +148,15 @@ class StatelessEngine:
             **build_overrides,  # type: ignore[arg-type]
         )
         self.context.drain_after_job = False
+        self.gate = AdmissionGate(
+            self.store,
+            max_queued=settings.stateless_max_queued,
+            retry_after_seconds=settings.stateless_retry_after_seconds,
+            metrics=metrics,
+        )
+        self.app.state.gate = self.gate
+        self._usage = usage
+        self._verdicts = verdicts
         self._metrics = metrics
         self._stopping = asyncio.Event()
 
@@ -152,7 +165,7 @@ class StatelessEngine:
         self._stopping.set()
 
     async def run(self, *, sockets: list[socket.socket] | None = None) -> None:
-        """Serve, work and deliver until :meth:`stop`.
+        """Serve, work, deliver and keep house until :meth:`stop`.
 
         Listens on ``sockets``, or else on the configured host and port.
         """
@@ -186,13 +199,16 @@ class StatelessEngine:
         loops = [*workers, delivery]
         serving = asyncio.create_task(server.serve(sockets=sockets))
         running = [asyncio.create_task(loop.run()) for loop in loops]
+        housekeeping = asyncio.create_task(self._housekeeping())
         stopped = asyncio.create_task(self._stopping.wait())
         try:
-            # A server or loop that ends on its own also ends the run, so nothing limps on.
-            await asyncio.wait([stopped, serving, *running], return_when=asyncio.FIRST_COMPLETED)
+            # A server or task that ends on its own also ends the run, so nothing limps on.
+            await asyncio.wait(
+                [stopped, serving, housekeeping, *running], return_when=asyncio.FIRST_COMPLETED
+            )
         finally:
             stopped.cancel()
-            await self._stop_all(server, serving, loops, running)
+            await self._stop_all(server, serving, loops, running, housekeeping)
 
     async def _stop_all(
         self,
@@ -200,8 +216,11 @@ class StatelessEngine:
         serving: asyncio.Task[None],
         loops: list[WorkerLoop],
         running: list[asyncio.Task],
+        housekeeping: asyncio.Task[None],
     ) -> None:
         """Let the workers finish their jobs, then the delivery loop, then stop the server.
+
+        Housekeeping stops just before the server.
 
         In that order: the delivery loop's last drain has to see the callbacks of the jobs
         the workers were still running. ``loops`` and ``running`` end with the delivery loop.
@@ -214,5 +233,30 @@ class StatelessEngine:
             delivery.request_stop()
             await asyncio.gather(*running)
         finally:
+            housekeeping.cancel()
+            await asyncio.wait([housekeeping])
             server.should_exit = True
             await serving
+            if not housekeeping.cancelled():
+                housekeeping.result()  # it ended by itself: raise what ended it
+
+    async def _housekeeping(self) -> None:
+        """Forget finished jobs and report the gauges, every reconcile interval."""
+        while True:
+            await asyncio.sleep(max(1, self.settings.reconcile_interval_seconds))
+            try:
+                await self._keep_house()
+            except Exception as exc:
+                # As in the worker loops: one bad pass is logged and the next one retries.
+                log.error("stateless.housekeeping_failed", exc_info=exc)
+
+    async def _keep_house(self) -> None:
+        evicted = await self.store.evict_closed(
+            retain_seconds=self.settings.stateless_retain_seconds,
+            max_jobs=self.settings.stateless_max_retained_jobs,
+        )
+        job_ids = [str(job_id) for job_id in evicted]
+        await self._usage.forget(job_ids)
+        await self._verdicts.forget(job_ids)
+        self._metrics.set(JOBS_QUEUED, await self.store.queued_count())
+        self._metrics.set(JOBS_RETAINED, await self.store.retained_jobs())

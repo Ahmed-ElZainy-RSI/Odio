@@ -72,6 +72,11 @@ class Settings(BaseSettings):
     ai_engine_port: int = 9099
     # Worker loops inside the one `stateless` process.
     stateless_workers: int = Field(default=4, ge=1, le=32)
+    # Its memory bounds: a full queue answers 429; finished jobs are forgotten.
+    stateless_max_queued: int = Field(default=100, ge=1)
+    stateless_retry_after_seconds: int = Field(default=30, ge=1)
+    stateless_retain_seconds: int = Field(default=86_400, ge=60)
+    stateless_max_retained_jobs: int = Field(default=50_000, ge=100)
     ai_engine_log_level: str = "INFO"
     ai_engine_version: str = "0.2.0"
     ai_engine_json_logs: bool = True

@@ -133,7 +133,7 @@ BACKEND_V2_DIAGNOSTICS defaults to false. Enable it on API and delivery processe
 |---|---|
 | Normal completion, EMPTY_PAGE, verified words needing review | NONE, SKIP_AUDIO, REVIEW_PAGE respectively |
 | INVALID_IMAGE_FORMAT, IMAGE_TOO_LARGE, IMAGE_CORRUPTED | CONVERT_IMAGE, RESIZE_IMAGE, REPLACE_SOURCE respectively |
-| PROVIDER_RATE_LIMITED, PROVIDER_TIMEOUT, transient PROVIDER_ERROR, RETRY_EXHAUSTED | RETRY_NEW_JOB with backoff after terminal failure |
+| PROVIDER_RATE_LIMITED, PROVIDER_TIMEOUT, transient PROVIDER_ERROR, RETRY_EXHAUSTED, ENGINE_RESTARTING | RETRY_NEW_JOB with backoff after terminal failure |
 | UPLOAD_URL_EXPIRED | Attempt renewal internally when enabled. RETRY_NEW_JOB if expiry remains terminal. |
 | UPLOAD_FILE_ID_MISMATCH, UPLOAD_ACCESS_DENIED, persistent client errors or internal errors | INVESTIGATE |
 | V2 API error before acceptance | CHECK_REQUEST or RETRY_REQUEST using the original job ID |

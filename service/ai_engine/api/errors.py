@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 from fastapi import FastAPI, Request
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
@@ -98,7 +100,11 @@ def install_error_handlers(app: FastAPI) -> None:
             detail=exc.reason.detail,
             path=request.url.path,
         )
-        return _failure(request, code, exc.reason.detail or code.safe_message)
+        response = _failure(request, code, exc.reason.detail or code.safe_message)
+        retry_after = getattr(exc, "retry_after_seconds", 0)
+        if retry_after > 0:
+            response.headers["Retry-After"] = str(math.ceil(retry_after))
+        return response
 
     @app.exception_handler(RequestValidationError)
     async def _validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:

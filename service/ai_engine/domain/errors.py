@@ -75,6 +75,7 @@ class ErrorCode(StrEnum):
     CALLBACK_FAILED = "CALLBACK_FAILED"
     EXTERNAL_SERVICE_ERROR = "EXTERNAL_SERVICE_ERROR"
     INTERNAL_ERROR = "INTERNAL_ERROR"
+    ENGINE_RESTARTING = "ENGINE_RESTARTING"
 
     @property
     def http_status(self) -> int:
@@ -109,6 +110,7 @@ _HTTP_STATUS: dict[ErrorCode, int] = {
     ErrorCode.CALLBACK_FAILED: 502,
     ErrorCode.EXTERNAL_SERVICE_ERROR: 503,
     ErrorCode.INTERNAL_ERROR: 500,
+    ErrorCode.ENGINE_RESTARTING: 503,
 }
 
 _RETRYABLE: frozenset[ErrorCode] = frozenset(
@@ -122,6 +124,7 @@ _RETRYABLE: frozenset[ErrorCode] = frozenset(
         ErrorCode.CALLBACK_FAILED,
         ErrorCode.EXTERNAL_SERVICE_ERROR,
         ErrorCode.INTERNAL_ERROR,
+        ErrorCode.ENGINE_RESTARTING,
     }
 )
 
@@ -141,6 +144,9 @@ _SAFE_MESSAGE: dict[ErrorCode, str] = {
     ErrorCode.CALLBACK_FAILED: "Could not deliver a progress callback",
     ErrorCode.EXTERNAL_SERVICE_ERROR: "A dependency is unavailable",
     ErrorCode.INTERNAL_ERROR: "An unexpected error occurred",
+    ErrorCode.ENGINE_RESTARTING: (
+        "The engine restarted before this job finished. Submit it again with a new jobId."
+    ),
 }
 
 
@@ -275,6 +281,26 @@ class RateLimitedError(AiEngineError):
         retry_after_seconds: float = 0.0,
     ) -> None:
         super().__init__(detail, code=code)
+        self.retry_after_seconds = max(0.0, retry_after_seconds)
+
+
+class EngineBusyError(AiEngineError):
+    """The stateless engine's queue is full; the job was not accepted."""
+
+    code = ErrorCode.RATE_LIMITED
+
+    def __init__(self, detail: str = "", *, retry_after_seconds: float = 0.0) -> None:
+        super().__init__(detail)
+        self.retry_after_seconds = max(0.0, retry_after_seconds)
+
+
+class EngineDrainingError(AiEngineError):
+    """The stateless engine is stopping and takes no new jobs."""
+
+    code = ErrorCode.ENGINE_RESTARTING
+
+    def __init__(self, detail: str = "", *, retry_after_seconds: float = 0.0) -> None:
+        super().__init__(detail)
         self.retry_after_seconds = max(0.0, retry_after_seconds)
 
 

@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +24,12 @@ class InMemoryVerdictStore:
 
     async def replace_page(self, *, job_id: str, page: int, evidence: Sequence[Evidence]) -> None:
         self._pages[(job_id, page)] = list(evidence)
+
+    async def forget(self, job_ids: Collection[str]) -> int:
+        """Drop the verdicts of these jobs. Returns how many."""
+        gone = set(job_ids)
+        keys = [key for key in self._pages if key[0] in gone]
+        return sum(len(self._pages.pop(key)) for key in keys)
 
     async def for_job(self, job_id: str, *, page: int | None = None) -> list[tuple[int, Evidence]]:
         return [

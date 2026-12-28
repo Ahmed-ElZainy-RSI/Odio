@@ -72,7 +72,7 @@ v2_router = APIRouter(prefix="/api", tags=["jobs"], route_class=SignedRoute)
     "/jobs",
     status_code=202,
     response_model=PageJobAccepted,
-    responses={status_code: {"model": PageJobError} for status_code in (401, 422, 500, 503)},
+    responses={status_code: {"model": PageJobError} for status_code in (401, 422, 429, 500, 503)},
 )
 async def create_page_job(
     body: PageJobRequest,
@@ -83,12 +83,18 @@ async def create_page_job(
     validate_source_url(body.source_download_url, settings)
     audio = body.job_type == JobType.PAGE_AUDIO_AND_TEXT_TIMING_GENERATION.value
     # Reuse the existing ledger's two job categories. V2 has no storage coordinates.
+    job_type = (
+        JobType.PAGE_AUDIO_AND_TEXT_TIMING_GENERATION
+        if audio
+        else JobType.PAGES_IMG_AND_TEXT_EXTRACTION
+    )
+    gate = getattr(request.app.state, "gate", None)  # set by the stateless role only
+    if gate is not None:
+        await gate.admit(body.job_id, job_type.value)
     result = await accept_job(
         AcceptJobCommand(
             job_id=body.job_id,
-            job_type=JobType.PAGE_AUDIO_AND_TEXT_TIMING_GENERATION
-            if audio
-            else JobType.PAGES_IMG_AND_TEXT_EXTRACTION,
+            job_type=job_type,
             file_id=body.file_id,
             folder_id="",
             path_prefix="",

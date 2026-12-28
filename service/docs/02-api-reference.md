@@ -262,6 +262,7 @@ URL or a stack trace — traces go to our logs, keyed by `requestId`.
 | `CALLBACK_FAILED` | 502 | yes |
 | `EXTERNAL_SERVICE_ERROR` | 503 | yes |
 | `INTERNAL_ERROR` | 500 | yes |
+| `ENGINE_RESTARTING` | 503 | yes (with a new `jobId`) |
 
 ---
 

@@ -47,6 +47,8 @@ COST_USD = "ai_engine_cost_usd_total"
 MODEL_LOAD_SECONDS = "ai_engine_model_load_seconds"
 BUDGET_EXHAUSTED = "ai_engine_provider_budget_exhausted_total"
 BUDGET_REMAINING = "ai_engine_provider_budget_remaining"
+JOBS_QUEUED = "ai_engine_jobs_queued"
+JOBS_RETAINED = "ai_engine_jobs_retained"
 
 
 class _FallbackMetrics:
@@ -157,6 +159,10 @@ class Metrics:
                 OUTBOX_PENDING: Gauge(
                     OUTBOX_PENDING, "Undelivered callbacks", registry=self._registry
                 ),
+                JOBS_QUEUED: Gauge(
+                    JOBS_QUEUED, "Jobs waiting for a worker", registry=self._registry
+                ),
+                JOBS_RETAINED: Gauge(JOBS_RETAINED, "Jobs held in memory", registry=self._registry),
                 QUEUE_DEPTH: Gauge(
                     QUEUE_DEPTH, "Queued jobs", ["job_type"], registry=self._registry
                 ),

@@ -40,6 +40,10 @@ why `tests/unit/test_config.py` now has a section that goes through `os.environ`
 | `AI_ENGINE_HOST` | str | `0.0.0.0` | Address the API listens on. Windows sets `127.0.0.1` behind IIS |
 | `AI_ENGINE_PORT` | int | `9099` | Matches the spec's example |
 | `STATELESS_WORKERS` | int, 1–32 | `4` | Worker loops in the `stateless` process: how many jobs run at once |
+| `STATELESS_MAX_QUEUED` | int, ≥ 1 | `100` | `stateless` only: with this many jobs waiting, `POST /api/jobs` answers `429`. A soft limit; a repeated `jobId` is still accepted |
+| `STATELESS_RETRY_AFTER_SECONDS` | int, ≥ 1 | `30` | `stateless` only: the `Retry-After` header on that `429`, and on the `503` while stopping |
+| `STATELESS_RETAIN_SECONDS` | int, ≥ 60 | `86400` | `stateless` only: a finished job whose callbacks are all sent is forgotten after this long. History then answers `404`, and its `jobId` counts as new |
+| `STATELESS_MAX_RETAINED_JOBS` | int, ≥ 100 | `50000` | `stateless` only: above this many jobs, the oldest finished ones are forgotten early. Unfinished jobs are never dropped |
 | `AI_ENGINE_LOG_LEVEL` | str | `INFO` | |
 | `AI_ENGINE_JSON_LOGS` | bool | `true` | `false` gives human-readable console output |
 | `AI_ENGINE_VERSION` | str | `0.1.0` | Stamped on every log line |

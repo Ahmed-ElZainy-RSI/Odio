@@ -22,6 +22,7 @@ strings sent to the Backend. A code appearing in one place and not another is a 
 | `CALLBACK_FAILED` | — | **Yes** (10) | us | n/a — the Backend never sees this | endpoint, status, attempt | `ERROR` | **none — park + alert** |
 | `EXTERNAL_SERVICE_ERROR` | `503` | **Yes** | Backend inbound; us outbound | "A dependency is unavailable" | target, operation, status | `ERROR` | context-dependent |
 | `INTERNAL_ERROR` | `500` | **Yes** once | Backend | "An unexpected error occurred" | exception type, **stack trace to logs only** | `ERROR` | page or job `/failed` |
+| `ENGINE_RESTARTING` | `503` | **Yes**, with a new `jobId` | Backend | "The engine restarted before this job finished. Submit it again with a new jobId." | — | `WARN` | job `/failed`; new jobs get `503` + `Retry-After` |
 
 Two rows deserve emphasis:
 

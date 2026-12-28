@@ -95,6 +95,60 @@ class InMemoryJobStore:
     async def get(self, job_id: UUID) -> Job | None:
         return self._jobs.get(job_id)
 
+    # ── Retention ─────────────────────────────────────────────────────────────────
+
+    async def queued_count(self) -> int:
+        return sum(job.state is JobState.QUEUED for job in self._jobs.values())
+
+    async def retained_jobs(self) -> int:
+        return len(self._jobs)
+
+    async def evict_closed(
+        self, *, retain_seconds: float, max_jobs: int, now: datetime | None = None
+    ) -> list[UUID]:
+        """Forget closed jobs: those past the window, then the oldest while over the cap.
+
+        A job is closed once it is terminal and every one of its callbacks (at least one)
+        is delivered or superseded. Open jobs stay, even if that leaves more than
+        ``max_jobs``. Returns the forgotten ids.
+        """
+        async with self._lock:
+            now = now or _now()
+            reported, unsent = set(), set()
+            for row in self._outbox.values():
+                reported.add(row.envelope.job_id)
+                if not row.closed:
+                    unsent.add(row.envelope.job_id)
+            closed = sorted(
+                (
+                    job
+                    for job_id, job in self._jobs.items()
+                    if job.state.is_terminal and job_id in reported and job_id not in unsent
+                ),
+                key=lambda job: job.updated_at or now,
+            )
+            # Oldest first, so the expired jobs lead and the cap continues where they end.
+            expired = sum(
+                (now - (job.updated_at or now)).total_seconds() >= retain_seconds for job in closed
+            )
+            count = max(expired, min(len(closed), len(self._jobs) - max_jobs))
+            evicted = [job.job_id for job in closed[:count]]
+            self._drop(set(evicted))
+            return evicted
+
+    def _drop(self, job_ids: set[UUID]) -> None:
+        if not job_ids:
+            return
+        for job_id in job_ids:
+            del self._jobs[job_id]
+            self._pages.pop(job_id, None)
+            self._history.pop(job_id, None)
+        for key in [key for key in self._artifacts if key[0] in job_ids]:
+            del self._artifacts[key]
+        for record in [r for r in self._outbox.values() if r.envelope.job_id in job_ids]:
+            del self._outbox[record.id]
+            del self._outbox_keys[record.envelope.dedupe_key]
+
     async def claim_job(self, worker: str) -> Job | None:
         """Hand the oldest claimable job to exactly one caller."""
         async with self._lock:
