@@ -189,7 +189,10 @@ def test_model_cache_symlinks_are_stored_once(
     write_files(models, {"hub/m/blobs/123": "weights"})
     (models / "hub/m/snapshots/abc").mkdir(parents=True)
     try:
-        os.symlink("../../blobs/123", models / "hub/m/snapshots/abc/model.bin")
+        # os.path.join: Windows does not follow a link whose target has forward slashes.
+        os.symlink(
+            os.path.join("..", "..", "blobs", "123"), models / "hub/m/snapshots/abc/model.bin"
+        )
     except OSError:
         pytest.skip("this account cannot create symlinks")
 
