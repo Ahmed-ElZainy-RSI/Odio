@@ -7,6 +7,7 @@ import json
 import os
 import signal
 import socket
+import ssl
 import subprocess
 import sys
 import threading
@@ -21,11 +22,14 @@ import pytest
 
 from ai_engine import stateless_runtime
 from ai_engine.adapters.ai.tts import SyntheticTts
+from ai_engine.adapters.persistence.memory import InMemoryJobStore
+from ai_engine.api.app import create_app
 from ai_engine.config.settings import Settings
 from ai_engine.domain.evidence import Evidence
 from ai_engine.domain.usage import UsageRecord
 from ai_engine.observability.metrics import Metrics
 from ai_engine.stateless_runtime import DrainReport, StatelessEngine, wipe_working_dirs
+from tests.deploy.conftest import KIT_DIR  # puts the Windows kit on sys.path
 from tests.e2e.test_job_a_end_to_end import BACKEND, make_settings
 from tests.e2e.test_job_b_end_to_end import ARABIC_TEXT, perfect_transcriber
 from tests.e2e.v2_fakes import FakeBackend, Ocr, headers
@@ -77,6 +81,79 @@ async def serving(
             finally:
                 engine.stop()
                 await asyncio.wait_for(task, 5)
+
+
+async def test_engine_serves_https_with_its_own_certificate(tmp_path: Path) -> None:
+    import make_cert
+    import probe_signed
+
+    assert (KIT_DIR / "make_cert.py").is_file()
+    cert = make_cert.make_certificate(tmp_path / "tls", names=["localhost"], ips=["127.0.0.1"])
+    backend = FakeBackend()
+    settings = stateless_settings(
+        tmp_path,
+        ai_engine_tls_certfile=cert.cert_path,
+        ai_engine_tls_keyfile=cert.key_path,
+    )
+    async with httpx.AsyncClient(transport=httpx.MockTransport(backend)) as client:
+        engine = StatelessEngine(
+            settings,
+            http_client=client,
+            metrics=Metrics(),
+            ocr=Ocr(),
+            tts=SyntheticTts(),
+            transcriber=perfect_transcriber(ARABIC_TEXT),
+        )
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            sock.listen()
+            port = sock.getsockname()[1]
+            task = asyncio.create_task(engine.run(sockets=[sock]))
+            try:
+                verify = ssl.create_default_context(cafile=cert.cert_path)
+                async with httpx.AsyncClient(
+                    base_url=f"https://localhost:{port}", verify=verify, trust_env=False
+                ) as api:
+                    assert (await submit(api, str(uuid4()))).status_code == 202
+                    assert (await api.get("/ready")).status_code in (200, 503)
+                async with httpx.AsyncClient(
+                    base_url=f"http://127.0.0.1:{port}", trust_env=False, timeout=5
+                ) as plain:
+                    with pytest.raises(httpx.TransportError):
+                        await plain.get("/health")
+
+                def run_probe() -> list:
+                    with httpx.Client(
+                        base_url=f"https://127.0.0.1:{port}", verify=verify, trust_env=False
+                    ) as sync:
+                        return probe_signed.probe(sync, "in")
+
+                results = await asyncio.to_thread(run_probe)
+                assert probe_signed.passed(results), results
+            finally:
+                engine.stop()
+                await asyncio.wait_for(task, 5)
+
+
+async def test_ops_paths_answer_loopback_only(tmp_path: Path) -> None:
+    store = InMemoryJobStore()
+
+    async def get(settings: Settings, client: str, path: str) -> int:
+        app = create_app(settings=settings, store=store, metrics=Metrics())
+        transport = httpx.ASGITransport(app=app, client=(client, 50000))
+        async with httpx.AsyncClient(transport=transport, base_url="http://engine") as api:
+            return (await api.get(path)).status_code
+
+    stateless = stateless_settings(tmp_path)
+    for path in ("/metrics", "/health", "/docs", "/ops/budget"):
+        assert await get(stateless, "10.0.0.5", path) == 404, path
+    assert await get(stateless, "127.0.0.1", "/metrics") == 200
+    assert await get(stateless, "::1", "/health") == 200
+    # /api/ is for the network: it answers (here: unsigned, so 401), never a blanket 404
+    assert await get(stateless, "10.0.0.5", f"/api/jobs/{uuid4()}/history") == 401
+    # other roles are unchanged
+    api_role = make_settings(tmp_path)
+    assert await get(api_role, "10.0.0.5", "/metrics") == 200
 
 
 async def submit(api: httpx.AsyncClient, job_id: str) -> httpx.Response:

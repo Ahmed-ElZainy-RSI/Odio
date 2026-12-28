@@ -281,3 +281,17 @@ def test_run_api_binds_the_configured_host(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setattr(uvicorn, "run", lambda app, **kwargs: captured.update(kwargs))
     main.run_api()
     assert captured["host"] == "127.0.0.1"
+
+
+def test_tls_files_come_in_pairs(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert Settings().ai_engine_tls_certfile is None  # plain HTTP by default
+    monkeypatch.setenv("AI_ENGINE_TLS_CERTFILE", "cert.pem")
+    with pytest.raises(ValidationError, match="AI_ENGINE_TLS_KEYFILE"):
+        Settings()
+    monkeypatch.setenv("AI_ENGINE_TLS_KEYFILE", "key.pem")
+    settings = Settings()
+    assert settings.ai_engine_tls_certfile == Path("cert.pem")
+    assert settings.ai_engine_tls_keyfile == Path("key.pem")
+    monkeypatch.delenv("AI_ENGINE_TLS_CERTFILE")
+    with pytest.raises(ValidationError, match="AI_ENGINE_TLS_CERTFILE"):
+        Settings()

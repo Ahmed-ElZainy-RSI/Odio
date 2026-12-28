@@ -106,13 +106,15 @@ def test_service_runs_utf8_with_local_state(load, root):
     assert env["HF_HUB_OFFLINE"] == "1"
 
 
-def test_service_is_stateless_on_loopback(load):
+def test_service_listens_on_its_own_tls_port(load, root):
     env = env_of(load())
     assert env["AI_ENGINE_ROLE"] == "stateless"
     assert env["JOB_STORE"] == "memory"
     assert env["BACKEND_CONTRACT_V2"] == "true"
-    assert env["AI_ENGINE_HOST"] == "127.0.0.1"
-    assert env["AI_ENGINE_PORT"] == "9099"
+    assert env["AI_ENGINE_HOST"] == "0.0.0.0"
+    assert env["AI_ENGINE_PORT"] == "9443"
+    assert env["AI_ENGINE_TLS_CERTFILE"] == str(root / "services" / "tls" / "cert.pem")
+    assert env["AI_ENGINE_TLS_KEYFILE"] == str(root / "services" / "tls" / "key.pem")
     assert env["STATELESS_WORKERS"] == "4"
     assert env["STATELESS_MAX_QUEUED"] == "100"
     assert env["STATELESS_DRAIN_SECONDS"] == "120"
@@ -351,3 +353,33 @@ def test_the_example_config_is_written_into_a_prepared_folder():
     assert "D:\\ai-engine\\services\\host.toml" in header
     assert header.index("-Prepare") < header.index("Copy this file")
     assert "rotate" in header
+
+
+def test_the_chosen_port_is_rendered(load):
+    xml = ET.fromstring(rs.render_service(load(), port=9500))
+    env = {node.get("name"): node.get("value") for node in xml.findall("env")}
+    assert env["AI_ENGINE_PORT"] == "9500"
+    with pytest.raises(ValueError, match="port"):
+        rs.render_service(load(), port=80)
+
+
+@pytest.mark.parametrize("key", ["AI_ENGINE_TLS_CERTFILE", "ai_engine_tls_keyfile"])
+def test_tls_files_are_owned_by_the_kit(load, key):
+    with pytest.raises(ValueError, match=key.upper()):
+        load(env={key: "C:\\elsewhere.pem"})
+
+
+def test_command_line_takes_the_port_and_paths_json_names_the_tls_files(tmp_path, root):
+    host = tmp_path / "host.toml"
+    host.write_text(toml_text(root), encoding="utf-8")
+    out = root / "services" / "ai-engine"
+    assert rs.main(["--host-config", str(host), "--out", str(out), "--port", "9444"]) == 0
+    xml = ET.parse(out / "ai-engine.xml").getroot()
+    env = {node.get("name"): node.get("value") for node in xml.findall("env")}
+    assert env["AI_ENGINE_PORT"] == "9444"
+    paths = json.loads((out.parent / "paths.json").read_text(encoding="utf-8"))
+    tls = root / "services" / "tls"
+    assert paths["tls_dir"] == str(tls)
+    assert paths["tls_cert"] == str(tls / "cert.pem")
+    assert paths["tls_key"] == str(tls / "key.pem")
+    assert paths["tls_der"] == str(tls / "ai-engine.cer")

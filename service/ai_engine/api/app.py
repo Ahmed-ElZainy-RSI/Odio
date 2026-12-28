@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, Response
+from fastapi.responses import JSONResponse
 
 from ai_engine.adapters.persistence.factory import open_job_store
 from ai_engine.adapters.persistence.memory import InMemoryJobStore
@@ -18,7 +19,7 @@ from ai_engine.adapters.persistence.verdict_store import (
 )
 from ai_engine.api.errors import install_error_handlers
 from ai_engine.api.routers import jobs, ops
-from ai_engine.config.settings import Settings, get_settings
+from ai_engine.config.settings import Role, Settings, get_settings
 from ai_engine.observability.context import bind
 from ai_engine.observability.logging import configure_logging, get_logger
 from ai_engine.observability.metrics import METRICS, Metrics
@@ -26,6 +27,8 @@ from ai_engine.ports.job_store import JobStore
 from ai_engine.ports.rate_budget import RateBudget
 
 log = get_logger(__name__)
+
+LOOPBACK = frozenset({"127.0.0.1", "::1"})
 
 DESCRIPTION = """
 The Reading First AI Engine: OCR and audio generation, driven as a job queue by the
@@ -195,6 +198,18 @@ def create_app(
             )
         response.headers["x-request-id"] = request_id
         return response
+
+    if resolved_settings.ai_engine_role is Role.STATELESS:
+
+        @app.middleware("http")
+        async def ops_paths_loopback_only(
+            request: Request, call_next: Callable[[Request], Awaitable[Response]]
+        ) -> Response:
+            """The stateless role listens on every address: only /api/ is for the network."""
+            host = request.client.host if request.client else ""
+            if not request.url.path.startswith("/api/") and host not in LOOPBACK:
+                return JSONResponse({"detail": "Not Found"}, status_code=404)
+            return await call_next(request)
 
     install_error_handlers(app)
     app.include_router(ops.router)

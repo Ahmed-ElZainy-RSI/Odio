@@ -1,0 +1,120 @@
+"""Check that signed requests reach the engine intact: none of three may get a 401.
+
+    python probe_signed.py --base https://host:port --ca-file cert.pem
+        [--secret-env BACKEND_TO_AI_SECRET | --secret-file <path>]
+
+The secret is the Backend's signing secret (`BACKEND_TO_AI_SECRET`). It is read from the
+environment variable named by `--secret-env` (that variable by default) or from the first
+line of `--secret-file`, never from the command line, and it is never printed. Exits 0 when
+the probe passes, 1 when a request got a 401 or could not be sent.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import ssl
+import sys
+import time
+import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+import httpx
+
+try:
+    from ai_engine.domain.signature import signature
+except ImportError:  # run from the kit folder: the engine is in the repo or in the release
+    _here = Path(__file__).resolve().parent
+    sys.path.extend([str(_here.parents[1]), str(_here.parent / "app" / "service")])
+    from ai_engine.domain.signature import signature
+
+DEFAULT_SECRET_ENV = "BACKEND_TO_AI_SECRET"
+
+
+@dataclass(frozen=True)
+class ProbeResult:
+    name: str
+    status: int
+
+
+def _send(
+    client: httpx.Client,
+    secret: str,
+    method: str,
+    url: str,
+    *,
+    params: str | None = None,
+    body: bytes = b"",
+) -> int:
+    """Sign exactly the path and query httpx will put on the wire, then send."""
+    request = client.build_request(
+        method,
+        url + (f"?{params}" if params else ""),
+        content=body,
+        headers={"Content-Type": "application/json"} if body else None,
+    )
+    timestamp = str(int(time.time()))
+    request.headers["X-Timestamp"] = timestamp
+    request.headers["X-Signature"] = signature(
+        secret, method, request.url.raw_path, timestamp, body
+    )
+    return client.send(request).status_code
+
+
+def probe(client: httpx.Client, secret: str) -> list[ProbeResult]:
+    """Three signed requests: an invalid job, and history with a plain and an encoded query."""
+    history = f"/api/jobs/{uuid.uuid4()}/history"
+    requests = [
+        ("POST /api/jobs (invalid body)", "POST", "/api/jobs", None, b"{}"),
+        ("GET history ?after=0", "GET", history, "after=0&limit=5", b""),
+        ("GET history ?after=%30", "GET", history, "after=%30&limit=5", b""),
+    ]
+    return [
+        ProbeResult(name, _send(client, secret, method, url, params=params, body=body))
+        for name, method, url, params, body in requests
+    ]
+
+
+def passed(results: Sequence[ProbeResult]) -> bool:
+    return all(result.status != 401 for result in results)
+
+
+def _secret(args: argparse.Namespace) -> str:
+    if args.secret_file is not None:
+        lines = args.secret_file.read_text(encoding="utf-8-sig").splitlines()
+        secret = lines[0].strip() if lines else ""
+    else:
+        secret = os.environ.get(args.secret_env, "").strip()
+    if not secret:
+        source = args.secret_file or f"${args.secret_env}"
+        raise ValueError(f"no signing secret in {source}")
+    return secret
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Probe the engine with signed requests.")
+    parser.add_argument("--base", required=True, help="https://host:port")
+    parser.add_argument("--ca-file", type=Path, help="the engine's cert.pem")
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--secret-env", default=DEFAULT_SECRET_ENV, help="variable holding it")
+    source.add_argument("--secret-file", type=Path, help="file holding it on its first line")
+    args = parser.parse_args(argv)
+    try:
+        secret = _secret(args)
+        verify = ssl.create_default_context(cafile=args.ca_file) if args.ca_file else True
+        with httpx.Client(base_url=args.base, verify=verify, timeout=30, trust_env=False) as client:
+            results = probe(client, secret)
+    except (OSError, ValueError, httpx.HTTPError) as exc:
+        print(f"probe_signed: {exc}", file=sys.stderr)
+        return 1
+    for result in results:
+        print(f"{result.status} {result.name}")
+    ok = passed(results)
+    print("probe passed" if ok else "probe FAILED: a signed request got 401")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

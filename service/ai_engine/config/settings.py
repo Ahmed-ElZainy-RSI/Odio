@@ -70,6 +70,9 @@ class Settings(BaseSettings):
     ai_engine_role: Role = Role.API
     ai_engine_host: str = "0.0.0.0"
     ai_engine_port: int = 9099
+    # Serve HTTPS with this certificate and key (PEM). Both or neither; unset is plain HTTP.
+    ai_engine_tls_certfile: Path | None = None
+    ai_engine_tls_keyfile: Path | None = None
     # Worker loops inside the one `stateless` process.
     stateless_workers: int = Field(default=4, ge=1, le=32)
     # Its memory bounds: a full queue answers 429; finished jobs are forgotten.
@@ -339,6 +342,14 @@ class Settings(BaseSettings):
         if value not in allowed:
             raise ValueError(f"job_store must be one of {sorted(allowed)}, got {value!r}")
         return value
+
+    @model_validator(mode="after")
+    def _tls_files_come_in_pairs(self) -> Settings:
+        if (self.ai_engine_tls_certfile is None) != (self.ai_engine_tls_keyfile is None):
+            raise ValueError(
+                "set both AI_ENGINE_TLS_CERTFILE and AI_ENGINE_TLS_KEYFILE, or neither"
+            )
+        return self
 
     @model_validator(mode="after")
     def _stateless_keeps_no_state(self) -> Settings:

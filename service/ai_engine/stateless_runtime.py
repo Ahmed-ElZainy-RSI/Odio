@@ -293,6 +293,12 @@ class StatelessEngine:
 
         Listens on ``sockets``, or else on the configured host and port.
         """
+        tls: dict[str, str] = {}
+        if self.settings.ai_engine_tls_certfile and self.settings.ai_engine_tls_keyfile:
+            tls = {
+                "ssl_certfile": str(self.settings.ai_engine_tls_certfile),
+                "ssl_keyfile": str(self.settings.ai_engine_tls_keyfile),
+            }
         server = _Server(
             uvicorn.Config(
                 self.app,
@@ -301,6 +307,7 @@ class StatelessEngine:
                 log_config=None,
                 access_log=False,
                 ws="none",
+                **tls,
             )
         )
         identity = f"{socket.gethostname()}-{os.getpid()}"

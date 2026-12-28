@@ -2,12 +2,14 @@
 
 Standard library only: the installer runs this before and after the engine is installed.
 
-    python render_service.py --host-config <host.toml> --out <root>\\services\\ai-engine
+    python render_service.py --host-config <host.toml> --out <root>\\services\\ai-engine [--port N]
     python render_service.py --host-config <host.toml> --describe
 
 The first form writes `ai-engine.xml` into `--out` and `paths.json` (no secrets) beside that
-folder. The second prints what the installer needs to create, again without secrets. The XML
-holds every secret, so neither form ever prints it.
+folder. The service listens on every address on `--port` (from `ports.py`), over HTTPS with
+the certificate `make_cert.py` writes into `<root>\\services\\tls`. The second prints what
+the installer needs to create, again without secrets. The XML holds every secret, so neither
+form ever prints it.
 """
 
 from __future__ import annotations
@@ -29,6 +31,7 @@ FLUSH_SECONDS = 30
 # The drain, the callback flush and a 30 s margin.
 STOP_TIMEOUT_SECONDS = DRAIN_SECONDS + FLUSH_SECONDS + 30
 PLACEHOLDER = "__REPLACE_ME__"
+DEFAULT_PORT = 9443  # ports.py PREFERRED
 
 TOP_KEYS = frozenset(
     {"root", "workers", "max_queued", "service_account", "account_password", "env", "secrets"}
@@ -41,6 +44,8 @@ OWNED = frozenset(
         "BACKEND_CONTRACT_V2",
         "AI_ENGINE_HOST",
         "AI_ENGINE_PORT",
+        "AI_ENGINE_TLS_CERTFILE",
+        "AI_ENGINE_TLS_KEYFILE",
         "STATELESS_WORKERS",
         "STATELESS_MAX_QUEUED",
         "STATELESS_DRAIN_SECONDS",
@@ -87,6 +92,11 @@ def effective_paths(root: Path) -> Paths:
         models=root / "models",
         logs=root / "logs" / SERVICE_ID,
     )
+
+
+def tls_dir(root: Path) -> Path:
+    """Where `make_cert.py` writes `cert.pem`, `key.pem` and `ai-engine.cer`."""
+    return root / "services" / "tls"
 
 
 def _account_parts(account: str) -> tuple[str, str]:
@@ -216,14 +226,24 @@ def load_host_config(path: Path) -> HostConfig:
     )
 
 
-def _environment(cfg: HostConfig) -> dict[str, str]:
+def _port(port: int) -> int:
+    if not 1024 <= port <= 65535:
+        raise ValueError("port must be from 1024 to 65535")
+    return port
+
+
+def _environment(cfg: HostConfig, port: int) -> dict[str, str]:
     paths = effective_paths(cfg.root)
+    tls = tls_dir(cfg.root)
     return {
         "AI_ENGINE_ROLE": "stateless",
         "JOB_STORE": "memory",
         "BACKEND_CONTRACT_V2": "true",
-        "AI_ENGINE_HOST": "127.0.0.1",
-        "AI_ENGINE_PORT": "9099",
+        # Its own port on every address; the engine answers only /api/ from the network.
+        "AI_ENGINE_HOST": "0.0.0.0",
+        "AI_ENGINE_PORT": str(_port(port)),
+        "AI_ENGINE_TLS_CERTFILE": str(tls / "cert.pem"),
+        "AI_ENGINE_TLS_KEYFILE": str(tls / "key.pem"),
         "STATELESS_WORKERS": str(cfg.workers),
         "STATELESS_MAX_QUEUED": str(cfg.max_queued),
         "STATELESS_DRAIN_SECONDS": str(DRAIN_SECONDS),
@@ -242,7 +262,7 @@ def _environment(cfg: HostConfig) -> dict[str, str]:
     }
 
 
-def render_service(cfg: HostConfig) -> str:
+def render_service(cfg: HostConfig, *, port: int = DEFAULT_PORT) -> str:
     """The WinSW 2.x XML for the service."""
     current = cfg.root / "current"
     service = ET.Element("service")
@@ -275,7 +295,7 @@ def render_service(cfg: HostConfig) -> str:
     if cfg.account_password is not None:
         add("password", cfg.account_password, account)
     add("allowservicelogon", "true", account)
-    for name, value in _environment(cfg).items():
+    for name, value in _environment(cfg, port).items():
         add("env", name=name, value=value)
     ET.indent(service)
     return ET.tostring(service, encoding="unicode") + "\n"
@@ -300,6 +320,10 @@ def write_paths_json(cfg: HostConfig, out_dir: Path) -> None:
         "releases": cfg.root / "releases",
         "service_dir": services / SERVICE_ID,
         "host_config": services / "host.toml",
+        "tls_dir": tls_dir(cfg.root),
+        "tls_cert": tls_dir(cfg.root) / "cert.pem",
+        "tls_key": tls_dir(cfg.root) / "key.pem",
+        "tls_der": tls_dir(cfg.root) / "ai-engine.cer",
         **asdict(effective_paths(cfg.root)),
     }
     text = json.dumps({key: str(value) for key, value in paths.items()}, indent=2)
@@ -319,14 +343,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--out", type=Path, help="the service folder, <root>\\services\\ai-engine")
     action.add_argument("--describe", action="store_true", help="print the non-secret settings")
+    parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="from ports.py")
     args = parser.parse_args(argv)
     try:
         cfg = load_host_config(args.host_config)
         if args.describe:
             print(json.dumps(describe(cfg)))
             return 0
+        xml = render_service(cfg, port=args.port)
         args.out.mkdir(parents=True, exist_ok=True)
-        _write(args.out / f"{SERVICE_ID}.xml", render_service(cfg))
+        _write(args.out / f"{SERVICE_ID}.xml", xml)
         write_paths_json(cfg, args.out.parent)
     except (OSError, ValueError) as exc:
         print(f"render_service: {exc}", file=sys.stderr)

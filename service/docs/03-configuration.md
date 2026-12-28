@@ -37,8 +37,10 @@ why `tests/unit/test_config.py` now has a section that goes through `os.environ`
 | Key | Type | Default | Notes |
 |---|---|---|---|
 | `AI_ENGINE_ROLE` | `api`\|`worker`\|`reconciler`\|`stateless` | `api` | Selects the entrypoint. `stateless` requires `JOB_STORE=memory` and `BACKEND_CONTRACT_V2=true`; see [08-operations.md](08-operations.md#stateless-role) |
-| `AI_ENGINE_HOST` | str | `0.0.0.0` | Address the API listens on. Windows sets `127.0.0.1` behind IIS |
-| `AI_ENGINE_PORT` | int | `9099` | Matches the spec's example |
+| `AI_ENGINE_HOST` | str | `0.0.0.0` | Address the API listens on. The Windows kit keeps `0.0.0.0`: in the `stateless` role only `/api/` answers other hosts, and every other path (`/metrics`, `/ready`, `/health`, `/ops/*`, `/docs`) answers `404` unless the client is `127.0.0.1` or `::1` |
+| `AI_ENGINE_PORT` | int | `9099` | Matches the spec's example. The Windows kit sets the engine's own port, chosen by `deploy/windows/ports.py` (9443, or the lowest free port in 9443–9543) |
+| `AI_ENGINE_TLS_CERTFILE` | path | unset | PEM certificate: with it the engine serves HTTPS itself. Set both TLS settings or neither, otherwise the engine refuses to start. The Windows kit uses `<root>\services\tls\cert.pem` from `make_cert.py` (self-signed; the Backend trusts `ai-engine.cer` or its SHA-256 fingerprint) |
+| `AI_ENGINE_TLS_KEYFILE` | path | unset | The PEM private key (PKCS#8, unencrypted) for `AI_ENGINE_TLS_CERTFILE`; the folder's ACL protects it. The Windows kit uses `<root>\services\tls\key.pem` |
 | `STATELESS_WORKERS` | int, 1–32 | `4` | Worker loops in the `stateless` process: how many jobs run at once |
 | `STATELESS_MAX_QUEUED` | int, ≥ 1 | `100` | `stateless` only: with this many jobs waiting, `POST /api/jobs` answers `429`. A soft limit; a repeated `jobId` is still accepted |
 | `STATELESS_RETRY_AFTER_SECONDS` | int, ≥ 1 | `30` | `stateless` only: the `Retry-After` header on that `429`, and on the `503` while stopping |
