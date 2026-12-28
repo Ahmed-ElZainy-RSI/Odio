@@ -210,13 +210,19 @@ async def test_housekeeping_removes_an_evicted_jobs_files(
             return httpx.Response(status)  # rejected for good: the callback is parked
         return fake(request)
 
+    async def nothing(*_: object) -> None:
+        """Delivery and reconciliation also remove files; only eviction may here."""
+
     async with serving(tmp_path, backend, reconcile_interval_seconds=1) as (engine, api, _):
+        uploads = engine.context.uploads
+        monkeypatch.setattr(uploads, "release_local_files", nothing)
+        monkeypatch.setattr(uploads, "reconcile_local_files", nothing)
         job_id = await post_page(api)
         await until(lambda: fake.patches)
         async with asyncio.timeout(10):
             while await engine.store.pending_callbacks():
                 await asyncio.sleep(0.05)
-        # The V2 adapter's layout. Written again, as if removal had failed at delivery.
+        # The V2 adapter's layout, left behind as if removal had failed at delivery.
         scratch = engine.settings.scratch_dir
         spool = scratch / "pending-v2" / job_id
         spool.mkdir(parents=True, exist_ok=True)
@@ -225,8 +231,10 @@ async def test_housekeeping_removes_an_evicted_jobs_files(
         (scratch / job_id / "source.bin").write_bytes(b"x")
 
         engine.settings.stateless_retain_seconds = 0
-        await until(lambda: not spool.exists() and not (scratch / job_id).exists())
-        assert await engine.store.retained_jobs() == 0
+        async with asyncio.timeout(10):
+            while await engine.store.retained_jobs() or spool.exists():
+                await asyncio.sleep(0.05)
+        await until(lambda: not (scratch / job_id).exists())
 
     parked = [fields for event, fields in logged if event == "stateless.parked_evicted"]
     assert parked == ([] if status == 200 else [{"job_ids": [job_id]}])
