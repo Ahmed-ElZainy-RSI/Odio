@@ -393,16 +393,22 @@ def test_stateless_role_requires_the_memory_store_and_v2(monkeypatch):
     with pytest.raises(ValidationError):
         Settings()
 
-def test_memory_store_is_a_production_problem_except_for_the_stateless_role(): ...
+
+def test_memory_store_is_a_production_problem_except_for_the_stateless_role():
+    ...
     # production settings that are otherwise clean:
     # role=stateless + memory -> no problem mentions JOB_STORE; role=api + memory -> one does
+
 
 def test_api_host_defaults_to_all_interfaces():
     assert Settings().ai_engine_host == "0.0.0.0"
 
-def test_run_api_binds_the_configured_host(monkeypatch): ...
+
+def test_run_api_binds_the_configured_host(monkeypatch):
+    ...
     # AI_ENGINE_HOST=127.0.0.1; stub uvicorn.run (capture kwargs) and assert_no_dotenv_on_disk
     # assert captured["host"] == "127.0.0.1"
+
 
 # tests/unit/test_stateless_runtime.py
 def test_startup_wipes_leftover_working_files(tmp_path):
@@ -417,13 +423,16 @@ def test_startup_wipes_leftover_working_files(tmp_path):
     assert scratch.is_dir() and list(scratch.iterdir()) == []
     assert not align.exists()
 
+
 @pytest.mark.parametrize("bad", ["relative/backend-v2", "/backend-v2", "{tmp}/a/b/scratch"])
 def test_wipe_refuses_a_suspicious_path(bad, tmp_path):
     with pytest.raises(UnsafeWipeError):
         wipe_working_dirs(Path(bad.format(tmp=tmp_path)))
 
+
 # tests/e2e/test_stateless_runtime.py
-async def test_one_process_accepts_and_completes_a_v2_job(tmp_path): ...
+async def test_one_process_accepts_and_completes_a_v2_job(tmp_path):
+    ...
     # settings as test_v2 builds them (tests/e2e/test_backend_v2.py:38-48), plus
     #   ai_engine_role="stateless", job_store="memory", stateless_workers=2
     # worker client: httpx.MockTransport over the v2_fakes storage + Backend handler, recording every PATCH
@@ -497,17 +506,23 @@ async def test_one_process_accepts_and_completes_a_v2_job(tmp_path): ...
 
 ```python
 # tests/unit/test_memory_retention.py
-async def test_evicts_closed_jobs_after_the_retention_window(): ...
+async def test_evicts_closed_jobs_after_the_retention_window():
+    ...
     # accept, claim, set COMPLETED, enqueue a callback, mark it delivered;
     # evict_closed(retain_seconds=60, max_jobs=100, now=<61 s later>) == [job_id]
     # get(job_id) is None and history(job_id, after=0, limit=10) == []
 
-async def test_never_evicts_open_or_parked_jobs(): ...
+
+async def test_never_evicts_open_or_parked_jobs():
+    ...
     # a QUEUED job, a RUNNING job, and a FAILED job whose callback is parked:
     # evict_closed(retain_seconds=0, max_jobs=100) == []
 
-async def test_cap_evicts_the_oldest_closed_jobs_first(): ...
+
+async def test_cap_evicts_the_oldest_closed_jobs_first():
+    ...
     # five closed jobs updated at t0..t4: evict_closed(retain_seconds=10**9, max_jobs=3) evicts t0 and t1
+
 
 async def test_memory_stays_bounded_over_many_jobs():
     store = InMemoryJobStore()
@@ -519,21 +534,29 @@ async def test_memory_stays_bounded_over_many_jobs():
     assert await store.retained_jobs() <= 200
     assert len(await store.outbox_records()) <= 200
 
+
 async def test_forget_drops_usage_and_verdicts_of_evicted_jobs(): ...
+
 
 def test_engine_restarting_is_retryable_and_advises_a_new_job():
     assert ErrorCode.ENGINE_RESTARTING.retryable
     assert failure_action(ErrorCode.ENGINE_RESTARTING, None, None) == "RETRY_NEW_JOB"
 
+
 # tests/api/test_admission.py: V2 settings, and
 # app.state.gate = AdmissionGate(store, max_queued=2, retry_after_seconds=30, metrics=Metrics())
-async def test_full_queue_returns_429_with_retry_after(): ...
+async def test_full_queue_returns_429_with_retry_after():
+    ...
     # two new jobs -> 202, 202; a third new jobId -> 429 with headers["Retry-After"] == "30"
 
-async def test_duplicate_is_accepted_even_when_the_queue_is_full(): ...
+
+async def test_duplicate_is_accepted_even_when_the_queue_is_full():
+    ...
     # with the queue full, the first jobId again -> 202, and queued_count() is still 2
 
-async def test_draining_gate_returns_503_for_new_jobs_only(): ...
+
+async def test_draining_gate_returns_503_for_new_jobs_only():
+    ...
     # gate.draining = True: a new jobId -> 503 with Retry-After and code ENGINE_RESTARTING;
     # a known jobId -> 202
 ```
@@ -601,12 +624,16 @@ async def test_stop_handlers_fall_back_to_signal_signal(monkeypatch):
     installed[signal.SIGINT](signal.SIGINT, None)
     await asyncio.wait_for(stopped.wait(), 1)
 
-async def test_fail_unfinished_skips_jobs_that_already_reported(): ...
+
+async def test_fail_unfinished_skips_jobs_that_already_reported():
+    ...
     # a QUEUED job, and a RUNNING job with a PAGE_COMPLETED callback already enqueued:
     # fail_unfinished(...) == 1; the second job's only outbox row is still the PAGE_COMPLETED one
 
+
 # tests/e2e/test_stateless_runtime.py: the Task 2 fakes, stateless_workers=1
-async def test_drain_finishes_running_jobs_and_fails_queued_ones(): ...
+async def test_drain_finishes_running_jobs_and_fails_queued_ones():
+    ...
     # the fake OCR blocks on a threading.Event; POST jobs A, B, C -> 202 each; wait until OCR has started A
     # engine.stop()
     # POST a new jobId D -> 503 with Retry-After; POST A again -> 202
@@ -614,13 +641,17 @@ async def test_drain_finishes_running_jobs_and_fails_queued_ones(): ...
     # Backend reports: A -> [completed]; B and C -> [failed], reason starting "ENGINE_RESTARTING: "; nothing for D
     # engine.drain_report == DrainReport(failed_restarting=2, undelivered=0)
 
-async def test_drain_fails_a_job_that_outlives_the_window(): ...
+
+async def test_drain_fails_a_job_that_outlives_the_window():
+    ...
     # stateless_drain_seconds=0; the OCR is not released before the run task ends
     # A -> [failed] with "ENGINE_RESTARTING: ..."; run() returns within stateless_flush_seconds + 2 s
     # release the OCR in teardown
 
+
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows console control events")
-def test_ctrl_break_drains_and_exits_zero(): ...
+def test_ctrl_break_drains_and_exits_zero():
+    ...
     # Popen([sys.executable, "tests/e2e/stateless_child.py"], cwd=<service dir>,
     #       creationflags=subprocess.CREATE_NEW_PROCESS_GROUP, stdout=PIPE)
     # the child runs StatelessEngine with the fakes on an ephemeral port, calls install_stop_handlers(engine.stop),
@@ -703,7 +734,8 @@ def test_replace_waits_for_a_reader_to_close(tmp_path):
 - [ ] **Step 1: Write the failing test,** and parametrize `test_v2` and `test_lab` as above.
 
 ```python
-async def test_restart_forgets_jobs_and_history_says_404(tmp_path): ...
+async def test_restart_forgets_jobs_and_history_says_404(tmp_path):
+    ...
     # engine A, on scratch folder S, accepts job J; then its run task is cancelled with no drain (a crash)
     # wipe_working_dirs(S) removes A's files for J
     # engine B (a new StatelessEngine, same settings): signed GET /api/jobs/{J}/history?after=0&limit=5 -> 404
@@ -755,22 +787,37 @@ service/tests/deploy/
 - [ ] **Step 1: Write the failing tests.** `git_repo` is a fixture that builds a temporary git repository.
 
 ```python
-@pytest.mark.parametrize("path,expected", [
-    (".env", True), ("service/.env.example", True), ("config/jobs.db-wal", True), ("certs/a.pfx", True),
-    ("service/ai_engine/main.py", False), ("config/prices.toml", False)])
+@pytest.mark.parametrize(
+    "path,expected",
+    [
+        (".env", True),
+        ("service/.env.example", True),
+        ("config/jobs.db-wal", True),
+        ("certs/a.pfx", True),
+        ("service/ai_engine/main.py", False),
+        ("config/prices.toml", False),
+    ],
+)
 def test_is_forbidden(path, expected):
     assert is_forbidden(path) is expected
 
+
 def test_release_holds_tracked_files_only(git_repo, tmp_path):
     # tracked: service/x.py, service/.env.example, config/jobs.db (force-added); untracked: .env
-    names = ZipFile(build_release(git_repo, tmp_path, "1", wheelhouse=..., winsw_exe=...)).namelist()
+    names = ZipFile(
+        build_release(git_repo, tmp_path, "1", wheelhouse=..., winsw_exe=...)
+    ).namelist()
     assert "app/service/x.py" in names
     assert [n for n in names if is_forbidden(n)] == []
 
-def test_manifest_hashes_match_the_zip(git_repo, tmp_path): ...
+
+def test_manifest_hashes_match_the_zip(git_repo, tmp_path):
+    ...
     # every manifest entry equals the sha256 of its member
 
-def test_release_refuses_uncommitted_changes(git_repo, tmp_path): ...
+
+def test_release_refuses_uncommitted_changes(git_repo, tmp_path):
+    ...
     # edit a tracked file -> ReleaseError
 ```
 
@@ -929,8 +976,12 @@ At server level, the installer sets ARR's `system.webServer/proxy` to `enabled=t
 - [ ] **Step 1: Write the failing tests.** They run the probe in-process with `client = fastapi.testclient.TestClient(create_app(settings=<V2 settings with SECRET>))`. `TestClient` is an `httpx.Client`, so `probe` needs no test-only code path.
 
 ```python
-def test_probe_passes_with_the_right_secret(): assert all(r.status != 401 for r in probe(client, SECRET))
-def test_probe_detects_a_wrong_secret():       assert all(r.status == 401 for r in probe(client, "wrong"))
+def test_probe_passes_with_the_right_secret():
+    assert all(r.status != 401 for r in probe(client, SECRET))
+
+
+def test_probe_detects_a_wrong_secret():
+    assert all(r.status == 401 for r in probe(client, "wrong"))
 ```
 
 - [ ] **Step 2: Run them.** `cd service && python -m pytest tests/deploy/test_probe_signed.py -q`. Expected: FAIL.
@@ -981,12 +1032,12 @@ def test_probe_detects_a_wrong_secret():       assert all(r.status == 401 for r 
 - [ ] **Step 1: Write the failing tests.**
 
 ```python
-def test_outbox_pending_alerts_only_on_the_second_run(): ...    # pending 1 then 1 -> 1003 on the second run only
-def test_parked_callbacks_alert_at_once(): ...                  # parked 1 -> 1004
-def test_counter_increase_alerts(): ...                         # force_failed, budget, busy rose -> 1005, 1006, 1007
-def test_counter_reset_is_not_an_alert(): ...                   # busy 5 -> 0 after a restart -> no 1007
-def test_resource_alerts(): ...                                 # 9 GB free, or 61% of RAM -> 1008
-def test_lost_callbacks_in_the_log_alert(): ...                 # "stateless.undelivered" since the last run -> 1009
+def test_outbox_pending_alerts_only_on_the_second_run(): ...  # pending 1 then 1 -> 1003 on the second run only
+def test_parked_callbacks_alert_at_once(): ...  # parked 1 -> 1004
+def test_counter_increase_alerts(): ...  # force_failed, budget, busy rose -> 1005, 1006, 1007
+def test_counter_reset_is_not_an_alert(): ...  # busy 5 -> 0 after a restart -> no 1007
+def test_resource_alerts(): ...  # 9 GB free, or 61% of RAM -> 1008
+def test_lost_callbacks_in_the_log_alert(): ...  # "stateless.undelivered" since the last run -> 1009
 def test_a_healthy_snapshot_raises_nothing(): ...
 ```
 

@@ -69,7 +69,7 @@ class Settings(BaseSettings):
     ai_engine_role: Role = Role.API
     ai_engine_port: int = 9099
     ai_engine_log_level: str = "INFO"
-    ai_engine_version: str = "0.1.0"
+    ai_engine_version: str = "0.2.0"
     ai_engine_json_logs: bool = True
 
     # ── Backend integration (REQ-CFG-01) ─────────────────────────────────────────

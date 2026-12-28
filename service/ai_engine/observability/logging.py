@@ -107,7 +107,7 @@ def configure_logging(
     json_logs: bool = True,
     service: str = "ai-engine",
     role: str = "api",
-    version: str = "0.1.0",
+    version: str = "0.2.0",
 ) -> None:
     """Install the logging configuration. Idempotent; safe to call per process start."""
     logging.basicConfig(
