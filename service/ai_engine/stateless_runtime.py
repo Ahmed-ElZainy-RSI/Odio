@@ -1,0 +1,171 @@
+"""The stateless role: the API, the worker loops and callback delivery in one process.
+
+Everything shares one :class:`InMemoryJobStore`, so nothing survives the process. The
+Backend stays the system of record, and every start wipes the working files.
+
+Not to be confused with ``ai_engine.stateless``, the prototype of a synchronous API.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import os
+import shutil
+import socket
+from pathlib import Path
+
+import httpx
+import uvicorn
+
+from ai_engine.adapters.persistence.memory import InMemoryJobStore
+from ai_engine.adapters.persistence.rate_budget import build_rate_budget
+from ai_engine.adapters.persistence.usage_store import build_usage_sink
+from ai_engine.adapters.persistence.verdict_store import build_verdict_store
+from ai_engine.api.app import create_app
+from ai_engine.application.worker_loop import WorkerLoop
+from ai_engine.config.settings import Settings
+from ai_engine.observability.metrics import Metrics
+from ai_engine.worker import build_worker
+
+
+class UnsafeWipeError(ValueError):
+    """The folder to be emptied does not look like the engine's own scratch folder."""
+
+
+def wipe_working_dirs(scratch_dir: Path, *, temp_dir: Path | None = None) -> int:
+    """Delete what a previous process left behind. Returns the number of entries deleted.
+
+    Only a ``backend-v2`` folder at least two levels below the root is emptied, so a
+    mistyped ``SCRATCH_DIR`` cannot wipe a drive.
+    """
+    if not (
+        scratch_dir.is_absolute()
+        and scratch_dir.name == "backend-v2"
+        and len(scratch_dir.parts) >= 4
+    ):
+        raise UnsafeWipeError(f"refusing to empty {scratch_dir}: not a backend-v2 scratch folder")
+    scratch_dir.mkdir(parents=True, exist_ok=True)
+    entries = list(scratch_dir.iterdir())
+    if temp_dir is not None:
+        # Alignment's temporary folders outlive a crash.
+        entries += [
+            path
+            for path in temp_dir.glob("ai-engine-align-*")
+            if path.is_dir() and not path.is_symlink()
+        ]
+    for entry in entries:
+        if entry.is_dir() and not entry.is_symlink():
+            shutil.rmtree(entry)
+        else:
+            entry.unlink()
+    return len(entries)
+
+
+class _Server(uvicorn.Server):
+    def capture_signals(self) -> contextlib.AbstractContextManager[None]:
+        return contextlib.nullcontext()  # signals belong to the runtime, not the server
+
+
+async def _nothing_to_drain() -> None:
+    """A worker loop's drain: delivery belongs to the delivery loop alone."""
+
+
+class StatelessEngine:
+    def __init__(
+        self,
+        settings: Settings,
+        *,
+        http_client: httpx.AsyncClient,
+        metrics: Metrics,
+        **build_overrides: object,
+    ) -> None:
+        self.settings = settings
+        self.store = InMemoryJobStore(lease_seconds=settings.worker_lease_seconds)
+        budget = build_rate_budget(settings=settings, metrics=metrics)
+        usage = build_usage_sink(settings=settings)
+        verdicts = build_verdict_store(settings=settings)
+        self.app = create_app(
+            settings=settings,
+            store=self.store,
+            metrics=metrics,
+            budget=budget,
+            usage=usage,
+            verdicts=verdicts,
+        )
+        self.context = build_worker(
+            settings=settings,
+            store=self.store,
+            metrics=metrics,
+            http_client=http_client,
+            budget=budget,
+            usage_sink=usage,
+            verdict_store=verdicts,
+            **build_overrides,  # type: ignore[arg-type]
+        )
+        self.context.drain_after_job = False
+        self._metrics = metrics
+        self._stopping = asyncio.Event()
+
+    def stop(self) -> None:
+        """Ask :meth:`run` to return. Idempotent."""
+        self._stopping.set()
+
+    async def run(self, *, sockets: list[socket.socket] | None = None) -> None:
+        """Serve, work and deliver until :meth:`stop`.
+
+        Listens on ``sockets``, or else on the configured host and port.
+        """
+        server = _Server(
+            uvicorn.Config(
+                self.app,
+                host=self.settings.ai_engine_host,
+                port=self.settings.ai_engine_port,
+                log_config=None,
+                access_log=False,
+                ws="none",
+            )
+        )
+        identity = f"{socket.gethostname()}-{os.getpid()}"
+        workers = [
+            WorkerLoop(
+                store=self.store,
+                run_job=self.context.run_job,
+                drain=_nothing_to_drain,
+                reconcile=None,
+                metrics=self._metrics,
+                worker_name=f"{identity}-{index}",
+            )
+            for index in range(self.settings.stateless_workers)
+        ]
+        # Exactly one loop delivers and reconciles, as with one reconciler per store.
+        delivery = self.context.reconcile_loop(
+            worker_name=f"{identity}-delivery",
+            reconcile_every_ticks=max(1, self.settings.reconcile_interval_seconds),
+        )
+        loops = [*workers, delivery]
+        serving = asyncio.create_task(server.serve(sockets=sockets))
+        running = [asyncio.create_task(loop.run()) for loop in loops]
+        stopped = asyncio.create_task(self._stopping.wait())
+        try:
+            # A server or loop that ends on its own also ends the run, so nothing limps on.
+            await asyncio.wait([stopped, serving, *running], return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            stopped.cancel()
+            await self._stop_all(server, serving, loops, running)
+
+    async def _stop_all(
+        self,
+        server: uvicorn.Server,
+        serving: asyncio.Task[None],
+        loops: list[WorkerLoop],
+        running: list[asyncio.Task],
+    ) -> None:
+        """Let every loop finish its current job, then stop the server."""
+        for loop in loops:
+            loop.request_stop()
+        try:
+            await asyncio.gather(*running)
+        finally:
+            server.should_exit = True
+            await serving

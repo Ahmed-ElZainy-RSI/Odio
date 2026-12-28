@@ -1,35 +1,21 @@
 """Exercise the real API, SQLite ledger, worker and outbox against a V2 HTTP fake."""
 
-import hashlib
-import hmac
-import io
 import json
 import time
 from uuid import uuid4
 
 import httpx
 import pytest
-from PIL import Image
 
 from ai_engine.adapters.ai.tts import SyntheticTts
 from ai_engine.adapters.persistence.sql import SqliteJobStore
 from ai_engine.api.app import create_app
-from ai_engine.artifacts.tokenizer import tokenize
 from ai_engine.config.settings import Settings
 from ai_engine.observability.metrics import Metrics
 from ai_engine.worker import build_worker
 from tests.e2e.test_job_a_end_to_end import BACKEND, make_settings
 from tests.e2e.test_job_b_end_to_end import ARABIC_TEXT, perfect_transcriber
-
-
-def headers(secret, method, path, body, age=0):
-    timestamp = str(int(time.time()) - age)
-    message = f"{method}\n{path}\n{timestamp}\n{hashlib.sha256(body).hexdigest()}"
-    return {
-        "X-Timestamp": timestamp,
-        "X-Signature": hmac.digest(secret, message.encode(), "sha256").hex(),
-        "Content-Type": "application/json",
-    }
+from tests.e2e.v2_fakes import FakeBackend, Ocr, headers
 
 
 @pytest.mark.parametrize("case", ["text", "empty", "audio", "invalid"])
@@ -111,162 +97,8 @@ async def test_v2(tmp_path, case, extensions):
     job = await store.claim_job("v2-test")
     assert job.job_id == job_id and await store.claim_job("v2-test") is None
     assert job.file_id == "source"
-    puts = []
-    reports = []
-    batch_requests = []
-    batches = []
-    calls = []
-    signed_reports = []
-
-    class Ocr:
-        def extract_page(self, *, page_image, pdf_path, page_number):
-            assert pdf_path is None and page_image.startswith(b"\x89PNG")
-            calls.append(page_number)
-            return tokenize(ARABIC_TEXT if case == "text" else "", 1), None
-
-    def backend(req):
-        target = req.url.path
-        assert "authorization" not in req.headers
-        if target in ("/source", "/fresh") or req.method == "PUT":
-            assert not any(h.startswith("x-ai-") for h in req.headers)
-            assert "x-signature" not in req.headers and "x-timestamp" not in req.headers
-            if req.method == "PUT":
-                assert req.headers["x-ticket"] == target[1:]
-                entry = next(f for f in batches[0]["files"] if f["clientRef"] == target[1:])
-                assert (
-                    int(req.headers["Content-Length"]) == entry["sizeInBytes"] == len(req.content)
-                )
-                assert req.headers["Content-Type"] == entry["contentType"]
-                puts.append((target, req.content))
-                if (
-                    extensions
-                    and len(batches) == 1
-                    and (target == "/text" or (reports and target == "/timing"))
-                ):
-                    return httpx.Response(403)
-                if len(batches) > 1:
-                    assert req.headers["x-renewed"] == "yes"
-                    assert req.url.query == b"fresh"
-                return httpx.Response(200)
-            if target == "/source":
-                return httpx.Response(403)
-            buf = io.BytesIO()
-            Image.new("RGB", (20, 20), "white").save(buf, "PNG")
-            return httpx.Response(
-                200,
-                content=ARABIC_TEXT.encode()
-                if audio
-                else b"bad"
-                if case == "invalid"
-                else buf.getvalue(),
-            )
-        assert req.headers["x-ai-job-id"] == str(job_id)
-        assert req.headers["x-request-id"] and req.headers["x-ai-reason"]
-        assert req.headers["x-ai-stage"] == {
-            "get-download-url": "refresh_download",
-            "batch": "initialize_upload",
-        }.get(target.split("/")[-1], target.split("/")[-1])
-        if target.endswith("/completed") and case == "empty":
-            assert "Skip audio" in req.headers["x-ai-reason"]
-        if target.endswith("/completed") and audio and reports:
-            assert "Re-uploaded" in req.headers["x-ai-reason"]
-        ts = req.headers["x-timestamp"]
-        msg = f"{req.method}\n{target}\n{ts}\n{hashlib.sha256(req.content).hexdigest()}"
-        assert req.headers["x-signature"] == hmac.digest(b"out", msg.encode(), "sha256").hex()
-        if target == "/api/files/source/get-download-url":
-            assert req.method == "GET" and req.content == b""
-            return httpx.Response(200, json={"url": BACKEND + "/fresh"})
-        body = json.loads(req.content)
-        if target == "/api/files/initialize-upload/batch":
-            assert req.method == "POST" and set(body) == {"jobId", "files"}
-            batch_requests.append(req.content)
-            if audio and extensions and len(batch_requests) == 1:
-                raise httpx.ReadTimeout("Batch response lost", request=req)
-            entries = {f["clientRef"]: f for f in body["files"]}
-            if batches:
-                assert extensions and len(batches) == 1
-                assert body["files"] == [batches[0]["files"][-1]]
-            else:
-                assert set(entries) == ({"audio", "timing"} if audio else {"text"})
-            for ref, entry in entries.items():
-                assert set(entry) == {"clientRef", "fileName", "contentType", "sizeInBytes"}
-                assert (
-                    entry["fileName"]
-                    == {"audio": "audio.wav", "timing": "timing.json", "text": "text.txt"}[ref]
-                )
-                assert (
-                    entry["contentType"].split(";")[0]
-                    == {"audio": "audio/wav", "timing": "application/json", "text": "text/plain"}[
-                        ref
-                    ]
-                )
-            batches.append(body)
-            assert body["jobId"] == str(job_id)
-            return httpx.Response(
-                200,
-                json={
-                    "files": [
-                        {
-                            "clientRef": ref,
-                            "fileId": ref,
-                            "upload": {
-                                "url": BACKEND + "/" + ref + ("?fresh" if len(batches) > 1 else ""),
-                                "requiredHeaders": {
-                                    "x-ticket": ref,
-                                    **({"x-renewed": "yes"} if len(batches) > 1 else {}),
-                                    "Content-Length": str(entries[ref]["sizeInBytes"]),
-                                    "Content-Type": entries[ref]["contentType"],
-                                },
-                            },
-                        }
-                        for ref in reversed([f["clientRef"] for f in body["files"]])
-                    ]
-                },
-            )
-        assert req.method == "PATCH"
-        assert target == f"/api/jobs/{job_id}/" + ("failed" if case == "invalid" else "completed")
-        signed_reports.append(req.content)
-        if extensions:
-            info = body.pop("diagnostics")
-            assert info["historyPath"] == f"/api/jobs/{job_id}/history"
-            assert (
-                info["code"]
-                == {
-                    "invalid": "SOURCE_INVALID",
-                    "empty": "EMPTY_PAGE",
-                    "text": "OCR_COMPLETED",
-                    "audio": "AUDIO_COMPLETED",
-                }[case]
-            )
-            if case in ("text", "empty"):
-                assert info["imageQuality"]["warnings"] == ["LOW_RESOLUTION", "LOW_CONTRAST"]
-                assert info["imageQuality"]["ocrFormat"] == "PNG"
-            else:
-                assert "imageQuality" not in info
-            assert info["reason"]
-            assert info["recommendedAction"] == {
-                "invalid": "CONVERT_IMAGE",
-                "empty": "SKIP_AUDIO",
-            }.get(case, "NONE")
-            if case == "invalid":
-                assert info["causeCode"] == "INVALID_IMAGE_FORMAT"
-            assert info["durationMs"] >= 0 and info["attempt"] == 1
-            if case != "invalid":
-                assert info["wordCount"] == (0 if case == "empty" else len(ARABIC_TEXT.split()))
-            else:
-                assert info["stage"] == "ocr"
-            if audio:
-                assert info["audioDurationMs"] > 0
-            if case == "invalid":
-                assert info["reason"] == body["reason"] and info["retryable"] is False
-        reports.append(body)
-        if audio and len(reports) == 1:
-            return httpx.Response(
-                422, json={"errorCode": "FILE_NOT_UPLOADED", "fileIds": ["timing"]}
-            )
-        if case == "text" and len(reports) <= 2:
-            return httpx.Response(503 if len(reports) == 1 else 599)
-        return httpx.Response(200)
+    ocr = Ocr(ARABIC_TEXT if case == "text" else "")
+    backend = FakeBackend(job_id=job_id, case=case, extensions=extensions)
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(backend)) as client:
         worker = build_worker(
@@ -274,11 +106,13 @@ async def test_v2(tmp_path, case, extensions):
             store=store,
             metrics=Metrics(),
             http_client=client,
-            ocr=Ocr(),
+            ocr=ocr,
             tts=SyntheticTts(),
             transcriber=perfect_transcriber(ARABIC_TEXT),
         )
         await worker.run_job(job)
+    puts, reports, batches = backend.puts, backend.reports, backend.batches
+    batch_requests, signed_reports = backend.batch_requests, backend.signed_reports
     assert reports and not await store.pending_callbacks(limit=100)
     assert len(set(signed_reports)) == 1
     if audio and extensions:
@@ -289,7 +123,7 @@ async def test_v2(tmp_path, case, extensions):
     if extensions and puts:
         assert puts[-1] == puts[-2]
         puts.pop()
-    assert calls == ([1] if case in ("text", "empty") else [])
+    assert ocr.calls == ([1] if case in ("text", "empty") else [])
     if case == "invalid":
         assert set(reports[0]) == {"reason"} and reports[0]["reason"] and not puts
         async with httpx.AsyncClient(

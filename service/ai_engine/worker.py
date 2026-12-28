@@ -68,12 +68,19 @@ class WorkerContext:
     uploads: BackendV2 | None = None
     usage: object = None  # the UsageSink; closed by the process that owns the worker
     verdicts: object = None  # the VerdictStore; likewise
+    # Off where one dedicated loop delivers: the drainer does not lock a row while sending
+    # it, so two concurrent drains in one process would send the same callback twice.
+    drain_after_job: bool = True
 
     async def run_job(self, job: Job) -> JobOutcome | AudioJobOutcome:
-        """Run one job of either type to a terminal state, then drain callbacks."""
+        """Run one job of either type to a terminal state, then drain callbacks.
+
+        The drain is skipped when ``drain_after_job`` is off.
+        """
         async with maintain_claim(self.store, job, self.settings.worker_lease_seconds):
             outcome = await self._process(job)
-        await self.drainer.drain()
+        if self.drain_after_job:
+            await self.drainer.drain()
         if self.uploads and job.attempt > 1:
             await self.uploads.release_local_files(job.job_id)
         return outcome

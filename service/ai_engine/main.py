@@ -1,9 +1,12 @@
 """Entrypoints.
 
 One image, three roles, one command each: `ai-engine-api`, `ai-engine-worker`,
-`ai-engine-reconciler`. Every role must be pointed at the same `JOB_STORE_PATH` -- the API
-writes the job, the worker claims it, the reconciler enforces its deadline, and they
+`ai-engine-reconciler`. Every one of them must be pointed at the same `JOB_STORE_PATH` --
+the API writes the job, the worker claims it, the reconciler enforces its deadline, and they
 coordinate through nothing else.
+
+`AI_ENGINE_ROLE=stateless` is the exception: all three run in one process around one
+in-memory store (see :mod:`ai_engine.stateless_runtime`).
 """
 
 from __future__ import annotations
@@ -27,7 +30,7 @@ def run_api() -> None:
 
     uvicorn.run(
         create_app(settings=settings),
-        host="0.0.0.0",
+        host=settings.ai_engine_host,
         port=settings.ai_engine_port,
         log_config=None,  # structlog owns stdout
     )
@@ -151,6 +154,53 @@ def run_reconciler() -> None:  # pragma: no cover - exercised by tests at the lo
     asyncio.run(main_loop())
 
 
+def run_stateless() -> None:
+    """The API, the workers and callback delivery in one process, keeping nothing on disk."""
+    import asyncio
+    import tempfile
+    from pathlib import Path
+
+    assert_no_dotenv_on_disk()
+    settings = get_settings()
+    settings.require_secrets()
+
+    async def main_loop() -> None:
+        import httpx
+
+        from ai_engine.observability.logging import configure_logging, get_logger
+        from ai_engine.observability.metrics import METRICS
+        from ai_engine.stateless_runtime import StatelessEngine, wipe_working_dirs
+
+        configure_logging(
+            level=settings.ai_engine_log_level,
+            json_logs=settings.ai_engine_json_logs,
+            role="stateless",
+            version=settings.ai_engine_version,
+        )
+        log = get_logger("ai_engine.main")
+        removed = wipe_working_dirs(settings.scratch_dir, temp_dir=Path(tempfile.gettempdir()))
+        log.info("stateless.wiped", removed=removed)
+        timeout = httpx.Timeout(
+            connect=settings.http_connect_timeout_seconds,
+            read=settings.http_read_timeout_seconds,
+            write=settings.http_read_timeout_seconds,
+            pool=settings.http_read_timeout_seconds,
+        )
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            engine = StatelessEngine(settings, http_client=client, metrics=METRICS)
+            context = engine.context
+            try:
+                await engine.run()
+            finally:
+                for owned in (engine.store, context.budget, context.usage, context.verdicts):
+                    closer = getattr(owned, "close", None)
+                    if closer is not None:
+                        await closer()
+                log.info("stateless.exited")
+
+    asyncio.run(main_loop())
+
+
 def main() -> None:  # pragma: no cover - thin dispatch
     settings = get_settings()
     match settings.ai_engine_role:
@@ -160,6 +210,8 @@ def main() -> None:  # pragma: no cover - thin dispatch
             run_worker()
         case Role.RECONCILER:
             run_reconciler()
+        case Role.STATELESS:
+            run_stateless()
         case other:
             sys.exit(f"unknown AI_ENGINE_ROLE: {other}")
 

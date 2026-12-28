@@ -36,8 +36,10 @@ why `tests/unit/test_config.py` now has a section that goes through `os.environ`
 
 | Key | Type | Default | Notes |
 |---|---|---|---|
-| `AI_ENGINE_ROLE` | `api`\|`worker`\|`reconciler` | `api` | Selects the entrypoint |
+| `AI_ENGINE_ROLE` | `api`\|`worker`\|`reconciler`\|`stateless` | `api` | Selects the entrypoint. `stateless` requires `JOB_STORE=memory` and `BACKEND_CONTRACT_V2=true`; see [08-operations.md](08-operations.md#stateless-role) |
+| `AI_ENGINE_HOST` | str | `0.0.0.0` | Address the API listens on. Windows sets `127.0.0.1` behind IIS |
 | `AI_ENGINE_PORT` | int | `9099` | Matches the spec's example |
+| `STATELESS_WORKERS` | int, 1–32 | `4` | Worker loops in the `stateless` process: how many jobs run at once |
 | `AI_ENGINE_LOG_LEVEL` | str | `INFO` | |
 | `AI_ENGINE_JSON_LOGS` | bool | `true` | `false` gives human-readable console output |
 | `AI_ENGINE_VERSION` | str | `0.1.0` | Stamped on every log line |

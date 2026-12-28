@@ -44,6 +44,7 @@ class Role(StrEnum):
     API = "api"
     WORKER = "worker"
     RECONCILER = "reconciler"
+    STATELESS = "stateless"
 
 
 class Settings(BaseSettings):
@@ -67,7 +68,10 @@ class Settings(BaseSettings):
 
     # ── Role and server ──────────────────────────────────────────────────────────
     ai_engine_role: Role = Role.API
+    ai_engine_host: str = "0.0.0.0"
     ai_engine_port: int = 9099
+    # Worker loops inside the one `stateless` process.
+    stateless_workers: int = Field(default=4, ge=1, le=32)
     ai_engine_log_level: str = "INFO"
     ai_engine_version: str = "0.2.0"
     ai_engine_json_logs: bool = True
@@ -327,6 +331,15 @@ class Settings(BaseSettings):
             raise ValueError(f"job_store must be one of {sorted(allowed)}, got {value!r}")
         return value
 
+    @model_validator(mode="after")
+    def _stateless_keeps_no_state(self) -> Settings:
+        if self.ai_engine_role is Role.STATELESS:
+            if self.job_store != "memory":
+                raise ValueError("AI_ENGINE_ROLE=stateless requires JOB_STORE=memory")
+            if not self.backend_contract_v2:
+                raise ValueError("AI_ENGINE_ROLE=stateless requires BACKEND_CONTRACT_V2=true")
+        return self
+
     @field_validator("environment")
     @classmethod
     def _known_environment(cls, value: str) -> str:
@@ -345,7 +358,8 @@ class Settings(BaseSettings):
             problems.append(
                 "SOURCE_URL_RESOLVE_AND_CHECK is off: private and metadata addresses are reachable"
             )
-        if self.job_store == "memory":
+        # The stateless role is memory-only by design: the Backend resubmits what it loses.
+        if self.job_store == "memory" and self.ai_engine_role is not Role.STATELESS:
             problems.append("JOB_STORE=memory: a restart loses every job in flight")
         paid = (
             self.ocr_engine != "textlayer"

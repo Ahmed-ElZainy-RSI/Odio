@@ -1,0 +1,120 @@
+"""One process: the real API over a real socket, the workers and the delivery loop."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import socket
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
+from pathlib import Path
+from uuid import uuid4
+
+import httpx
+
+from ai_engine.adapters.ai.tts import SyntheticTts
+from ai_engine.config.settings import Settings
+from ai_engine.observability.metrics import Metrics
+from ai_engine.stateless_runtime import StatelessEngine
+from tests.e2e.test_job_a_end_to_end import BACKEND, make_settings
+from tests.e2e.test_job_b_end_to_end import ARABIC_TEXT, perfect_transcriber
+from tests.e2e.v2_fakes import FakeBackend, Ocr, headers
+
+
+def stateless_settings(tmp_path: Path, **overrides: object) -> Settings:
+    config = make_settings(tmp_path).model_dump()
+    config.update(
+        ai_engine_role="stateless",
+        job_store="memory",
+        stateless_workers=2,
+        backend_contract_v2=True,
+        backend_to_ai_secret="in",
+        ai_to_backend_secret="out",
+        ocr_engine="auto",
+    )
+    config.update(overrides)
+    return Settings(**config)
+
+
+async def until(condition: Callable[[], object], seconds: float = 10) -> None:
+    async with asyncio.timeout(seconds):
+        while not condition():
+            await asyncio.sleep(0.01)
+
+
+@asynccontextmanager
+async def serving(tmp_path: Path, backend: Callable) -> AsyncIterator[tuple]:
+    """The engine on an ephemeral loopback socket, stopped and awaited on the way out."""
+    async with httpx.AsyncClient(transport=httpx.MockTransport(backend)) as client:
+        engine = StatelessEngine(
+            stateless_settings(tmp_path),
+            http_client=client,
+            metrics=Metrics(),
+            ocr=Ocr(),
+            tts=SyntheticTts(),
+            transcriber=perfect_transcriber(ARABIC_TEXT),
+        )
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            url = f"http://127.0.0.1:{sock.getsockname()[1]}"
+            task = asyncio.create_task(engine.run(sockets=[sock]))
+            try:
+                async with httpx.AsyncClient(base_url=url, trust_env=False) as api:
+                    yield engine, api, task
+            finally:
+                engine.stop()
+                await asyncio.wait_for(task, 5)
+
+
+async def post_page(api: httpx.AsyncClient) -> str:
+    job_id = str(uuid4())
+    raw = json.dumps(
+        {
+            "jobId": job_id,
+            "fileId": "source",
+            "sourceDownloadUrl": BACKEND + "/source",
+            "jobType": "PAGE_TEXT_EXTRACTION",
+        }
+    ).encode()
+    accepted = await api.post(
+        "/api/jobs", content=raw, headers=headers(b"in", "POST", "/api/jobs", raw)
+    )
+    assert accepted.status_code == 202
+    return job_id
+
+
+async def test_one_process_accepts_and_completes_a_v2_job(tmp_path: Path) -> None:
+    backend = FakeBackend()
+    async with serving(tmp_path, backend) as (engine, api, task):
+        job_id = await post_page(api)
+        await until(lambda: backend.patches)
+        assert [patch[:2] for patch in backend.patches] == [(job_id, "completed")]
+        exposition = (await api.get("/metrics")).text
+        assert "ai_engine_jobs_accepted_total" in exposition
+        assert "ai_engine_outbox_pending" in exposition
+        assert engine.app.state.store is engine.store is engine.context.store
+        assert engine.app.state.usage is engine.context.usage
+        assert engine.app.state.verdicts is engine.context.verdicts
+        assert engine.app.state.budget is engine.context.budget
+        engine.stop()
+        engine.stop()
+        await asyncio.wait_for(task, 5)
+
+
+async def test_a_slow_callback_is_sent_by_one_loop_only(tmp_path: Path) -> None:
+    """The delivery loop ticks every second; a worker must not send the same row meanwhile."""
+    fake = FakeBackend()
+    attempts: list[str] = []
+
+    async def backend(request: httpx.Request) -> httpx.Response:
+        if request.method == "PATCH":
+            attempts.append(request.url.path)
+            await asyncio.sleep(1.5)
+        return fake(request)
+
+    async with serving(tmp_path, backend) as (engine, api, _):
+        await post_page(api)
+        await until(lambda: fake.patches)
+        await asyncio.sleep(1.5)  # outlast any second sender that started before the first ack
+        assert len(attempts) == 1
+        assert await engine.store.pending_callbacks() == []

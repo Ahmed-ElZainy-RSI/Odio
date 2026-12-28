@@ -145,6 +145,20 @@ Kubernetes, so the store's `claimed_by` names the exact process holding a lease.
 with two worker containers on one volume: they claim different jobs, and `claimed_by`
 distinguishes them.
 
+## Stateless role
+
+`AI_ENGINE_ROLE=stateless` (console entry: `python -m ai_engine.main`) runs the API,
+`STATELESS_WORKERS` worker loops and one callback delivery loop in a single process around an
+in-memory job store. It is the role for the native Windows deployment; see §A.1 of the
+[Windows Server deployment plan](Claude-Windows-Server-Deployment-Plan.md) for what
+"stateless" means there and what a crash loses.
+
+* Run **exactly one** instance per environment. Duplicate detection and history live in its memory.
+* Every start empties `SCRATCH_DIR/backend-v2` and removes leftover `ai-engine-align-*`
+  folders from the temp directory. It refuses to empty a folder less than two levels below
+  the root.
+* `/health`, `/ready` and `/metrics` are all served on `AI_ENGINE_HOST:AI_ENGINE_PORT`.
+
 ## Day-2 questions
 
 **"The Backend says book X is stuck. What is happening?"**
