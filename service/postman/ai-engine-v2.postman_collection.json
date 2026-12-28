@@ -1,0 +1,918 @@
+{
+  "info": {
+    "name": "AI Engine V2 (Windows server)",
+    "_postman_id": "8b0d3c1e-7a8e-4d7e-9a2c-5f1c2b9e0a11",
+    "description": "Tests the stateless AI engine deployed on Windows Server, Backend contract V2.\n\nSetup:\n1. Import this collection and the 'AI Engine - Windows server' environment; select the environment.\n2. In the environment, put BACKEND_TO_AI_SECRET (from C:\\ai-engine\\services\\host.toml on the server) into backendToAiSecret's CURRENT value only, so it is never synced or exported.\n3. Trust the engine's own certificate: Settings > Certificates > CA certificates > ON, select ai-engine.pem (from the deploy; SHA-256 2C:98:07:66:...:AF:91). Or, less safely, Settings > General > SSL certificate verification OFF.\n4. Run the collection (Runner), or the folders in order.\n\nEvery request is signed by the collection's pre-request script: X-Timestamp (Unix seconds) and X-Signature = hex HMAC-SHA256(secret, METHOD\\nraw-path?query\\ntimestamp\\nhex SHA-256(body)). The server rejects timestamps more than 300 s off, so the computer's clock must be right.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Backend V2 signing, as service/ai_engine/domain/signature.py verifies it:",
+          "//   X-Timestamp = Unix seconds",
+          "//   X-Signature = hex HMAC-SHA256(secret, METHOD \\n raw-path?query \\n timestamp \\n hex SHA-256(body))",
+          "// Request-name tags change the behaviour for negative tests:",
+          "//   [unsigned]   send no signature headers",
+          "//   [bad-secret] sign with a wrong secret",
+          "//   [stale]      sign with a timestamp 10 minutes old (server allows 300 s)",
+          "const name = pm.info.requestName || '';",
+          "pm.request.headers.remove('X-Timestamp');",
+          "pm.request.headers.remove('X-Signature');",
+          "// Requests that create a job get a fresh id here, before the body is hashed.",
+          "const NEW_IDS = { 'Create text-extraction job': 'textJobId', 'Create audio and timing job': 'audioJobId' };",
+          "if (NEW_IDS[name]) { pm.collectionVariables.set(NEW_IDS[name], pm.variables.replaceIn('{{$guid}}')); }",
+          "if (name.includes('[unsigned]')) { return; }",
+          "const cj = require('crypto-js');",
+          "",
+          "let secret = pm.variables.get('backendToAiSecret');",
+          "if (!secret) { throw new Error('Set backendToAiSecret in the environment (Current value) first.'); }",
+          "if (name.includes('[bad-secret]')) { secret = 'not-the-real-secret'; }",
+          "",
+          "let ts = Math.floor(Date.now() / 1000);",
+          "if (name.includes('[stale]')) { ts -= 600; }",
+          "const timestamp = String(ts);",
+          "",
+          "const method = pm.request.method.toUpperCase();",
+          "const target = pm.variables.replaceIn(pm.request.url.getPathWithQuery());",
+          "let body = '';",
+          "if (pm.request.body && pm.request.body.mode === 'raw' && pm.request.body.raw) {",
+          "    body = pm.variables.replaceIn(pm.request.body.raw);",
+          "}",
+          "const bodyHash = cj.SHA256(cj.enc.Utf8.parse(body)).toString(cj.enc.Hex);",
+          "const message = [method, target, timestamp, bodyHash].join('\\n');",
+          "const sig = cj.HmacSHA256(cj.enc.Utf8.parse(message), cj.enc.Utf8.parse(secret))",
+          "    .toString(cj.enc.Hex);",
+          "",
+          "pm.request.headers.upsert({ key: 'X-Timestamp', value: timestamp });",
+          "pm.request.headers.upsert({ key: 'X-Signature', value: sig });"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "textJobId",
+      "value": ""
+    },
+    {
+      "key": "audioJobId",
+      "value": ""
+    },
+    {
+      "key": "historyCursor",
+      "value": "0"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Security and transport",
+      "description": "The engine must refuse anything that is not correctly signed, and must hide its operations pages from the network.",
+      "item": [
+        {
+          "name": "Unsigned request is refused [unsigned]",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/jobs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "jobs"
+              ]
+            },
+            "description": "No X-Timestamp / X-Signature headers. Expect 401 AUTHENTICATION_ERROR.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"jobId\": \"00000000-0000-4000-8000-000000000001\",\n  \"jobType\": \"PAGE_TEXT_EXTRACTION\",\n  \"fileId\": \"postman-check\",\n  \"sourceDownloadUrl\": \"https://{{sourceHost}}/postman/page.png\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('returns 401', function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});",
+                  "",
+                  "pm.test('error code is AUTHENTICATION_ERROR', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.code).to.eql('AUTHENTICATION_ERROR');",
+                  "    pm.expect(json.reason).to.be.a('string').and.not.empty;",
+                  "    pm.expect(json.error.code).to.eql('AUTHENTICATION_ERROR');",
+                  "});",
+                  "",
+                  "pm.test('response carries a request id', function () {",
+                  "    pm.expect(pm.response.headers.get('x-request-id')).to.be.a('string').and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Wrong secret is refused [bad-secret]",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/jobs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "jobs"
+              ]
+            },
+            "description": "Signed with a secret that is not the engine's. Expect 401.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"jobId\": \"00000000-0000-4000-8000-000000000001\",\n  \"jobType\": \"PAGE_TEXT_EXTRACTION\",\n  \"fileId\": \"postman-check\",\n  \"sourceDownloadUrl\": \"https://{{sourceHost}}/postman/page.png\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('returns 401', function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});",
+                  "",
+                  "pm.test('error code is AUTHENTICATION_ERROR', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.code).to.eql('AUTHENTICATION_ERROR');",
+                  "    pm.expect(json.reason).to.be.a('string').and.not.empty;",
+                  "    pm.expect(json.error.code).to.eql('AUTHENTICATION_ERROR');",
+                  "});",
+                  "",
+                  "pm.test('reason says the signature does not match', function () {",
+                  "    pm.expect(pm.response.json().reason).to.include('Signature does not match');",
+                  "});",
+                  "",
+                  "pm.test('response carries a request id', function () {",
+                  "    pm.expect(pm.response.headers.get('x-request-id')).to.be.a('string').and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Old timestamp is refused [stale]",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/jobs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "jobs"
+              ]
+            },
+            "description": "Correct secret, timestamp 10 minutes old. The engine allows 300 s of clock skew. Expect 401.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"jobId\": \"00000000-0000-4000-8000-000000000001\",\n  \"jobType\": \"PAGE_TEXT_EXTRACTION\",\n  \"fileId\": \"postman-check\",\n  \"sourceDownloadUrl\": \"https://{{sourceHost}}/postman/page.png\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('returns 401', function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});",
+                  "",
+                  "pm.test('error code is AUTHENTICATION_ERROR', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.code).to.eql('AUTHENTICATION_ERROR');",
+                  "    pm.expect(json.reason).to.be.a('string').and.not.empty;",
+                  "    pm.expect(json.error.code).to.eql('AUTHENTICATION_ERROR');",
+                  "});",
+                  "",
+                  "pm.test('reason mentions the clock', function () {",
+                  "    pm.expect(pm.response.json().reason).to.include('300 seconds');",
+                  "});",
+                  "",
+                  "pm.test('response carries a request id', function () {",
+                  "    pm.expect(pm.response.headers.get('x-request-id')).to.be.a('string').and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Operations page is hidden from the network [unsigned]",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/ready",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ready"
+              ]
+            },
+            "description": "/ready, /health and /metrics answer only on the server itself (loopback). From anywhere else: 404."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('returns 404 from outside the server', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Metrics are hidden from the network [unsigned]",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/metrics",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "metrics"
+              ]
+            },
+            "description": "Same rule as /ready. Expect 404 from outside the server."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('returns 404 from outside the server', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2. Request validation",
+      "description": "Correctly signed requests with bad bodies. Expect 422 VALIDATION_ERROR and no job created.",
+      "item": [
+        {
+          "name": "Empty body is rejected",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/jobs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "jobs"
+              ]
+            },
+            "description": "Signed, but missing every field.",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('returns 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});",
+                  "",
+                  "pm.test('response carries a request id', function () {",
+                  "    pm.expect(pm.response.headers.get('x-request-id')).to.be.a('string').and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Unknown jobType is rejected",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/jobs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "jobs"
+              ]
+            },
+            "description": "jobType must be PAGE_TEXT_EXTRACTION or PAGE_AUDIO_AND_TEXT_TIMING_GENERATION.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"jobId\": \"00000000-0000-4000-8000-000000000001\",\n  \"jobType\": \"SOMETHING_ELSE\",\n  \"fileId\": \"postman-check\",\n  \"sourceDownloadUrl\": \"https://{{sourceHost}}/postman/page.png\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('returns 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});",
+                  "",
+                  "pm.test('response carries a request id', function () {",
+                  "    pm.expect(pm.response.headers.get('x-request-id')).to.be.a('string').and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Extra field is rejected",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/jobs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "jobs"
+              ]
+            },
+            "description": "The V2 body forbids unknown fields.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"jobId\": \"00000000-0000-4000-8000-000000000001\",\n  \"jobType\": \"PAGE_TEXT_EXTRACTION\",\n  \"fileId\": \"postman-check\",\n  \"sourceDownloadUrl\": \"https://{{sourceHost}}/postman/page.png\",\n  \"unexpected\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('returns 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});",
+                  "",
+                  "pm.test('response carries a request id', function () {",
+                  "    pm.expect(pm.response.headers.get('x-request-id')).to.be.a('string').and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Plain-http source URL is rejected",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/jobs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "jobs"
+              ]
+            },
+            "description": "sourceDownloadUrl must use https.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"jobId\": \"00000000-0000-4000-8000-000000000001\",\n  \"jobType\": \"PAGE_TEXT_EXTRACTION\",\n  \"fileId\": \"postman-check\",\n  \"sourceDownloadUrl\": \"http://{{sourceHost}}/postman/page.png\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('returns 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});",
+                  "",
+                  "pm.test('error code is VALIDATION_ERROR', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.code).to.eql('VALIDATION_ERROR');",
+                  "    pm.expect(json.reason).to.be.a('string').and.not.empty;",
+                  "    pm.expect(json.error.code).to.eql('VALIDATION_ERROR');",
+                  "});",
+                  "",
+                  "pm.test('response carries a request id', function () {",
+                  "    pm.expect(pm.response.headers.get('x-request-id')).to.be.a('string').and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Source host not on the allowlist is rejected",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/jobs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "jobs"
+              ]
+            },
+            "description": "Only hosts in SOURCE_URL_ALLOWED_HOSTS (and their subdomains) are fetched. Protects against SSRF.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"jobId\": \"00000000-0000-4000-8000-000000000001\",\n  \"jobType\": \"PAGE_TEXT_EXTRACTION\",\n  \"fileId\": \"postman-check\",\n  \"sourceDownloadUrl\": \"https://example.com/page.png\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('returns 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});",
+                  "",
+                  "pm.test('error code is VALIDATION_ERROR', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.code).to.eql('VALIDATION_ERROR');",
+                  "    pm.expect(json.reason).to.be.a('string').and.not.empty;",
+                  "    pm.expect(json.error.code).to.eql('VALIDATION_ERROR');",
+                  "});",
+                  "",
+                  "pm.test('reason names the allowlist', function () {",
+                  "    pm.expect(pm.response.json().reason).to.include('allowlist');",
+                  "});",
+                  "",
+                  "pm.test('response carries a request id', function () {",
+                  "    pm.expect(pm.response.headers.get('x-request-id')).to.be.a('string').and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3. Jobs and history",
+      "description": "Run in order: each request uses ids saved by the one before.\n\nWith the placeholder settings (SOURCE_URL_ALLOWED_HOSTS=storage.invalid, BACKEND_BASE_URL=https://backend.invalid) jobs are accepted, then fail at the download step, and the callback cannot be delivered. History shows those steps. With real values, set sourceHost to your storage host and point the jobs at a real presigned URL.",
+      "item": [
+        {
+          "name": "Create text-extraction job",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/jobs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "jobs"
+              ]
+            },
+            "description": "Queues one PAGE_TEXT_EXTRACTION job. Returns 202 at once; the work runs in the background and the result is sent to the Backend's callback.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"jobId\": \"{{textJobId}}\",\n  \"jobType\": \"PAGE_TEXT_EXTRACTION\",\n  \"fileId\": \"postman-page-1\",\n  \"sourceDownloadUrl\": \"https://{{sourceHost}}/postman/page-1.png\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('returns 202 Accepted', function () {",
+                  "    pm.response.to.have.status(202);",
+                  "});",
+                  "pm.test('job is accepted and queued', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.code).to.eql('JOB_ACCEPTED');",
+                  "    pm.expect(json.duplicate).to.eql(false);",
+                  "    pm.expect(json.stage).to.eql('enqueue');",
+                  "    pm.expect(json.jobId).to.eql(pm.collectionVariables.get('textJobId'));",
+                  "    pm.expect(json.status).to.be.a('string');",
+                  "    pm.expect(json.requestId).to.be.a('string').and.not.empty;",
+                  "    pm.expect(Date.parse(json.acceptedAt)).to.be.a('number').and.not.NaN;",
+                  "});",
+                  "",
+                  "pm.test('response carries a request id', function () {",
+                  "    pm.expect(pm.response.headers.get('x-request-id')).to.be.a('string').and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Same job again is a duplicate, not a second run",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/jobs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "jobs"
+              ]
+            },
+            "description": "Re-sending the same jobId returns 202 JOB_DUPLICATE and queues nothing.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"jobId\": \"{{textJobId}}\",\n  \"jobType\": \"PAGE_TEXT_EXTRACTION\",\n  \"fileId\": \"postman-page-1\",\n  \"sourceDownloadUrl\": \"https://{{sourceHost}}/postman/page-1.png\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('returns 202', function () {",
+                  "    pm.response.to.have.status(202);",
+                  "});",
+                  "pm.test('flagged as duplicate', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.code).to.eql('JOB_DUPLICATE');",
+                  "    pm.expect(json.duplicate).to.eql(true);",
+                  "    pm.expect(json.jobId).to.eql(pm.collectionVariables.get('textJobId'));",
+                  "});",
+                  "",
+                  "pm.test('response carries a request id', function () {",
+                  "    pm.expect(pm.response.headers.get('x-request-id')).to.be.a('string').and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Job history",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/jobs/{{textJobId}}/history?after=0&limit=100",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "jobs",
+                "{{textJobId}}",
+                "history"
+              ],
+              "query": [
+                {
+                  "key": "after",
+                  "value": "0"
+                },
+                {
+                  "key": "limit",
+                  "value": "100"
+                }
+              ]
+            },
+            "description": "Events for the job in order. Pass nextAfter as `after` to page. Run it again after a few seconds to see the download step and its outcome."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('returns 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('history shape', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.code).to.eql('HISTORY_READ');",
+                  "    pm.expect(json.jobId).to.eql(pm.collectionVariables.get('textJobId'));",
+                  "    pm.expect(json.events).to.be.an('array').that.is.not.empty;",
+                  "    json.events.forEach(function (e) {",
+                  "        pm.expect(e).to.include.keys('id', 'at', 'stage', 'outcome', 'reason', 'durationMs');",
+                  "    });",
+                  "});",
+                  "pm.test('first event is the signature check', function () {",
+                  "    const first = pm.response.json().events[0];",
+                  "    pm.expect(first.stage).to.eql('authenticate');",
+                  "    pm.expect(first.outcome).to.eql('succeeded');",
+                  "});",
+                  "const json = pm.response.json();",
+                  "pm.collectionVariables.set('historyCursor', json.events.length ? String(json.events[json.events.length - 1].id) : '0');",
+                  "console.log('stages:', json.events.map(function (e) { return e.stage + ':' + e.outcome; }).join(' -> '));",
+                  "",
+                  "pm.test('response carries a request id', function () {",
+                  "    pm.expect(pm.response.headers.get('x-request-id')).to.be.a('string').and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Job history after a cursor",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/jobs/{{textJobId}}/history?after={{historyCursor}}&limit=100",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "jobs",
+                "{{textJobId}}",
+                "history"
+              ],
+              "query": [
+                {
+                  "key": "after",
+                  "value": "{{historyCursor}}"
+                },
+                {
+                  "key": "limit",
+                  "value": "100"
+                }
+              ]
+            },
+            "description": "Only events newer than the cursor saved by the previous request. May be empty."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('returns 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('only events after the cursor', function () {",
+                  "    const cursor = Number(pm.collectionVariables.get('historyCursor'));",
+                  "    pm.response.json().events.forEach(function (e) {",
+                  "        pm.expect(e.id).to.be.above(cursor);",
+                  "    });",
+                  "});",
+                  "",
+                  "pm.test('response carries a request id', function () {",
+                  "    pm.expect(pm.response.headers.get('x-request-id')).to.be.a('string').and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "History of an unknown job is 404",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/jobs/00000000-0000-4000-8000-00000000dead/history",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "jobs",
+                "00000000-0000-4000-8000-00000000dead",
+                "history"
+              ]
+            },
+            "description": "No job with this id."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('returns 404', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});",
+                  "",
+                  "pm.test('response carries a request id', function () {",
+                  "    pm.expect(pm.response.headers.get('x-request-id')).to.be.a('string').and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create audio and timing job",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/jobs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "jobs"
+              ]
+            },
+            "description": "Queues one PAGE_AUDIO_AND_TEXT_TIMING_GENERATION job (uses the paid TTS engine when real sources are set).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"jobId\": \"{{audioJobId}}\",\n  \"jobType\": \"PAGE_AUDIO_AND_TEXT_TIMING_GENERATION\",\n  \"fileId\": \"postman-page-1-audio\",\n  \"sourceDownloadUrl\": \"https://{{sourceHost}}/postman/page-1.png\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('returns 202 Accepted', function () {",
+                  "    pm.response.to.have.status(202);",
+                  "});",
+                  "pm.test('job is accepted and queued', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.code).to.eql('JOB_ACCEPTED');",
+                  "    pm.expect(json.duplicate).to.eql(false);",
+                  "    pm.expect(json.stage).to.eql('enqueue');",
+                  "    pm.expect(json.jobId).to.eql(pm.collectionVariables.get('audioJobId'));",
+                  "    pm.expect(json.status).to.be.a('string');",
+                  "    pm.expect(json.requestId).to.be.a('string').and.not.empty;",
+                  "    pm.expect(Date.parse(json.acceptedAt)).to.be.a('number').and.not.NaN;",
+                  "});",
+                  "",
+                  "pm.test('response carries a request id', function () {",
+                  "    pm.expect(pm.response.headers.get('x-request-id')).to.be.a('string').and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "protocolProfileBehavior": {
+    "strictSSL": true
+  }
+}
