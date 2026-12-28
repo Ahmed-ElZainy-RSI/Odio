@@ -1,0 +1,888 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Engine · Backend integration</title>
+<style>
+  :root { --bg:#f3f7f6; --card:#fff; --ink:#132e39; --muted:#49616b; --line:#ccdcd9;
+          --ok:#1a7f37; --bad:#c62828; --warn:#9a6700; --accent:#006c60; }
+  * { box-sizing:border-box; }
+  html { scroll-behavior:smooth; }
+  body { margin:0; font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; background:var(--bg); color:var(--ink); }
+  header { padding:22px 24px; background:var(--ink); color:#fff; }
+  header code { background:#24434f; }
+  header h1 { margin:0; font-size:19px; }
+  header p { margin:4px 0 0; color:#d1e5e6; font-size:13px; }
+  .layout { max-width:1180px; margin:0 auto; display:grid; grid-template-columns:200px minmax(0,1fr); gap:20px; padding:20px 24px 60px; }
+  nav { position:sticky; top:12px; align-self:start; font-size:13.5px; }
+  nav a { display:block; padding:5px 8px; color:var(--accent); text-decoration:none; border-radius:6px; }
+  nav a:hover { background:#e2f4ee; }
+  main { display:grid; gap:16px; min-width:0; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px 18px; min-width:0; }
+  h2 { margin:0 0 10px; font-size:17px; }
+  h3 { margin:20px 0 6px; font-size:14.5px; }
+  p { margin:8px 0; }
+  ul, ol { padding-left:20px; margin:8px 0; }
+  code { font-family:ui-monospace,Consolas,Menlo,monospace; font-size:.9em; background:#eef4f4; padding:1px 4px; border-radius:4px; overflow-wrap:anywhere; }
+  pre { background:#132e39; color:#ebfff8; padding:12px; border-radius:6px; overflow:auto; font-size:12.5px; line-height:1.45; max-height:460px; margin:8px 0; }
+  pre code { background:none; padding:0; font-size:inherit; overflow-wrap:normal; }
+  table { width:100%; border-collapse:collapse; font-size:13px; margin:8px 0; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:600; }
+  .scroll { overflow-x:auto; }
+  details { border:1px solid var(--line); border-radius:6px; padding:6px 10px; margin:8px 0; }
+  summary { cursor:pointer; font-weight:600; font-size:13.5px; }
+  label { display:block; font-size:13px; color:var(--muted); margin:8px 0 3px; }
+  input, select { width:100%; padding:7px 10px; border:1px solid var(--line); border-radius:6px; font:inherit; }
+  .row { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  .try { border:1px solid var(--accent); border-radius:8px; padding:10px 12px; margin:12px 0 4px; }
+  .try h4 { margin:0; font-size:14px; }
+  .actions { margin-top:10px; display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  button:disabled { opacity:.5; cursor:default; }
+  button { padding:7px 14px; border:1px solid var(--accent); background:var(--accent); color:#fff; border-radius:6px; font:inherit; cursor:pointer; }
+  .status { font-weight:600; }
+  .ok { color:var(--ok); } .bad { color:var(--bad); }
+  .hint { font-size:12.5px; color:var(--muted); }
+  .note { border-left:3px solid var(--warn); background:#fff8e6; padding:8px 10px; border-radius:4px; margin:10px 0; font-size:13.5px; }
+  .m { display:inline-block; font:600 12px ui-monospace,Consolas,monospace; color:#fff; background:var(--accent); border-radius:4px; padding:1px 6px; margin-right:6px; }
+  .check li { list-style:none; margin-left:-20px; padding:3px 0; }
+  .check input { width:auto; margin-right:8px; }
+  @media (max-width:800px) { .layout { grid-template-columns:1fr; } nav { position:static; } .row { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>AI Engine: Backend integration guide</h1>
+  <p>Base URL <code>https://ai-engine.5.9.241.170.sslip.io:9447</code> · Backend contract V2, stateless engine</p>
+</header>
+<div class="layout">
+<nav>
+  <a href="#overview">1. Overview</a>
+  <a href="#auth">2. Authentication</a>
+  <a href="#engine">3. Engine endpoints</a>
+  <a href="#backend">4. Your endpoints</a>
+  <a href="#errors">5. Error codes</a>
+  <a href="#cost">API cost</a>
+  <a href="#checklist">6. Checklist</a>
+</nav>
+<main>
+
+<section id="overview">
+  <h2>1. Overview</h2>
+  <p>Jobs are asynchronous. One job processes one input: a page image (text extraction) or a text file (audio and word timing).</p>
+  <ol>
+    <li>Backend: <code>POST /api/jobs</code> with a <code>jobId</code> you generate and a download URL for the input.</li>
+    <li>Engine: <code>202 Accepted</code>. No AI work has run yet.</li>
+    <li>Engine: downloads the input from <code>sourceDownloadUrl</code> and processes it.</li>
+    <li>Engine: asks your API for upload tickets and <code>PUT</code>s the results to the presigned URLs.</li>
+    <li>Engine: <code>PATCH</code>es your API with <code>completed</code> or <code>failed</code>.</li>
+  </ol>
+  <div class="scroll"><table>
+    <tr><th>Job type</th><th>Input</th><th>Output (file name, type)</th></tr>
+    <tr><td><code>PAGE_TEXT_EXTRACTION</code></td><td>One JPEG or PNG, up to 40 megapixels</td><td><code>text.txt</code> <code>text/plain</code>; nothing for a blank page</td></tr>
+    <tr><td><code>PAGE_AUDIO_AND_TEXT_TIMING_GENERATION</code></td><td>One UTF-8 text file</td><td><code>audio.wav</code> <code>audio/wav</code> and <code>timing.json</code> <code>application/json</code>, always both</td></tr>
+  </table></div>
+  <h3>The engine is stateless</h3>
+  <ul>
+    <li>Jobs and history live in memory. A restart or crash erases them; you keep the record of what was submitted and what finished.</li>
+    <li>A job is remembered (for duplicate detection and history) until about 24 hours after it finishes. Never resend a <code>jobId</code> after its terminal callback: later it can run, and be paid for, again.</li>
+    <li>A planned stop reports unfinished jobs as failed with <code>ENGINE_RESTARTING</code>. Submit them again with a <strong>new</strong> <code>jobId</code>.</li>
+    <li>Run one engine per base URL. Do not load-balance between engines.</li>
+    <li>Watchdog (proposed values): if no terminal callback arrives 30 minutes after the 202, call history. <code>404</code> means the job is lost: resubmit with a new <code>jobId</code>. <code>200</code> means wait. After 4 hours, resubmit with a new <code>jobId</code> and answer the old one's callback with <code>409 JOB_SUPERSEDED</code>.</li>
+  </ul>
+</section>
+
+<section id="auth">
+  <h2>2. Authentication</h2>
+  <p>Every API call in both directions carries two headers. Presigned storage URLs carry neither.</p>
+  <div class="scroll"><table>
+    <tr><th>Header</th><th>Value</th></tr>
+    <tr><td><code>X-Timestamp</code></td><td>Current Unix time in seconds (digits only). More than 300 s from the receiver's clock is refused.</td></tr>
+    <tr><td><code>X-Signature</code></td><td>Lower-case hex HMAC-SHA256 of the string-to-sign</td></tr>
+  </table></div>
+  <p>String-to-sign: four values joined by one line feed (<code>\n</code>), no trailing newline.</p>
+<pre><code>METHOD                         e.g. POST
+target                         raw path, plus "?" + query if there is one, exactly as sent (still encoded)
+timestamp                      the X-Timestamp value
+hex(SHA-256(body bytes))       of zero bytes when there is no body</code></pre>
+  <div class="scroll"><table>
+    <tr><th>Direction</th><th>Secret (HMAC key)</th><th>Who verifies</th></tr>
+    <tr><td>Backend → Engine</td><td><code>BACKEND_TO_AI_SECRET</code></td><td>Engine</td></tr>
+    <tr><td>Engine → Backend</td><td><code>AI_TO_BACKEND_SECRET</code></td><td><strong>Backend (you)</strong></td></tr>
+  </table></div>
+  <ul>
+    <li>The two secrets must differ. The key is the secret string's UTF-8 bytes; do not hex- or base64-decode it.</li>
+    <li>Sign the exact bytes you send. Serialize the body once, then hash and send that same buffer.</li>
+    <li>Sign every retry again with a new timestamp.</li>
+  </ul>
+  <p><strong>TLS:</strong> the certificate is from Let's Encrypt, so there is nothing to install. Call the host name <code>ai-engine.5.9.241.170.sslip.io</code>, not the IP address, and keep certificate verification on.</p>
+  <!-- VERIFY: deploy supports certificate = "self-signed" as well as the default "acme"; docs/v2-stateless-addendum.md still describes a self-signed certificate. Confirm the live site uses Let's Encrypt. -->
+
+<h3>The target: raw path and encoded query</h3>
+<ul>
+  <li>Take the path exactly as it appears in the request line, plus <code>?</code> and the query when there is one. No scheme, host or port.</li>
+  <li>Do not decode, re-encode, reorder parameters or change a trailing slash. <code>%2F</code> stays <code>%2F</code>; <code>?after=0&amp;limit=50</code> and <code>?limit=50&amp;after=0</code> sign differently. No query means no <code>?</code>.</li>
+  <li>Calls to you include any path prefix of your base URL: with a base of <code>https://backend.example.com/v1</code> the target is <code>/v1/api/jobs/…/completed</code>. Behind a proxy that rewrites paths, verify against the path the engine called.</li>
+</ul>
+<h3>Clock window</h3>
+<p>The receiver compares <code>X-Timestamp</code> with its own clock: a difference of 300 s is accepted, 301 s is refused, in either direction. Keep both servers on NTP. There is no nonce, so use TLS only and do not log signatures.</p>
+
+<h3>Verifying calls from the engine (what you must do)</h3>
+<ol>
+  <li>Require <code>X-Timestamp</code> and <code>X-Signature</code>. The timestamp must be 1 to 12 ASCII digits and within 300 s.</li>
+  <li>Read the raw body bytes before any JSON parsing (zero bytes for the GET).</li>
+  <li>Compute the signature with <code>AI_TO_BACKEND_SECRET</code> over method, raw target, timestamp and body hash.</li>
+  <li>Compare in constant time. On any mismatch answer <code>401</code> and do nothing else.</li>
+</ol>
+<div class="note">A 401 on a PATCH (or any 4xx except 408, 425, 429 and the handled 409/422 cases) parks the callback: it is <strong>not</strong> retried. A verification bug on your side therefore loses results until an operator or your watchdog acts. A 401 on the ticket POST or download-URL GET fails the job.</div>
+
+<h3>When authentication fails (calls to the engine)</h3>
+<p>HTTP 401, checked before the body is parsed. Nothing is queued. The response has an <code>X-Request-ID</code> header to quote to us.</p>
+<pre><code>HTTP/1.1 401 Unauthorized
+Content-Type: application/json
+X-Request-ID: 7c1f0e9a4b2d4c6e8a0b1c2d3e4f5a6b
+
+{
+  "error": {
+    "code": "AUTHENTICATION_ERROR",
+    "message": "X-Timestamp differs from server time by more than 300 seconds",
+    "details": {},
+    "requestId": "7c1f0e9a4b2d4c6e8a0b1c2d3e4f5a6b"
+  },
+  "code": "AUTHENTICATION_ERROR",
+  "stage": "authenticate",
+  "reason": "X-Timestamp differs from server time by more than 300 seconds",
+  "requestId": "7c1f0e9a4b2d4c6e8a0b1c2d3e4f5a6b"
+}</code></pre>
+<div class="scroll"><table>
+<tr><th><code>reason</code></th><th>Check</th></tr>
+<tr><td>Both X-Timestamp and X-Signature are required</td><td>Header names; a proxy stripping headers</td></tr>
+<tr><td>X-Timestamp must be Unix seconds</td><td>Not milliseconds, not ISO 8601, no decimals (milliseconds have 13 digits)</td></tr>
+<tr><td>X-Timestamp differs from server time by more than 300 seconds</td><td>Clock, time zone handling, a signature cached and reused</td></tr>
+<tr><td>Signature does not match the request method, target, timestamp and body</td><td>Secret, direction, target, body bytes</td></tr>
+</table></div>
+
+<h3>Common mistakes</h3>
+<div class="scroll"><table>
+<tr><th>Mistake</th><th>Fix</th></tr>
+<tr><td>Signing an object, then letting the HTTP library serialize it again (spacing, key order, escaping differ)</td><td>Serialize once; sign and send the same byte array</td></tr>
+<tr><td>Framework re-serialises the parsed body before verification</td><td>Buffer and hash the raw body first</td></tr>
+<tr><td>Signing the decoded path or query, or the full URL</td><td>Sign the encoded path and query only</td></tr>
+<tr><td>Trailing newline in the string-to-sign, the body or the secret (for example a secret read from a file)</td><td>Join with exactly three line feeds; trim the secret</td></tr>
+<tr><td>Hex- or base64-decoding the secret; upper-case or base64 signature</td><td>UTF-8 secret bytes; lower-case hex</td></tr>
+<tr><td>Using the other direction's secret</td><td>Outgoing to engine: <code>BACKEND_TO_AI_SECRET</code>. Incoming from engine: <code>AI_TO_BACKEND_SECRET</code></td></tr>
+<tr><td>Wrong clock</td><td>NTP</td></tr>
+<tr><td>Calling the IP address instead of the host name</td><td>Use <code>ai-engine.5.9.241.170.sslip.io</code>; the certificate is for that name, so TLS fails otherwise. Do not disable verification.</td></tr>
+</table></div>
+<h3 id="worked">Worked examples (test your signer against these)</h3>
+<p>Made-up secrets, fixed timestamp (2026-12-28 10:00:00 UTC). Your code must produce exactly these signatures. Sent to a live server they are refused because the timestamp is outside the window.</p>
+<h4>A. Backend → Engine: submit a job</h4>
+<pre><code>secret      example-secret
+method      POST
+target      /api/jobs
+timestamp   1798452000
+body        {"jobId":"6f2627b9-b395-4ad7-baf6-71cb49c65ad4","jobType":"PAGE_TEXT_EXTRACTION","fileId":"page-7","sourceDownloadUrl":"https://storage.example.com/page-7.png?sig=PLACEHOLDER"}
+body length 176 bytes
+
+SHA-256(body)
+72fe6286ac39b8fbc74205cb0309c19df20b5906bb137fcaffd0115d7253730e
+
+string-to-sign (\n shown as line breaks; no newline after the last line)
+POST
+/api/jobs
+1798452000
+72fe6286ac39b8fbc74205cb0309c19df20b5906bb137fcaffd0115d7253730e
+
+X-Signature
+44af9c29a97afaf033619c3b7a281cad2e4b3549ffe1426eb273c4af9c76a607</code></pre>
+<h4>B. Backend → Engine: history, with a query and no body</h4>
+<pre><code>secret      example-secret
+method      GET
+target      /api/jobs/6f2627b9-b395-4ad7-baf6-71cb49c65ad4/history?after=0&amp;limit=50
+timestamp   1798452000
+body        (empty: zero bytes)
+body length 0 bytes
+
+SHA-256(body)
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+
+string-to-sign (\n shown as line breaks; no newline after the last line)
+GET
+/api/jobs/6f2627b9-b395-4ad7-baf6-71cb49c65ad4/history?after=0&amp;limit=50
+1798452000
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+
+X-Signature
+6e7cd209a56e104e188a228361b22e112cb5db604e5f8695b704249f771fc683</code></pre>
+<h4>C. Engine → Backend: completed callback for a blank page</h4>
+<pre><code>secret      example-callback-secret
+method      PATCH
+target      /api/jobs/6f2627b9-b395-4ad7-baf6-71cb49c65ad4/completed
+timestamp   1798452000
+body        {"artifacts":[]}
+body length 16 bytes
+
+SHA-256(body)
+bf551427bb93b2762e29fc326bedde7a8e2cac4e25b3126cea8fc66f46d2e55b
+
+string-to-sign (\n shown as line breaks; no newline after the last line)
+PATCH
+/api/jobs/6f2627b9-b395-4ad7-baf6-71cb49c65ad4/completed
+1798452000
+bf551427bb93b2762e29fc326bedde7a8e2cac4e25b3126cea8fc66f46d2e55b
+
+X-Signature
+42fd5ea4bdfd5added5d1a01653ac2a6bcc5daac5705f573d9a54426688efca9</code></pre>
+<p>Check example A from a shell:</p>
+<pre><code>python3 -c '
+import hashlib, hmac
+body = b"""{"jobId":"6f2627b9-b395-4ad7-baf6-71cb49c65ad4","jobType":"PAGE_TEXT_EXTRACTION","fileId":"page-7","sourceDownloadUrl":"https://storage.example.com/page-7.png?sig=PLACEHOLDER"}"""
+msg = "\n".join(["POST", "/api/jobs", "1798452000", hashlib.sha256(body).hexdigest()])
+print(hmac.new(b"example-secret", msg.encode(), hashlib.sha256).hexdigest())'</code></pre>
+<h3>Signing code</h3>
+  <details open><summary>curl + openssl</summary>
+<pre><code>HOST=https://ai-engine.5.9.241.170.sslip.io:9447
+# BACKEND_TO_AI_SECRET comes from your secret store
+TARGET=/api/jobs
+BODY='{"jobId":"6f2627b9-b395-4ad7-baf6-71cb49c65ad4","jobType":"PAGE_TEXT_EXTRACTION","fileId":"page-7","sourceDownloadUrl":"https://storage.example.com/page-7.png?sig=PLACEHOLDER"}'
+TS=$(date +%s)
+BODY_HASH=$(printf '%s' "$BODY" | openssl dgst -sha256 -r | cut -d' ' -f1)
+SIG=$(printf 'POST\n%s\n%s\n%s' "$TARGET" "$TS" "$BODY_HASH" \
+      | openssl dgst -sha256 -hmac "$BACKEND_TO_AI_SECRET" -r | cut -d' ' -f1)
+
+curl -i "$HOST$TARGET" \
+  -H 'Content-Type: application/json' \
+  -H "X-Timestamp: $TS" -H "X-Signature: $SIG" \
+  --data-binary "$BODY"</code></pre>
+  <p class="hint">For testing only: <code>-hmac</code> puts the secret on the process command line.</p>
+  </details>
+
+  <details><summary>Python (standard library)</summary>
+<pre><code>import hashlib, hmac, json, os, time, urllib.error, urllib.request
+
+HOST = "https://ai-engine.5.9.241.170.sslip.io:9447"
+
+def sign(secret: str, method: str, target: str, timestamp: str, body: bytes) -> str:
+    message = "\n".join((method, target, timestamp, hashlib.sha256(body).hexdigest()))
+    return hmac.new(secret.encode(), message.encode(), hashlib.sha256).hexdigest()
+
+def call(method: str, target: str, payload: dict | None = None):
+    body = b"" if payload is None else json.dumps(payload).encode()
+    ts = str(int(time.time()))
+    headers = {"X-Timestamp": ts,
+               "X-Signature": sign(os.environ["BACKEND_TO_AI_SECRET"], method, target, ts, body)}
+    if body:
+        headers["Content-Type"] = "application/json"
+    request = urllib.request.Request(HOST + target, data=body or None, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return response.status, response.headers, json.load(response)
+    except urllib.error.HTTPError as error:
+        return error.code, error.headers, error.read().decode()
+
+# Verifying a call FROM the engine (framework-neutral)
+def verify(method, raw_target, headers, raw_body: bytes) -> bool:
+    ts, supplied = headers.get("X-Timestamp", ""), headers.get("X-Signature", "")
+    if not (ts.isascii() and ts.isdecimal() and len(ts) &lt;= 12):
+        return False
+    if abs(int(time.time()) - int(ts)) > 300 or not supplied.isascii():
+        return False
+    expected = sign(os.environ["AI_TO_BACKEND_SECRET"], method, raw_target, ts, raw_body)
+    return hmac.compare_digest(expected, supplied)</code></pre>
+  </details>
+
+  <details><summary>C# (.NET 6 or later)</summary>
+<pre><code>using System.Security.Cryptography;
+using System.Text;
+
+// Calling the engine
+var http = new HttpClient { BaseAddress = new Uri("https://ai-engine.5.9.241.170.sslip.io:9447") };
+var secret = Environment.GetEnvironmentVariable("BACKEND_TO_AI_SECRET")!;
+var body = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new {
+    jobId = Guid.NewGuid(), jobType = "PAGE_TEXT_EXTRACTION", fileId = "page-7",
+    sourceDownloadUrl = "https://storage.example.com/page-7.png?sig=PLACEHOLDER" });
+var ts = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString();
+
+using var request = new HttpRequestMessage(HttpMethod.Post, "/api/jobs") { Content = new ByteArrayContent(body) };
+request.Content.Headers.ContentType = new("application/json");
+request.Headers.Add("X-Timestamp", ts);
+request.Headers.Add("X-Signature", EngineSignature.Sign(secret, "POST", "/api/jobs", ts, body));
+using var response = await http.SendAsync(request);
+Console.WriteLine($"{(int)response.StatusCode} {await response.Content.ReadAsStringAsync()}");
+
+static class EngineSignature
+{
+    public static string Sign(string secret, string method, string target, string timestamp, byte[] body)
+    {
+        var bodyHash = Convert.ToHexString(SHA256.HashData(body)).ToLowerInvariant();
+        var message = string.Join("\n", method, target, timestamp, bodyHash);
+        using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(secret));
+        return Convert.ToHexString(hmac.ComputeHash(Encoding.UTF8.GetBytes(message))).ToLowerInvariant();
+    }
+
+    // For calls FROM the engine. rawTarget: HttpContext.Features.Get&lt;IHttpRequestFeature&gt;()!.RawTarget
+    // rawBody: the request bytes as received (read them before model binding).
+    public static bool Verify(string aiToBackendSecret, string method, string rawTarget,
+                              string timestamp, string signature, byte[] rawBody)
+    {
+        if (!long.TryParse(timestamp, System.Globalization.NumberStyles.None, null, out var ts)) return false;
+        if (Math.Abs(DateTimeOffset.UtcNow.ToUnixTimeSeconds() - ts) > 300) return false;
+        var expected = Sign(aiToBackendSecret, method, rawTarget, timestamp, rawBody);
+        return CryptographicOperations.FixedTimeEquals(
+            Encoding.UTF8.GetBytes(expected), Encoding.UTF8.GetBytes(signature ?? ""));
+    }
+}</code></pre>
+  </details>
+</section>
+
+<section id="engine">
+  <h2>3. Endpoints the engine offers</h2>
+  <p>Only <code>/api/…</code> is exposed. Send <code>X-Request-ID</code> to set your own correlation ID; every response returns one.</p>
+
+<div class="note" id="offline" hidden>You opened this page as a file or from another host. The "Try it" buttons work only when it is served from the engine: <code>https://ai-engine.5.9.241.170.sslip.io:9447/integration.html</code>. Everything else reads the same.</div>
+  <noscript><p class="note">"Try it" needs JavaScript and the page served from the engine.</p></noscript>
+  <div class="try">
+    <label for="secret">BACKEND_TO_AI_SECRET for the "Try it" buttons (kept in this tab's memory only; never stored or sent)</label>
+    <input id="secret" type="password" autocomplete="off" spellcheck="false" placeholder="paste the secret">
+    <div class="hint">Requests are signed in your browser. "Send job" creates a real job, which may call paid AI providers and will call the Backend. Your clock must be within 5 minutes of the server's. Network access may be limited to the Backend's addresses.</div>
+  </div>
+
+<h3>Request headers</h3>
+<div class="scroll"><table>
+<tr><th>Request header</th><th>Required</th><th>Value</th></tr>
+<tr><td><code>X-Timestamp</code></td><td>yes</td><td>Unix seconds</td></tr>
+<tr><td><code>X-Signature</code></td><td>yes</td><td>Lower-case hex HMAC-SHA256</td></tr>
+<tr><td><code>Content-Type</code></td><td>POST only</td><td><code>application/json</code></td></tr>
+<tr><td><code>X-Request-ID</code></td><td>no</td><td>Your correlation ID, echoed in the response. History keeps it only if it is 1 to 128 of <code>A-Za-z0-9_.:-</code>.</td></tr>
+</table></div>
+  <h3><span class="m">POST</span><code>/api/jobs</code></h3>
+  <div class="scroll"><table>
+<tr><th>Body field</th><th>Type</th><th>Required</th><th>Limits and rules</th></tr>
+<tr><td><code>jobId</code></td><td>string (UUID)</td><td>yes</td><td>Generated by you; the idempotency key</td></tr>
+<tr><td><code>jobType</code></td><td>string (enum)</td><td>yes</td><td><code>PAGE_TEXT_EXTRACTION</code> or <code>PAGE_AUDIO_AND_TEXT_TIMING_GENERATION</code></td></tr>
+<tr><td><code>fileId</code></td><td>string</td><td>yes</td><td>1 to 128 characters; pattern <code>^[a-zA-Z0-9_-]+$</code>. Used to ask you for a fresh download URL.</td></tr>
+<tr><td><code>sourceDownloadUrl</code></td><td>string (URL)</td><td>yes</td><td>At most 4096 characters; absolute URL with a host; <code>https</code>; host equal to, or a subdomain of, an allowed host (send us yours); not localhost; must resolve to a public address; no redirects</td></tr>
+</table></div>
+<p>No other fields are accepted (422). The input behind the URL: an image up to 200 MiB and 40 megapixels, or a UTF-8 text file.</p>
+<pre><code>POST /api/jobs
+Content-Type: application/json
+X-Timestamp: &lt;unix seconds&gt;
+X-Signature: &lt;hex hmac&gt;
+
+{
+  "jobId": "6f2627b9-b395-4ad7-baf6-71cb49c65ad4",
+  "jobType": "PAGE_TEXT_EXTRACTION",
+  "fileId": "page-7",
+  "sourceDownloadUrl": "https://storage.example.com/page-7.png?sig=PLACEHOLDER"
+}</code></pre>
+
+<h3>Idempotency</h3>
+<ul>
+  <li><code>jobId</code> alone identifies a job. A repeat answers 202 <code>JOB_DUPLICATE</code> and queues nothing, so resending after a timeout or lost response is safe.</li>
+  <li>A repeat with a different <code>fileId</code> or <code>jobType</code> is <strong>not</strong> rejected with 409: it is also 202, and the original input is kept. A new <code>sourceDownloadUrl</code> is ignored too.</li>
+  <li>This holds only while the job is remembered: about 24 h after it finishes, and never across a restart.</li>
+</ul>
+<h3>Responses</h3>
+<div class="scroll"><table>
+<tr><th>Status</th><th><code>code</code></th><th><code>Retry-After</code></th><th>You should</th></tr>
+<tr><td>202</td><td><code>JOB_ACCEPTED</code> / <code>JOB_DUPLICATE</code></td><td>no</td><td>Wait for the callback</td></tr>
+<tr><td>401</td><td><code>AUTHENTICATION_ERROR</code></td><td>no</td><td>Fix signing or clock</td></tr>
+<tr><td>405</td><td><code>METHOD_NOT_ALLOWED</code></td><td>no</td><td>Use POST</td></tr>
+<tr><td>422</td><td><code>VALIDATION_ERROR</code></td><td>no</td><td>Fix the request</td></tr>
+<tr><td>429</td><td><code>RATE_LIMITED</code></td><td>30 by default</td><td>Wait, resend same <code>jobId</code></td></tr>
+<tr><td>500</td><td><code>INTERNAL_ERROR</code></td><td>no</td><td>Resend same <code>jobId</code> with backoff</td></tr>
+<tr><td>503</td><td><code>ENGINE_RESTARTING</code></td><td>30 by default</td><td>Wait, resend same <code>jobId</code></td></tr>
+<tr><td>503</td><td><code>EXTERNAL_SERVICE_ERROR</code></td><td>no</td><td>Resend same <code>jobId</code> with backoff</td></tr>
+</table></div>
+  <details open><summary>202 Accepted</summary>
+<pre><code>{
+  "jobId": "6f2627b9-b395-4ad7-baf6-71cb49c65ad4",
+  "status": "QUEUED",
+  "duplicate": false,
+  "acceptedAt": "2026-12-28T10:00:00.000000Z",
+  "code": "JOB_ACCEPTED",
+  "reason": "Job saved and queued for processing.",
+  "stage": "enqueue",
+  "requestId": "0f1e2d3c4b5a69788796a5b4c3d2e1f0"
+}</code></pre>
+  <p>Sending a known <code>jobId</code> again is <strong>also 202</strong>, with <code>"code": "JOB_DUPLICATE"</code>, <code>"duplicate": true</code> and the current <code>status</code> (<code>QUEUED</code>, <code>RUNNING</code>, <code>COMPLETED</code>, <code>FAILED</code>). The original input is kept and nothing new runs, even if <code>fileId</code> or <code>jobType</code> changed (history then shows <code>DUPLICATE_PAYLOAD_MISMATCH</code>). There is <strong>no 409</strong> on this endpoint. Retrying failed work needs a new <code>jobId</code>.</p>
+  </details>
+
+  <details><summary>Error bodies: 401, 422, 429, 503, 405, 500, 404</summary>
+  <p>Every error has the same shape. <code>error.message</code> and <code>reason</code> are for people; branch on <code>code</code>.</p>
+<pre><code>401
+{
+  "error": { "code": "AUTHENTICATION_ERROR",
+             "message": "Signature does not match the request method, target, timestamp and body",
+             "details": {}, "requestId": "&lt;id&gt;" },
+  "code": "AUTHENTICATION_ERROR",
+  "stage": "authenticate",
+  "reason": "Signature does not match the request method, target, timestamp and body",
+  "requestId": "&lt;id&gt;"
+}
+Other 401 reasons: "Both X-Timestamp and X-Signature are required",
+"X-Timestamp must be Unix seconds", "X-Timestamp differs from server time by more than 300 seconds"
+
+422
+{
+  "error": { "code": "VALIDATION_ERROR", "message": "Request body failed validation",
+             "details": { "fields": [ { "loc": ["body","fileId"], "msg": "&lt;what is wrong&gt;" } ] },
+             "requestId": "&lt;id&gt;" },
+  "code": "VALIDATION_ERROR", "stage": "validate",
+  "reason": "body.fileId: &lt;what is wrong&gt;", "requestId": "&lt;id&gt;"
+}
+A refused download URL has no "fields"; reason is for example
+"sourceDownloadUrl must use https" or "sourceDownloadUrl host is not on the allowlist".
+
+429   header  Retry-After: 30
+{
+  "error": { "code": "RATE_LIMITED", "message": "The engine's queue is full. Retry later.",
+             "details": {}, "requestId": "&lt;id&gt;" },
+  "code": "RATE_LIMITED", "stage": "enqueue",
+  "reason": "The engine's queue is full. Retry later.", "requestId": "&lt;id&gt;"
+}
+
+503   header  Retry-After: 30
+{
+  "error": { "code": "ENGINE_RESTARTING", "message": "The engine is restarting. Retry later.",
+             "details": {}, "requestId": "&lt;id&gt;" },
+  "code": "ENGINE_RESTARTING", "stage": "enqueue",
+  "reason": "The engine is restarting. Retry later.", "requestId": "&lt;id&gt;"
+}</code></pre>
+<pre><code>405
+{
+  "error": {
+    "code": "METHOD_NOT_ALLOWED",
+    "message": "Use POST for submission or GET for job history.",
+    "details": {},
+    "requestId": "&lt;id&gt;"
+  },
+  "code": "METHOD_NOT_ALLOWED",
+  "stage": "route",
+  "reason": "Use POST for submission or GET for job history.",
+  "requestId": "&lt;id&gt;"
+}
+
+500
+{
+  "error": {
+    "code": "INTERNAL_ERROR",
+    "message": "An unexpected error occurred",
+    "details": {},
+    "requestId": "&lt;id&gt;"
+  },
+  "code": "INTERNAL_ERROR",
+  "stage": "enqueue",
+  "reason": "An unexpected error occurred",
+  "requestId": "&lt;id&gt;"
+}
+
+503
+{
+  "error": {
+    "code": "EXTERNAL_SERVICE_ERROR",
+    "message": "the job could not be persisted, so it was not accepted",
+    "details": {},
+    "requestId": "&lt;id&gt;"
+  },
+  "code": "EXTERNAL_SERVICE_ERROR",
+  "stage": "enqueue",
+  "reason": "the job could not be persisted, so it was not accepted",
+  "requestId": "&lt;id&gt;"
+}
+
+404 (unknown /api path)
+{
+  "error": {
+    "code": "NOT_FOUND",
+    "message": "Unknown AI API endpoint. Use POST /api/jobs.",
+    "details": {},
+    "requestId": "&lt;id&gt;"
+  },
+  "code": "NOT_FOUND",
+  "stage": "route",
+  "reason": "Unknown AI API endpoint. Use POST /api/jobs.",
+  "requestId": "&lt;id&gt;"
+}</code></pre>
+  <p><strong>429 / 503:</strong> the job was not accepted. Wait <code>Retry-After</code> seconds, then send the <strong>same</strong> <code>jobId</code>, signed again. Treat a refused connection, timeout or gateway error (502/503 without a JSON body) the same way. A known <code>jobId</code> still gets 202 while the queue is full or the engine is stopping.</p>
+  <p class="hint">When the engine has diagnostics enabled (off by default), error bodies also carry <code>retryable</code> and <code>recommendedAction</code> (<code>RETRY_REQUEST</code> or <code>CHECK_REQUEST</code>).</p>
+  <!-- VERIFY: BACKEND_V2_DIAGNOSTICS value on the live deployment. -->
+  <!-- VERIFY: status and body that IIS/ARR returns when the engine process is down (assumed a non-JSON 502/503). -->
+  </details>
+
+<p><strong>Client timeouts:</strong> the POST only stores the job, so a 30 s timeout is ample. On timeout, resend the same <code>jobId</code>.</p>
+  <div class="try">
+    <h4>Try it: submit a job</h4>
+    <div class="row">
+      <div><label for="jobType">jobType</label>
+        <select id="jobType">
+          <option>PAGE_TEXT_EXTRACTION</option>
+          <option>PAGE_AUDIO_AND_TEXT_TIMING_GENERATION</option>
+        </select></div>
+      <div><label for="fileId">fileId</label><input id="fileId" value="page-7"></div>
+    </div>
+    <label for="jobIdNew">jobId (leave empty for a new one; reuse one to see the duplicate answer)</label>
+    <input id="jobIdNew" placeholder="new UUID">
+    <label for="sourceUrl">sourceDownloadUrl</label>
+    <input id="sourceUrl" placeholder="https://&lt;allowed storage host&gt;/path/page.png?…">
+    <div class="actions"><button type="button" id="sendJob">Send POST /api/jobs</button><span id="jobStatus" class="status"></span></div>
+    <pre id="jobOut" hidden></pre>
+  </div>
+
+  <h3><span class="m">GET</span><code>/api/jobs/{jobId}/history?after=0&amp;limit=100</code></h3>
+  <p>Read-only timeline. Signed with no body and no <code>Content-Type</code>; the query string is part of the signed target. <code>after</code> ≥ 0 (default 0), <code>limit</code> 1 to 200 (default 100). Pass <code>nextAfter</code> as <code>after</code> until it is <code>null</code>; to poll, keep the last event <code>id</code>. IDs can have gaps. Events are best effort: your callbacks are the authoritative result.</p>
+<div class="scroll"><table>
+<tr><th>Parameter</th><th>In</th><th>Type</th><th>Required</th><th>Limits</th></tr>
+<tr><td><code>jobId</code></td><td>path</td><td>UUID</td><td>yes</td><td>A job the engine still remembers</td></tr>
+<tr><td><code>after</code></td><td>query</td><td>integer</td><td>no</td><td>0 to 9223372036854775807; default 0</td></tr>
+<tr><td><code>limit</code></td><td>query</td><td>integer</td><td>no</td><td>1 to 200; default 100</td></tr>
+</table></div>
+<div class="scroll"><table>
+<tr><th>200 field</th><th>Type</th><th>Notes</th></tr>
+<tr><td><code>jobId</code>, <code>requestId</code>, <code>reason</code></td><td>string</td><td></td></tr>
+<tr><td><code>code</code>, <code>stage</code></td><td>string</td><td>Always <code>HISTORY_READ</code> and <code>history</code></td></tr>
+<tr><td><code>nextAfter</code></td><td>integer or null</td><td>Cursor for the next page</td></tr>
+<tr><td><code>events[].id</code>, <code>durationMs</code></td><td>integer</td><td></td></tr>
+<tr><td><code>events[].at</code></td><td>string</td><td>ISO 8601, UTC</td></tr>
+<tr><td><code>events[].stage</code>, <code>outcome</code>, <code>reason</code></td><td>string</td><td></td></tr>
+<tr><td><code>events[].code</code>, <code>causeCode</code>, <code>requestId</code></td><td>string or null</td><td></td></tr>
+<tr><td><code>events[].httpStatus</code>, <code>upstreamHttpStatus</code>, <code>attempt</code></td><td>integer or null</td><td></td></tr>
+<tr><td><code>events[].imageQuality</code></td><td>object or null</td><td>On the <code>image_quality</code> event</td></tr>
+</table></div>
+<p>Statuses: 200, 401, 404 <code>NOT_FOUND</code>, 405, 422, 500 <code>INTERNAL_ERROR</code>. None carries <code>Retry-After</code>. Reading history is safe to repeat and creates no events.</p>
+  <details><summary>200, 401, 404, 422</summary>
+<pre><code>200
+{
+  "jobId": "6f2627b9-b395-4ad7-baf6-71cb49c65ad4",
+  "requestId": "&lt;id&gt;",
+  "code": "HISTORY_READ",
+  "stage": "history",
+  "reason": "Job history retrieved.",
+  "events": [
+    { "id": 18, "at": "2026-12-28T10:00:05Z", "stage": "completed", "outcome": "succeeded",
+      "reason": "&lt;text&gt;", "code": null, "durationMs": 53, "httpStatus": 200,
+      "requestId": "&lt;id&gt;", "attempt": 1, "causeCode": null, "imageQuality": null,
+      "upstreamHttpStatus": null }
+  ],
+  "nextAfter": null
+}
+
+401  same shape as above
+404  { "code": "NOT_FOUND", "stage": "history", "reason": "No job exists for this ID.", "error": {…}, "requestId": "&lt;id&gt;" }
+422  { "code": "VALIDATION_ERROR", … }   bad UUID, after or limit</code></pre>
+  <p>A <code>completed</code> or <code>failed</code> event with outcome <code>succeeded</code> means your API acknowledged the callback; after <code>failed</code>, read the earlier events for the cause. Stages you will see include <code>authenticate</code>, <code>enqueue</code>, <code>storage.get</code>, <code>ocr</code>, <code>tokenize</code>, <code>synthesis</code>, <code>alignment</code>, <code>initialize_upload</code>, <code>storage.put</code>, <code>processing</code>, <code>completed</code>, <code>failed</code>. Treat <code>stage</code> and <code>outcome</code> as open lists.</p>
+  </details>
+  <div class="try">
+    <h4>Try it: read history</h4>
+    <label for="jobId">jobId</label><input id="jobId" placeholder="filled in after you send a job">
+    <div class="row">
+      <div><label for="after">after</label><input id="after" type="number" min="0" value="0"></div>
+      <div><label for="limit">limit</label><input id="limit" type="number" min="1" max="200" value="100"></div>
+    </div>
+    <div class="actions"><button type="button" id="loadHistory">Send GET history</button><span id="historyStatus" class="status"></span></div>
+    <pre id="historyOut" hidden></pre>
+  </div>
+</section>
+
+<section id="backend">
+  <h2>4. Endpoints the Backend must implement</h2>
+  <p>Paths are relative to the Backend base URL configured in the engine (<code>BACKEND_BASE_URL</code>). A path prefix in that URL is part of the signed target. Verify every call with <code>AI_TO_BACKEND_SECRET</code> over the raw bytes and raw target.</p>
+  <p>The engine also sends <code>X-Request-ID</code> (new per attempt), <code>X-AI-Stage</code> (<code>refresh_download</code>, <code>initialize_upload</code>, <code>completed</code>, <code>failed</code>), <code>X-AI-Reason</code> and <code>X-AI-Job-ID</code>. These are for logs and are not signed.</p>
+  <div class="note">Success is exactly <code>200</code>. A <code>201</code> or <code>204</code> is treated as a failure. Do not redirect.</div>
+
+<h3>Headers on every call from the engine</h3>
+<div class="scroll"><table>
+<tr><th>Header</th><th>Signed</th><th>Value</th></tr>
+<tr><td><code>X-Timestamp</code></td><td>yes</td><td>Unix seconds, fresh on each attempt</td></tr>
+<tr><td><code>X-Signature</code></td><td>is the signature</td><td>Hex HMAC-SHA256 with <code>AI_TO_BACKEND_SECRET</code></td></tr>
+<tr><td><code>Content-Type</code></td><td>no</td><td><code>application/json</code> on POST and PATCH</td></tr>
+<tr><td><code>X-Request-ID</code></td><td>no</td><td>32 hex characters, new per attempt</td></tr>
+<tr><td><code>X-AI-Stage</code></td><td>no</td><td><code>refresh_download</code>, <code>initialize_upload</code>, <code>completed</code> or <code>failed</code></td></tr>
+<tr><td><code>X-AI-Reason</code></td><td>no</td><td>Short English explanation</td></tr>
+<tr><td><code>X-AI-Job-ID</code></td><td>no</td><td>The job ID</td></tr>
+</table></div>
+<p>There is no <code>Authorization</code> header. The presigned <code>PUT</code> to storage carries only your <code>requiredHeaders</code> (plus standard HTTP headers).</p>
+<h3>Timeouts</h3>
+<p>Defaults: 5 s to connect, 60 s to read or write. A timeout counts as a failed attempt and is retried, so your handlers must be idempotent. Answer quickly; do slow work after responding.</p>
+<!-- VERIFY: HTTP_CONNECT_TIMEOUT_SECONDS / HTTP_READ_TIMEOUT_SECONDS are the code defaults (5 / 60); confirm the live deployment does not override them. -->
+  <h3><span class="m">GET</span><code>/api/files/{fileId}/get-download-url</code></h3>
+  <p>Called only when storage rejects <code>sourceDownloadUrl</code> (403, or an expiry error on 400/401). <code>{fileId}</code> is the job's <code>fileId</code>. Once per download.</p>
+<pre><code>200
+{ "url": "https://storage.example.com/page-7.png?sig=FRESH_PLACEHOLDER" }</code></pre>
+  <p>The new URL must pass the same host rules. A missing <code>url</code> or a second rejection fails the job with <code>SOURCE_UNAVAILABLE</code>.</p>
+
+<div class="scroll"><table>
+<tr><th>Field</th><th>Where</th><th>Type</th><th>Required</th><th>Rules</th></tr>
+<tr><td><code>fileId</code></td><td>path</td><td>string</td><td>yes</td><td>As you sent it in the job: 1 to 128 of <code>A-Za-z0-9_-</code>. No query, no body.</td></tr>
+<tr><td><code>url</code></td><td>200 response</td><td>string</td><td>yes</td><td>Non-empty; same rules as <code>sourceDownloadUrl</code></td></tr>
+</table></div>
+<div class="scroll"><table>
+<tr><th>Your status</th><th>Example body</th><th>Engine behaviour</th></tr>
+<tr><td>200</td><td><code>{"url":"https://storage.example.com/…"}</code></td><td>Downloads it</td></tr>
+<tr><td>401 / 403 / 404 / other 4xx</td><td>your own error body (ignored)</td><td>Job fails: <code>SOURCE_UNAVAILABLE</code></td></tr>
+<tr><td>408, 425, 429, 500, 502, 503, 504, 507, 509</td><td>ignored</td><td>Retried; <code>Retry-After</code> honoured up to 60 s</td></tr>
+</table></div>
+<p>A read: repeating it must be harmless.</p>
+  <h3><span class="m">POST</span><code>/api/files/initialize-upload/batch</code></h3>
+<pre><code>{
+  "jobId": "6f2627b9-b395-4ad7-baf6-71cb49c65ad4",
+  "files": [
+    { "clientRef": "audio",  "fileName": "audio.wav",   "contentType": "audio/wav",        "sizeInBytes": 482044 },
+    { "clientRef": "timing", "fileName": "timing.json", "contentType": "application/json", "sizeInBytes": 2310 }
+  ]
+}
+(text job: one file, clientRef "text", fileName "text.txt", contentType "text/plain")
+
+200
+{
+  "files": [
+    { "clientRef": "audio",  "fileId": "file-audio-1",
+      "upload": { "url": "https://storage.example.com/put/audio?sig=PLACEHOLDER",
+                  "requiredHeaders": { "Content-Type": "audio/wav" } } },
+    { "clientRef": "timing", "fileId": "file-timing-1",
+      "upload": { "url": "https://storage.example.com/put/timing?sig=PLACEHOLDER",
+                  "requiredHeaders": { "Content-Type": "application/json" } } }
+  ]
+}</code></pre>
+  <ul>
+    <li>Return exactly one entry per <code>clientRef</code>, any order, each with a distinct non-empty <code>fileId</code> and a <code>requiredHeaders</code> object (may be empty).</li>
+    <li>The engine then <code>PUT</code>s the bytes to <code>upload.url</code> with exactly your <code>requiredHeaders</code> (no HMAC). Any 2xx is success; redirects are not followed.</li>
+    <li>Make this call safe to repeat: a lost response is retried with the same body.</li>
+    <li><strong>Ticket renewal</strong> (on by default): if a PUT gets 401/403 or an expired-token 400, the engine calls this endpoint once more with only that file. Return the <strong>same <code>fileId</code></strong> and a new URL.</li>
+  </ul>
+
+<div class="scroll"><table>
+<tr><th>Request field</th><th>Type</th><th>Required</th><th>Values</th></tr>
+<tr><td><code>jobId</code></td><td>string (UUID)</td><td>yes</td><td>The job</td></tr>
+<tr><td><code>files</code></td><td>array</td><td>yes</td><td>1 or 2 entries (1 on a renewal)</td></tr>
+<tr><td><code>files[].clientRef</code></td><td>string</td><td>yes</td><td><code>text</code>, <code>audio</code> or <code>timing</code></td></tr>
+<tr><td><code>files[].fileName</code></td><td>string</td><td>yes</td><td><code>text.txt</code>, <code>audio.wav</code>, <code>timing.json</code></td></tr>
+<tr><td><code>files[].contentType</code></td><td>string</td><td>yes</td><td><code>text/plain</code>, <code>audio/wav</code>, <code>application/json</code></td></tr>
+<tr><td><code>files[].sizeInBytes</code></td><td>integer</td><td>yes</td><td>Exact byte length of the file to be uploaded</td></tr>
+</table></div>
+<div class="scroll"><table>
+<tr><th>200 response field</th><th>Type</th><th>Required</th><th>Rules</th></tr>
+<tr><td><code>files[].clientRef</code></td><td>string</td><td>yes</td><td>Exactly the set you received</td></tr>
+<tr><td><code>files[].fileId</code></td><td>string</td><td>yes</td><td>Non-empty, distinct, stable across renewals</td></tr>
+<tr><td><code>files[].upload.url</code></td><td>string</td><td>yes</td><td>Presigned PUT URL</td></tr>
+<tr><td><code>files[].upload.requiredHeaders</code></td><td>object (string values)</td><td>yes</td><td>Sent as is on the PUT; may be empty</td></tr>
+</table></div>
+<div class="scroll"><table>
+<tr><th>Your status</th><th>Engine behaviour</th></tr>
+<tr><td>200 with a valid body</td><td>Uploads</td></tr>
+<tr><td>200 with a malformed body, or any other status not listed below</td><td>Job fails: <code>UPLOAD_FAILED</code></td></tr>
+<tr><td>408, 425, 429, 500, 502, 503, 504, 507, 509, timeout</td><td>Retried with the same body; <code>Retry-After</code> honoured up to 60 s</td></tr>
+</table></div>
+<p>Idempotency: key on <code>jobId</code> + <code>clientRef</code> and return the same <code>fileId</code>. No <code>Idempotency-Key</code> header is sent.</p>
+  <h3><span class="m">PATCH</span><code>/api/jobs/{jobId}/completed</code></h3>
+<pre><code>Text job:
+{ "artifacts": [ { "fileId": "file-text-1", "artifactType": "Text" } ] }
+
+Blank page (no upload happened; skip the audio job):
+{ "artifacts": [] }
+
+Audio job (always both):
+{ "artifacts": [ { "fileId": "file-audio-1",  "artifactType": "Audio" },
+                 { "fileId": "file-timing-1", "artifactType": "JSON"  } ] }</code></pre>
+
+<div class="scroll"><table>
+<tr><th>Field</th><th>Type</th><th>Required</th><th>Values</th></tr>
+<tr><td><code>artifacts</code></td><td>array</td><td>yes</td><td>Empty, one, or two entries</td></tr>
+<tr><td><code>artifacts[].fileId</code></td><td>string</td><td>yes</td><td>From your ticket response</td></tr>
+<tr><td><code>artifacts[].artifactType</code></td><td>string</td><td>yes</td><td><code>Text</code>, <code>Audio</code>, <code>JSON</code> (exact case)</td></tr>
+</table></div>
+  <h3><span class="m">PATCH</span><code>/api/jobs/{jobId}/failed</code></h3>
+<pre><code>{ "reason": "SOURCE_UNAVAILABLE: source download returned HTTP 404" }</code></pre>
+  <p><code>reason</code> is <code>&lt;ERROR_CODE&gt;: &lt;text&gt;</code>, at most 512 characters. Match on the prefix only. With diagnostics enabled, both PATCH bodies also have a <code>diagnostics</code> object, so ignore unknown fields:</p>
+<pre><code>{
+  "reason": "ENGINE_RESTARTING: engine stopped before the job finished",
+  "diagnostics": {
+    "stage": "failed",
+    "reason": "ENGINE_RESTARTING: engine stopped before the job finished",
+    "historyPath": "/api/jobs/6f2627b9-b395-4ad7-baf6-71cb49c65ad4/history",
+    "code": "ENGINE_RESTARTING",
+    "recommendedAction": "RETRY_NEW_JOB",
+    "retryable": true
+  }
+}</code></pre>
+
+<div class="scroll"><table>
+<tr><th>Field</th><th>Type</th><th>Required</th><th>Values</th></tr>
+<tr><td><code>reason</code></td><td>string</td><td>yes</td><td><code>&lt;ERROR_CODE&gt;: &lt;text&gt;</code>, at most 512 characters</td></tr>
+<tr><td><code>diagnostics</code></td><td>object</td><td>no</td><td>Only with diagnostics enabled, on both PATCH calls</td></tr>
+</table></div>
+<h3>PATCH responses: examples</h3>
+<pre><code>200 OK                      (body ignored; {} is fine)
+
+409 Conflict
+{ "errorCode": "JOB_SUPERSEDED" }
+
+409 Conflict
+{ "errorCode": "JOB_STATE_CONFLICT" }
+
+422 Unprocessable Entity
+{ "errorCode": "FILE_NOT_UPLOADED", "fileIds": ["file-timing-1"] }
+
+422 Unprocessable Entity
+{ "errorCode": "MISSING_ARTIFACTS" }
+
+401 Unauthorized            (bad signature; body ignored)
+
+429 / 503                   optionally with header  Retry-After: 30</code></pre>
+<p>Idempotency: key on <code>jobId</code>. The same PATCH can arrive again after you have accepted it (lost response): answer 200. A job gets one terminal result.</p>
+  <h3>Answers the engine understands, and what it does next</h3>
+  <div class="scroll"><table>
+    <tr><th>Your answer to a PATCH</th><th>Engine behaviour</th></tr>
+    <tr><td><code>200</code></td><td>Delivered. Also return 200 for an identical repeat.</td></tr>
+    <tr><td><code>409 {"errorCode":"JOB_SUPERSEDED"}</code></td><td>You replaced this job: stops for good.</td></tr>
+    <tr><td><code>409 {"errorCode":"JOB_STATE_CONFLICT"}</code> or any other 409</td><td>Stops and keeps it for an operator.</td></tr>
+    <tr><td><code>422 {"errorCode":"FILE_NOT_UPLOADED","fileIds":["file-timing-1"]}</code> (completed only)</td><td>Re-uploads only those files, then repeats the same PATCH. <code>fileIds</code> must be a non-empty subset of the ones sent.</td></tr>
+    <tr><td><code>422 {"errorCode":"MISSING_ARTIFACTS"}</code> (completed only), other 4xx including 401, 403, 404</td><td>Stops and keeps it for an operator. No automatic retry.</td></tr>
+    <tr><td><code>408</code>, <code>425</code>, <code>429</code>, any <code>5xx</code>, timeout, connection error</td><td>Retries the same body with a new signature.</td></tr>
+  </table></div>
+  <!-- VERIFY: docs/backend-contract-v2.md calls the two 409 errorCode names "proposed"; confirm with the Backend team. -->
+  <p><strong>Retry limits:</strong> up to 5 HTTP attempts within about 120 s per call, with jittered exponential backoff; <code>Retry-After</code> is honoured up to 60 s. A callback gets up to 10 delivery rounds. The ticket POST and download-URL GET retry <code>408</code>, <code>425</code>, <code>429</code>, <code>500</code>, <code>502</code>, <code>503</code>, <code>504</code>, <code>507</code>, <code>509</code> and network errors; other statuses fail at once. A callback that never gets through is lost at an engine restart, which is what your watchdog covers.</p>
+  <p class="hint">These limits are the engine's defaults and can be changed by its configuration.</p>
+</section>
+
+<section id="errors">
+  <h2>5. Error codes</h2>
+  <h3>HTTP responses from the engine</h3>
+  <div class="scroll"><table>
+    <tr><th>Code</th><th>HTTP</th><th>Meaning</th><th>Retry?</th></tr>
+    <tr><td><code>AUTHENTICATION_ERROR</code></td><td>401</td><td>Missing headers, clock skew or wrong signature</td><td>No: fix signing or clock</td></tr>
+    <tr><td><code>VALIDATION_ERROR</code></td><td>422</td><td>Bad body, parameter or download URL</td><td>No: fix the request</td></tr>
+    <tr><td><code>NOT_FOUND</code></td><td>404</td><td>Unknown job (history) or unknown API path</td><td>Lost job: new <code>jobId</code></td></tr>
+    <tr><td><code>METHOD_NOT_ALLOWED</code></td><td>405</td><td>Wrong HTTP method</td><td>No</td></tr>
+    <tr><td><code>RATE_LIMITED</code></td><td>429</td><td>Queue full</td><td>Yes, same <code>jobId</code>, after <code>Retry-After</code></td></tr>
+    <tr><td><code>ENGINE_RESTARTING</code></td><td>503</td><td>Engine stopping</td><td>Yes, same <code>jobId</code>, after <code>Retry-After</code></td></tr>
+    <tr><td><code>EXTERNAL_SERVICE_ERROR</code></td><td>503</td><td>Job could not be stored; not accepted</td><td>Yes, same <code>jobId</code></td></tr>
+    <tr><td><code>INTERNAL_ERROR</code></td><td>500</td><td>Unexpected error</td><td>Yes, same <code>jobId</code>, with backoff</td></tr>
+  </table></div>
+  <h3>Prefix of <code>reason</code> in a <code>failed</code> callback (job was accepted)</h3>
+  <p class="hint">No HTTP status: these arrive in your PATCH body. "New job" means resubmit with a new <code>jobId</code>, with backoff and a limit on attempts.</p>
+  <div class="scroll"><table>
+    <tr><th>Code</th><th>Meaning</th><th>Retry?</th></tr>
+    <tr><td><code>VALIDATION_ERROR</code></td><td>Download URL refused (for example resolves to a private address)</td><td>No: fix the URL</td></tr>
+    <tr><td><code>SOURCE_INVALID</code></td><td>Input is empty, redirected, too large or unreadable</td><td>No: replace the source</td></tr>
+    <tr><td><code>SOURCE_UNAVAILABLE</code></td><td>Input could not be downloaded</td><td>New job; check storage if 4xx</td></tr>
+    <tr><td><code>AI_INFERENCE_ERROR</code></td><td>AI processing failed</td><td>New job; review the page if it repeats</td></tr>
+    <tr><td><code>MODEL_UNAVAILABLE</code></td><td>AI model temporarily unavailable</td><td>New job</td></tr>
+    <tr><td><code>RATE_LIMITED</code></td><td>AI provider limit or budget reached</td><td>New job, later</td></tr>
+    <tr><td><code>PROCESSING_TIMEOUT</code></td><td>Time limit exceeded</td><td>New job</td></tr>
+    <tr><td><code>UPLOAD_FAILED</code></td><td>Tickets or storage PUT failed</td><td>New job; check access if 4xx</td></tr>
+    <tr><td><code>EXTERNAL_SERVICE_ERROR</code></td><td>A dependency is unavailable</td><td>New job</td></tr>
+    <tr><td><code>ENGINE_RESTARTING</code></td><td>Engine stopped before the job finished</td><td>New job</td></tr>
+    <tr><td><code>INTERNAL_ERROR</code></td><td>Unexpected error</td><td>Investigate first</td></tr>
+  </table></div>
+</section>
+
+<section id="cost">
+  <h2>API cost</h2>
+  <div class="note"><strong>Coming: not yet live.</strong> Do not build against this until we confirm it.</div>
+  <ul>
+    <li>A signed <code>GET /api/costs?from=YYYY-MM-DD&amp;to=YYYY-MM-DD</code>.</li>
+    <li>A history event with stage <code>cost</code>.</li>
+  </ul>
+  <p>The response format will be published here when the feature ships. Accept unknown fields in history and callbacks so the addition does not break your parser.</p>
+  <!-- VERIFY: no /api/costs route or cost history stage in service/ai_engine when this page was written; update from code once merged. -->
+</section>
+
+<section id="checklist">
+  <h2>6. Integration checklist</h2>
+  <ul class="check">
+    <li><label><input type="checkbox">Both secrets received securely, stored in a secret manager, different from each other</label></li>
+    <li><label><input type="checkbox">Server clocks synchronized (NTP)</label></li>
+    <li><label><input type="checkbox">Gave us: your base URL, storage host names, outbound IP addresses</label></li>
+    <li><label><input type="checkbox">Submit works; duplicate answers <code>JOB_DUPLICATE</code></label></li>
+    <li><label><input type="checkbox">429 / 503 / connection errors: wait, resend the same <code>jobId</code></label></li>
+    <li><label><input type="checkbox">Incoming signatures verified on raw bytes; wrong ones get 401</label></li>
+    <li><label><input type="checkbox">Download-URL, batch ticket (including single-file renewal) and both PATCH endpoints return 200</label></li>
+    <li><label><input type="checkbox">Repeated PATCH is idempotent; superseded jobs get <code>409 JOB_SUPERSEDED</code></label></li>
+    <li><label><input type="checkbox">Storage existence and size checked; <code>FILE_NOT_UPLOADED</code> tested</label></li>
+    <li><label><input type="checkbox">Blank page (<code>"artifacts": []</code>) skips audio</label></li>
+    <li><label><input type="checkbox"><code>failed</code> handled; retries use a new <code>jobId</code></label></li>
+    <li><label><input type="checkbox">Watchdog calls history for silent jobs and resubmits lost ones</label></li>
+    <li><label><input type="checkbox">A <code>jobId</code> is never resent after its terminal callback</label></li>
+  </ul>
+</section>
+</main>
+</div>
+<script>
+(function () {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const enc = new TextEncoder();
+  const hex = (buffer) => Array.from(new Uint8Array(buffer)).map((b) => b.toString(16).padStart(2, '0')).join('');
+
+  async function sign(secret, method, target, timestamp, body) {
+    const bodyHash = hex(await crypto.subtle.digest('SHA-256', enc.encode(body)));
+    const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    const message = [method, target, timestamp, bodyHash].join('\n');
+    return hex(await crypto.subtle.sign('HMAC', key, enc.encode(message)));
+  }
+
+  function show(el, text, cls) { el.textContent = text; el.className = 'status ' + (cls || ''); }
+
+  // target is the path plus query exactly as sent; body is the exact string sent.
+  async function send(method, target, body, statusEl, out) {
+    out.hidden = true;
+    const secret = $('secret').value.trim();
+    if (!secret) { show(statusEl, 'Paste the secret first (top of section 3).', 'bad'); return null; }
+    show(statusEl, 'Sending\u2026');
+    try {
+      const timestamp = String(Math.floor(Date.now() / 1000));
+      const headers = { 'X-Timestamp': timestamp, 'X-Signature': await sign(secret, method, target, timestamp, body) };
+      if (body) { headers['Content-Type'] = 'application/json'; }
+      const response = await fetch(target, { method, headers, body: body || undefined, cache: 'no-store' });
+      const text = await response.text();
+      let json = null;
+      try { json = JSON.parse(text); } catch (e) { json = null; }
+      const retryAfter = response.headers.get('retry-after');
+      show(statusEl, 'HTTP ' + response.status + (json && json.code ? ' ' + json.code : '') +
+        (retryAfter ? ' \u00b7 Retry-After ' + retryAfter + ' s' : ''), response.ok ? 'ok' : 'bad');
+      out.textContent = json ? JSON.stringify(json, null, 2) : text;
+      out.hidden = false;
+      return { status: response.status };
+    } catch (e) {
+      show(statusEl, e.message, 'bad');
+      return null;
+    }
+  }
+
+  function uuid() {
+    return crypto.randomUUID();
+  }
+
+  if (location.hostname !== 'ai-engine.5.9.241.170.sslip.io') {
+    $('offline').hidden = false;
+    for (const id of ['secret', 'sendJob', 'loadHistory']) { $(id).disabled = true; }
+  }
+
+  $('sendJob').addEventListener('click', async () => {
+    const button = $('sendJob');
+    const jobId = $('jobIdNew').value.trim() || uuid();
+    const body = JSON.stringify({
+      jobId,
+      jobType: $('jobType').value,
+      fileId: $('fileId').value.trim(),
+      sourceDownloadUrl: $('sourceUrl').value.trim(),
+    });
+    button.disabled = true;
+    const result = await send('POST', '/api/jobs', body, $('jobStatus'), $('jobOut'));
+    button.disabled = false;
+    if (result && result.status === 202) { $('jobId').value = jobId; }
+  });
+
+  $('loadHistory').addEventListener('click', () => {
+    const jobId = $('jobId').value.trim();
+    if (!jobId) { show($('historyStatus'), 'Enter a jobId', 'bad'); return; }
+    const query = new URLSearchParams({ after: $('after').value || '0', limit: $('limit').value || '100' });
+    send('GET', '/api/jobs/' + encodeURIComponent(jobId) + '/history?' + query.toString(), '',
+      $('historyStatus'), $('historyOut'));
+  });
+})();
+</script>
+</body>
+</html>
