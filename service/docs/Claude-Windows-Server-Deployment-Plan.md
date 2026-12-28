@@ -4,7 +4,7 @@
 
 **Goal:** Run the Reading First AI Engine (`service/ai_engine`) natively on one Windows Server host as a stateless pipeline: one process, no database, nothing that outlives the process. It must still meet the V2 contract that the Backend team documented.
 
-**Architecture:** A new role, `AI_ENGINE_ROLE=stateless`, runs the API, K worker loops and the callback outbox in one Python process around one in-memory job store. WinSW runs that process as a single Windows service. IIS terminates TLS and forwards `/api/` byte for byte to `127.0.0.1:9099`. The Backend stays the system of record:
+**Architecture:** A new role, `AI_ENGINE_ROLE=stateless`, runs the API, K worker loops and the callback outbox in one Python process around one in-memory job store. WinSW runs that process as a single Windows service. The engine serves HTTPS itself, with its own self-signed certificate, on a free port that the deploy script chooses; it shares no port, certificate, web server or firewall rule with other projects on the host (revision 3). The Backend stays the system of record:
 
 - On a planned stop the engine drains. Running jobs finish, queued jobs report a retryable `ENGINE_RESTARTING` failure, and pending callbacks are flushed.
 - After a crash the engine answers 404 for the jobs it lost, so the Backend resubmits them.
@@ -15,7 +15,7 @@ Linux and Docker keep today's durable mode unchanged.
 
 - CPython 3.11 x64 and the existing `service/requirements.lock` (FastAPI, uvicorn 0.42, httpx, prometheus-client)
 - WinSW 2.12.0
-- IIS 10, URL Rewrite 2.1 and Application Request Routing (ARR) 3.0
+- TLS in uvicorn, with a certificate generated on the host by `cryptography` (already in the lock)
 - PowerShell 5.1
 - GitHub Actions `windows-2022` runners (Windows Server 2022)
 
@@ -69,7 +69,8 @@ It replaces revision 1, a durable design in which separate API, worker and recon
   - `BACKEND_TO_AI_SECRET` must differ from `AI_TO_BACKEND_SECRET`.
   - `OCR_ENGINE` must be `auto` or `gemini`.
   - Signatures are valid for ±300 s, so the host clock must be NTP-synced.
-- **Port:** `127.0.0.1:9099` only. It serves the API, `/metrics` and `/ready`.
+- **Own resources only (revision 3):** the deploy script chooses a free TCP port (preferred 9443, then the first free one in 9443–9543), generates the engine's own certificate, and creates its own firewall rule group `AI Engine`. It never takes a port that is listening, reserved by Windows or HTTP.sys, or bound by IIS, and never reads, changes or reuses another project's certificate, binding or firewall rule. The chosen port is kept in `services\ports.json` so updates reuse it.
+- **Ops endpoints:** `/metrics`, `/ready`, `/ops/*` and `/docs` answer only clients on the loopback address; every other client gets 404 for them.
 - **Commits:** use the prefixes already in `git log` (`feat:`, `fix:`, `ci:`, `docs:`, `test:`). Make one commit wherever a step says "Commit".
 
 ## Review Focus
@@ -89,9 +90,9 @@ It replaces revision 1, a durable design in which separate API, worker and recon
 4. **Arabic text under the Windows code page.**
    - Expected: Windows and Linux write the same bytes. A cp1252 default never causes `UnicodeEncodeError` or garbled text.
    - Tests: Task 1 `test_every_text_open_names_its_encoding` together with the `windows-test` job; Task 8 `test_service_runs_utf8_with_local_state`.
-5. **Signed requests through IIS.**
-   - Expected: the API receives exactly the path and query bytes the Backend signed, so a valid signature never gets a 401.
-   - Test: Task 9 `probe_signed.py`, run in CI and against the real server.
+5. **Signed requests over the engine's own HTTPS port.**
+   - Expected: a valid signature never gets a 401, and the Backend can verify the engine's certificate by its fingerprint.
+   - Test: Task 9 `probe_signed.py` against `https://localhost:<port>` with the generated certificate, run in CI and against the real server.
 
 ---
 
@@ -129,7 +130,7 @@ Most requirements are already implemented and tested on this branch. The statele
 
 | Requirement in the Backend's documents | On this branch | What the stateless role changes | Task |
 | --- | --- | --- | --- |
-| HMAC-SHA256 in both directions, separate secrets, ±5 min | `deps.py:113-125`, `domain/signature.py:8` | Nothing. IIS must forward the raw bytes. | 9 |
+| HMAC-SHA256 in both directions, separate secrets, ±5 min | `deps.py:113-125`, `domain/signature.py:8` | Nothing: the engine terminates TLS itself, so the signed bytes arrive unchanged (revision 3). | 9 |
 | `POST /api/jobs` returns 202. A repeated jobId returns 202 and is not queued twice. | `jobs.py:71`, `memory.py:56` | Duplicates are detected within the retention window, and not across a restart. New: `429` and `503` with `Retry-After`. | 3, 4, 12 |
 | Exactly four fields: jobId, jobType, fileId, sourceDownloadUrl | `jobs.py:71` | Nothing | — |
 | One JPEG or PNG, up to 40 MP and 200 MiB | V2 image handling | Nothing | — |
@@ -188,7 +189,7 @@ Each finding was checked on 2026-12-28 against this branch (file:line) or agains
 | D2 | **WinSW 2.12.0** wraps the process. | One exe and one XML file. On stop it sends Ctrl+C, waits for `<stoptimeout>`, then ends the process. It restarts on failure, rolls logs by size, and runs under a gMSA or a local account. | NSSM 2.24 (unmaintained since 2017). A pywin32 service class. Task Scheduler (no stop signal). |
 | D3 | **One low-privilege service account.** Use a gMSA (group Managed Service Account: a domain account whose password Windows rotates) if the host is domain-joined. Otherwise, a local `svc-ai-engine` with only the "Log on as a service" right. | Least privilege. Task 8 sets the folder permissions. | LocalSystem; a personal account. |
 | D4 | **One process with `AI_ENGINE_ROLE=stateless`.** The API, `STATELESS_WORKERS` worker loops (default 4) and one callback delivery loop share one `InMemoryJobStore`. Run one instance per environment. | Stateless means no store outside the process, so the API and the workers must share memory. Blocking work already runs in threads (`run_page_task.py:229,248,252`, `run_audio_job.py:193,200`), so the API stays responsive. One process also means one `/metrics`. | Separate API and worker services: they can coordinate only through a shared store, which is state. |
-| D5 | **IIS with URL Rewrite and ARR** (IIS's reverse-proxy module) on port 443 with the organisation's certificate. Forward only `^api/`, rewritten to `http://127.0.0.1:9099{UNENCODED_URL}`. | Native to Windows, familiar to admins, uses the Windows certificate store, and passes the signed bytes unchanged. | uvicorn serving TLS itself (certificate files renewed by hand). nginx for Windows (its own documentation calls it beta). |
+| D5 | **Superseded by revision 3** (the engine serves TLS itself on its own port with its own certificate; nothing shared with other projects). Revision 2 chose **IIS with URL Rewrite and ARR** (IIS's reverse-proxy module) on port 443 with the organisation's certificate. Forward only `^api/`, rewritten to `http://127.0.0.1:9099{UNENCODED_URL}`. | Native to Windows, familiar to admins, uses the Windows certificate store, and passes the signed bytes unchanged. | uvicorn serving TLS itself (certificate files renewed by hand). nginx for Windows (its own documentation calls it beta). |
 | D6 | **CPython 3.11.12 x64 from `uv python install`**, shipped in the kit. | The same minor version as Docker and CI, so test results carry over. It has more security fixes than 3.11.9 and needs no installer. | python.org 3.11.9, unless policy requires the installer. 3.13 now (FU-1). 3.14 (numpy 2.2.6 has no cp314 wheel). |
 | D7 | **V2 contract only** (`BACKEND_CONTRACT_V2=true`). | It is the contract the Backend documented, and the stateless role requires it. | V1. |
 | D8 | **One release zip, built on the `windows-2022` runner from `git ls-files`.** It carries the wheels, WinSW, the scripts and a SHA-256 manifest, and optionally Python and the Whisper model. | Reproducible, installable without internet, and it cannot contain `.env` (F17). | Building or cloning on the server. |
@@ -200,10 +201,11 @@ Each finding was checked on 2026-12-28 against this branch (file:line) or agains
 ## A.5 Target layout
 
 ```text
-Backend ──HTTPS:443──► IIS (TLS, URL Rewrite + ARR)
-                         │  /api/* only, raw bytes ({UNENCODED_URL})
+Backend ──HTTPS:<own port, chosen at deploy>──► firewall group "AI Engine" (Backend addresses only)
+                         │  own self-signed certificate (Backend pins its fingerprint)
                          ▼
-  ai-engine  (one Windows service, one Python process, 127.0.0.1:9099)
+  ai-engine  (one Windows service, one Python process, TLS on 0.0.0.0:<port>;
+              /metrics, /ready, /ops, /docs answer loopback only)
     API ──────────────┐
     worker loops 1..K ├── one in-memory job store: jobs, history, callback outbox
     outbox delivery ──┘
@@ -234,7 +236,7 @@ Task 12 writes these up for the Backend team as `service/docs/v2-stateless-adden
 1. **One engine per environment,** behind one base URL. Never load-balance between two engines.
 2. **`POST /api/jobs` can fail before acceptance.**
    - It answers `429` when the queue is full and `503` while the engine restarts, both with `Retry-After` in seconds.
-   - During an update, IIS can also answer 502 or 503 for a few seconds, or the connection can fail.
+   - During an update the connection can also be refused for a few seconds while the new process starts.
    - In every case, send the same request with the same jobId again after the delay. This matches the contract's existing rule for errors before acceptance ("RETRY_REQUEST using the original job ID").
 3. **A new failure code, `ENGINE_RESTARTING`.**
    - A job that was accepted but not finished before a planned restart reports `failed` with `"ENGINE_RESTARTING: …"`.
@@ -749,12 +751,12 @@ async def test_restart_forgets_jobs_and_history_says_404(tmp_path):
 
 ## Phase 2: Windows kit (`service/deploy/windows/`)
 
-Rule for this phase: put the logic in Python modules that pytest checks on every CI run. Use PowerShell only for what needs Windows: the service, permissions, junctions, IIS and scheduled tasks. The release smoke at the end of Task 10 proves the PowerShell end to end on Windows Server 2022.
+Rule for this phase: put the logic in Python modules that pytest checks on every CI run. Use PowerShell only for what needs Windows: the service, permissions, junctions, firewall rules and scheduled tasks. The release smoke at the end of Task 10 proves the PowerShell end to end on Windows Server 2022.
 
 ```text
 service/deploy/windows/
   build_release.py      Task 7      render_service.py     Task 8
-  host.example.toml     Task 8      iis/web.config        Task 9
+  host.example.toml     Task 8      ports.py, make_cert.py Task 9
   probe_signed.py       Task 9      status.py             Task 10
   scripts/Install-AiEngine.ps1 (8)  Start-, Stop-, Get-AiEngineStatus.ps1, Update-AiEngine.ps1 (10)
 service/tests/deploy/
@@ -932,139 +934,114 @@ def test_secrets_in_the_env_section_are_refused():  # [env] GEMINI_API_KEY -> Va
   10. **Start:** run `Start-AiEngine.ps1` and print the `/ready` result.
 - [ ] **Step 6: Commit.** `feat: render the stateless WinSW service from host.toml; Windows installer`
 
-### Task 9: IIS front end and the signed-request probe
+> **Revision 3 (2026-12-28):** at the user's request the deployment uses nothing shared with other projects: no IIS, its own port, its own certificate and its own firewall rules, all automated by one script. Tasks 9 and 10 below replace the IIS-based versions.
+
+### Task 9: Own HTTPS endpoint: free port, own certificate, TLS in the engine
 
 **Files:**
 
-- Create: `service/deploy/windows/iis/web.config`, `service/deploy/windows/probe_signed.py`, `service/tests/deploy/test_probe_signed.py`
-- Modify: `Install-AiEngine.ps1` (the IIS step) and `service-ci.yml` (new job `windows-iis`)
+- Modify: `service/ai_engine/config/settings.py`, `service/ai_engine/stateless_runtime.py`, `service/ai_engine/api/app.py` (or a small middleware module next to it)
+- Create: `service/deploy/windows/ports.py`, `service/deploy/windows/make_cert.py`, `service/deploy/windows/probe_signed.py`
+- Modify: `service/deploy/windows/render_service.py` (TLS and port variables), `service/.env.example`, `service/docs/03-configuration.md`
+- Test: `service/tests/unit/test_config.py`, `service/tests/e2e/test_stateless_runtime.py`, `service/tests/deploy/test_ports.py`, `service/tests/deploy/test_make_cert.py`, `service/tests/deploy/test_probe_signed.py`, `service/tests/deploy/test_render_service.py`
 
 **Interfaces:**
 
-- Consumes:
-  - `ai_engine.domain.signature.signature(secret, method, target: bytes, timestamp: str, body: bytes) -> str`
-  - the `X-Timestamp` and `X-Signature` headers, set the way `devtools/v2_lab/runner.py:142` sets them
-  - the V2 routes `POST /api/jobs` and `GET /api/jobs/{job_id}/history?after=&limit=` (`jobs.py:71,116`)
-- Produces: `ProbeResult(name: str, status: int)`, `probe(client: httpx.Client, secret: str) -> list[ProbeResult]`, and the CLI `python probe_signed.py --base https://host --secret-env BACKEND_TO_AI_SECRET [--ca-file PEM]`, which exits with 0 or 1.
-- Signing rule: build each request with `client.build_request(...)`, sign `request.url.raw_path` (httpx's raw path is the path plus the query, as bytes), set the headers, then `client.send(request)`. That way the probe signs exactly the bytes it puts on the wire, even if httpx normalises the URL.
-- The probe sends three signed requests:
-  - a `POST /api/jobs` whose body fails validation
-  - a `GET` of history for a random UUID with `?after=0&limit=5`
-  - the same `GET` with `?after=%30&limit=5`. `%30` is an encoded "0", so a proxy that decodes the query would change the signed bytes.
-
-  It passes when none of them returns 401; any other status is fine.
-
-The rewrite rule decides whether signatures survive the proxy. URL Rewrite's `{UNENCODED_URL}` holds the path and query exactly as the client sent them, so the query must not be appended a second time:
-
-```xml
-<rewrite>
-  <rules>
-    <rule name="ai-engine-api" stopProcessing="true">
-      <match url="^api/" />
-      <action type="Rewrite" url="http://127.0.0.1:9099{UNENCODED_URL}" appendQueryString="false" />
-    </rule>
-    <rule name="everything-else" stopProcessing="true">
-      <match url=".*" />
-      <action type="CustomResponse" statusCode="404" statusReason="Not Found" statusDescription="" />
-    </rule>
-  </rules>
-</rewrite>
-```
-
-At server level, the installer sets ARR's `system.webServer/proxy` to `enabled=true`, `preserveHostHeader=false`, `reverseRewriteHostInResponseHeaders=false` and `timeout=00:02:00`. It adds an HTTPS binding on 443 with the certificate thumbprint from `host.toml`. Port 80 is either off or only redirects. `/metrics`, `/ops/*`, `/ready` and `/docs` stay reachable only from the server itself.
-
-- [ ] **Step 1: Write the failing tests.** They run the probe in-process with `client = fastapi.testclient.TestClient(create_app(settings=<V2 settings with SECRET>))`. `TestClient` is an `httpx.Client`, so `probe` needs no test-only code path.
-
-```python
-def test_probe_passes_with_the_right_secret():
-    assert all(r.status != 401 for r in probe(client, SECRET))
-
-
-def test_probe_detects_a_wrong_secret():
-    assert all(r.status == 401 for r in probe(client, "wrong"))
-```
-
-- [ ] **Step 2: Run them.** `cd service && python -m pytest tests/deploy/test_probe_signed.py -q`. Expected: FAIL.
-- [ ] **Step 3: Implement** `probe_signed.py` and `web.config`, and add the IIS step to the installer: check that the URL Rewrite and ARR modules are installed, enable the proxy, create the site and binding, and copy `web.config`.
-- [ ] **Step 4: Run them again.** Expected: PASS.
-- [ ] **Step 5: Add the CI job `windows-iis`.** It runs on `workflow_dispatch` and on changes under `service/deploy/windows/**`.
-  - Install the IIS feature (`Install-WindowsFeature Web-Server`).
-  - Install the URL Rewrite 2.1 and ARR 3.0 MSIs from Microsoft, verifying their hashes.
-  - Start the engine from a venv with `AI_ENGINE_ROLE=stateless` and V2 test settings on `127.0.0.1:9099`.
-  - Serve `web.config` from a site on `http://localhost:8080`; TLS is not what this job tests.
-  - `probe_signed.py --base http://localhost:8080` must exit 0.
-- [ ] **Step 6: Commit.** `feat: IIS reverse proxy that preserves signed bytes; signed-request probe`
-
-### Task 10: Operations: start, stop, status alerts, update and rollback
-
-**Files:**
-
-- Create: `service/deploy/windows/status.py`, `service/tests/deploy/test_status.py`
-- Create: `scripts/Start-AiEngine.ps1`, `scripts/Stop-AiEngine.ps1`, `scripts/Get-AiEngineStatus.ps1`, `scripts/Update-AiEngine.ps1`
-- Modify: `Install-AiEngine.ps1` (scheduled task and Event Log source) and `service-ci.yml` (the smoke-test half of `windows-release`)
-
-**Interfaces:**
-
-- Consumes:
-  - `paths.json` (Task 8)
-  - the metrics `ai_engine_outbox_pending`, `ai_engine_outbox_parked`, `ai_engine_pages_total{outcome="force_failed"}`, `ai_engine_provider_budget_exhausted_total`, `ai_engine_jobs_accepted_total{outcome="busy"}`, `ai_engine_jobs_queued` and `ai_engine_jobs_retained`
-  - the log events `stateless.drained`, `stateless.undelivered` and `stateless.forced_exit` (Task 4)
-  - `python -m devtools.v2_lab --check ALL --store memory --report <path>` (Task 6)
-- Produces, in `status.py`:
-  - `@dataclass(frozen=True) class Alert` with the fields `event_id: int`, `level: Literal["Error", "Warning"]` and `message: str`.
-  - `evaluate(now: Snapshot, last: Snapshot | None) -> list[Alert]`.
-    - `Snapshot` holds `ready: bool`, `metrics: Mapping[str, float]` (parsed with `prometheus_client.parser.text_string_to_metric_families`), `private_bytes: int`, `ram_bytes: int`, `free_disk_bytes: int` and `log_events: Sequence[str]` (event names logged since the last run).
-    - A counter that is lower than last time was reset by a restart, so compare it with 0.
-  - CLI: `python status.py --url http://127.0.0.1:9099 --state <logs\status-last.json> --log-dir <logs\ai-engine> --private-bytes N --ram-bytes N --disk-free-bytes N`. It prints the alerts as JSON and saves the snapshot (with the log offset) to `--state`.
-
-| Event ID | Level | Condition | Matching alert in `08-operations.md` |
-| --- | --- | --- | --- |
-| 1001 | Error | The service is not running (checked in PowerShell) | — |
-| 1002 | Error | `/ready` does not return 200 | — |
-| 1003 | Error | `ai_engine_outbox_pending > 0` on two runs in a row (5 min or more) | #2 |
-| 1004 | Error | `ai_engine_outbox_parked > 0` | INVARIANT-1 |
-| 1005 | Error | `ai_engine_pages_total{outcome="force_failed"}` rose | #1 |
-| 1006 | Warning | `ai_engine_provider_budget_exhausted_total` rose | #9 |
-| 1007 | Warning | `ai_engine_jobs_accepted_total{outcome="busy"}` rose: the queue filled | — |
-| 1008 | Warning | Less than 10 GB free on the state volume, or the process uses more than 60% of RAM | — |
-| 1009 | Error | The log shows `stateless.undelivered` or `stateless.forced_exit` since the last run | — |
+- Produces, in the engine:
+  - Settings `ai_engine_tls_certfile: Path | None = None` and `ai_engine_tls_keyfile: Path | None = None` (env `AI_ENGINE_TLS_CERTFILE`, `AI_ENGINE_TLS_KEYFILE`). Both or neither, otherwise `Settings()` raises. Linux defaults are unchanged.
+  - `StatelessEngine` passes `ssl_certfile` and `ssl_keyfile` to `uvicorn.Config` when they are set.
+  - `ops_paths_loopback_only`: for the stateless role, a request to any path outside `/api/` from a client whose address is not loopback (`127.0.0.1`, `::1`) gets 404. `/api/` is unaffected. Other roles are unchanged.
+- Produces, in `ports.py` (pure logic; PowerShell gathers the facts and passes them in as JSON):
+  - `@dataclass(frozen=True) class PortFacts`: `listening: frozenset[int]`, `excluded_ranges: tuple[tuple[int, int], ...]` (from `netsh int ipv4 show excludedportrange protocol=tcp`), `http_sys: frozenset[int]` (ports in `netsh http show urlacl` and `netsh http show servicestate`), `iis_bindings: frozenset[int]`.
+  - `parse_excluded_ranges(text: str) -> tuple[tuple[int, int], ...]` and `parse_urlacl_ports(text: str) -> frozenset[int]`.
+  - `choose_port(facts: PortFacts, *, preferred: int = 9443, first: int = 9443, last: int = 9543, previous: int | None = None) -> int`: `previous` if it is still free or is listening only because of our own service (the caller passes `previous` only after stopping our service); else `preferred` if free; else the lowest free port in `first..last`; else raise `NoFreePortError`. A port is free when it is in none of the four sets.
+  - CLI: `python ports.py --facts <json> [--previous N]` prints the chosen port.
+- Produces, in `make_cert.py`:
+  - `make_certificate(out_dir: Path, *, names: Sequence[str], ips: Sequence[str], days: int = 730) -> CertInfo`: ECDSA P-256 self-signed certificate, subject `CN=<first name>`, SANs for every name and IP, `serverAuth` EKU, valid from now − 5 min. Writes `key.pem` (PKCS#8, unencrypted; the folder's ACL protects it), `cert.pem`, and `ai-engine.cer` (DER, for the Backend). `CertInfo` holds the paths, `sha256_fingerprint` (colon-separated upper-case hex) and `not_after`.
+  - `needs_renewal(cert_pem: Path, *, names, ips, within_days: int = 30) -> bool`: true if the file is missing, expires within the window, or its SANs differ.
+  - CLI: `python make_cert.py --out <dir> --name <dns>... --ip <addr>... [--force]` prints `CertInfo` as JSON (never the key).
+- Produces `probe_signed.py`: as before (three signed requests; passes when none returns 401), with `--base https://host:port` and `--ca-file cert.pem`. It signs `request.url.raw_path` from `client.build_request(...)` so it signs exactly what it sends.
+- `render_service.py` sets `AI_ENGINE_HOST=0.0.0.0`, `AI_ENGINE_PORT=<chosen>`, `AI_ENGINE_TLS_CERTFILE` and `AI_ENGINE_TLS_KEYFILE` under `{root}\services\tls\`, read from `paths.json`/arguments; tests updated (`test_service_is_stateless_on_loopback` becomes `test_service_listens_on_its_own_tls_port`).
 
 - [ ] **Step 1: Write the failing tests.**
 
 ```python
-def test_outbox_pending_alerts_only_on_the_second_run(): ...  # pending 1 then 1 -> 1003 on the second run only
-def test_parked_callbacks_alert_at_once(): ...  # parked 1 -> 1004
-def test_counter_increase_alerts(): ...  # force_failed, budget, busy rose -> 1005, 1006, 1007
-def test_counter_reset_is_not_an_alert(): ...  # busy 5 -> 0 after a restart -> no 1007
-def test_resource_alerts(): ...  # 9 GB free, or 61% of RAM -> 1008
-def test_lost_callbacks_in_the_log_alert(): ...  # "stateless.undelivered" since the last run -> 1009
-def test_a_healthy_snapshot_raises_nothing(): ...
+def test_tls_files_come_in_pairs(monkeypatch): ...  # only CERTFILE set -> ValidationError
+async def test_engine_serves_https_with_its_own_certificate(tmp_path):
+    ...
+    # make_certificate(tmp_path, names=["localhost"], ips=["127.0.0.1"]); StatelessEngine with TLS on an
+    # ephemeral port; httpx with verify=<cert.pem>: signed POST -> 202; plain-http request fails
+
+
+async def test_ops_paths_answer_loopback_only(): ...  # /metrics from 10.0.0.5 -> 404; from 127.0.0.1 -> 200
+def test_choose_port_skips_every_kind_of_taken_port(): ...  # listening, excluded range, http.sys, IIS
+def test_choose_port_keeps_the_previous_port(): ...
+def test_choose_port_raises_when_the_range_is_full(): ...
+def test_parse_excluded_ranges_reads_netsh_output(): ...  # real netsh sample text, including the "*" admin marker
+def test_certificate_has_the_names_and_a_fingerprint(tmp_path): ...
+def test_certificate_needs_renewal_near_expiry_or_new_names(tmp_path): ...
+def test_probe_passes_with_the_right_secret(): ...
+def test_probe_detects_a_wrong_secret(): ...
 ```
 
-- [ ] **Step 2: Run them.** `cd service && python -m pytest tests/deploy/test_status.py -q`. Expected: FAIL.
-- [ ] **Step 3: Implement `status.py`.**
-- [ ] **Step 4: Run them again.** Expected: PASS.
-- [ ] **Step 5: Write the PowerShell scripts.** Keep them thin; the logic is in `status.py` and the HTTP endpoints.
-  - **`Start-AiEngine.ps1`:** start the service, then poll `http://127.0.0.1:9099/ready` until it returns 200 (up to 60 s).
-  - **`Stop-AiEngine.ps1`:** stop the service and wait up to 195 s (the stop timeout plus 15 s) for it to reach Stopped. Report whether the log contains `stateless.drained` for this stop; if it does not, WinSW had to kill the process.
-  - **`Get-AiEngineStatus.ps1 [-Alert]`:** read the service state (1001) and the process's private bytes, run `status.py`, and print a table. With `-Alert`, write each alert to the Application log under the source `AiEngine`. Alerts based on rates need Prometheus or the organisation's monitoring tool (Q6).
-  - **`Update-AiEngine.ps1 -Zip <new>`:**
-    1. Verify the manifest, unpack to `releases\<new>`, build its venv from its own wheels, and run `pip check`.
-    2. Self-test the new release offline: `releases\<new>\venv\Scripts\python.exe -m devtools.v2_lab --check ALL --store memory --report logs\selftest-<new>.html`. It uses a fake Backend, makes no provider calls and binds only ephemeral loopback ports, so it runs safely next to the live service. If it fails, stop; nothing running has been touched.
-    3. Write `releases\<new>\ROLLBACK.json` with `{previous_version}`.
-    4. Run `Stop-AiEngine.ps1`, which drains. IIS stays up: new jobs get 503 from the engine during the drain, then 502 from IIS until the new process listens (§A.6 item 2).
-    5. Point `current` at `releases\<new>`, run `render_service.py` again, and run `Start-AiEngine.ps1`.
-    6. If `/ready` returns 200 within 60 s, the update is done. Otherwise roll back automatically: stop the service, point the junction back, render again, start, and exit with code 1.
-  - **`Update-AiEngine.ps1 -Rollback`:** point the junction back to `previous_version`, render, and restart with a drain. It is always safe, because nothing persists.
-- [ ] **Step 6: Register the scheduled task** `AiEngine-Status` in the installer: every 5 minutes, as SYSTEM, run `Get-AiEngineStatus.ps1 -Alert`. Also create the Event Log source `AiEngine` once.
-- [ ] **Step 7: Add the release smoke test** to `windows-release`, after Task 7's build. Build a second zip with a different version label from the same commit, then:
-  1. Create a local user, and write a test `host.toml`: V2 on, random secrets, and values that leave `config_problems()` (`settings.py:337-370`) empty. Submit no jobs.
-  2. `Install-AiEngine.ps1 -SkipIis`, then expect `/ready` 200.
-  3. `Stop-AiEngine.ps1`. The log must contain `stateless.drained`, which proves WinSW's Ctrl+C reaches the handler from Task 4.
-  4. `Update-AiEngine.ps1` with the second zip, then expect `/ready` 200.
-  5. `Update-AiEngine.ps1 -Rollback`, then expect `/ready` 200.
-  6. `Get-AiEngineStatus.ps1` must exit 0.
-- [ ] **Step 8: Commit.** `feat: Windows operations scripts (start/stop with drain, status alerts, update/rollback)`
+- [ ] **Step 2: Run them.** Expected: FAIL.
+- [ ] **Step 3: Implement.** Keep the key file out of logs and stdout. Document the two TLS settings.
+- [ ] **Step 4: Run them again,** then the whole service suite. Expected: PASS here and in `windows-test`.
+- [ ] **Step 5: Commit.** `feat: own HTTPS endpoint (free port, self-signed certificate, TLS in the engine)`
+
+### Task 10: One deploy script, operations, and an end-to-end CI run
+
+**Files:**
+
+- Create: `service/deploy/windows/scripts/Deploy-AiEngine.ps1`, `Stop-AiEngine.ps1`, `Start-AiEngine.ps1`, `Get-AiEngineStatus.ps1`, `Uninstall-AiEngine.ps1`
+- Create: `service/deploy/windows/status.py`, `service/tests/deploy/test_status.py`
+- Modify: `Install-AiEngine.ps1` (called by the deploy script; keep its functions), `service-ci.yml` (`windows-release` gains the end-to-end smoke)
+
+**Interfaces:**
+
+- Consumes: Task 8's installer functions and `paths.json`; Task 9's `ports.py`, `make_cert.py`, `probe_signed.py`; Task 6's self-test `python -m devtools.v2_lab --check ALL --store memory --report <logs>\selftest-<version>.json` (about 90 s; allow 5 minutes); Task 4's log events `stateless.drained`, `stateless.undelivered`, `stateless.forced_exit`.
+- `Deploy-AiEngine.ps1 -Prepare -Root <path>` passes through to the installer's `-Prepare` (creates the locked `services` folder for `host.toml`).
+- `Deploy-AiEngine.ps1 -Rollback -Root <path>` switches back to the previous release with the same port and certificate.
+- `Deploy-AiEngine.ps1 -Zip <path> -HostConfig <path> [-Root D:\ai-engine] [-RenewCertificate]` does everything in one run and is safe to run again:
+  1. Preflight and folder security (Task 8).
+  2. If our service exists, stop it with the drain (`Stop-AiEngine.ps1`).
+  3. **Port:** gather `PortFacts` (`Get-NetTCPConnection -State Listen`, the two `netsh` outputs, and IIS bindings only if the WebAdministration module exists, read-only), run `ports.py` with `--previous` from `services\ports.json`, and save the result there.
+  4. **Certificate:** names from `host.toml [tls] names` (default: the host's DNS name and FQDN) and `ips`; run `make_cert.py` into `services\tls\` (ACL: Administrators, SYSTEM, service account read) unless `needs_renewal` is false and `-RenewCertificate` is absent.
+  5. **Firewall:** remove and recreate only rules in the group `AI Engine`: inbound TCP on the chosen port, `RemoteAddress` from `host.toml [firewall] allow` (required; refuse to open to `Any` unless `allow = ["Any"]` is written explicitly).
+  6. Install or update the release (Task 8), render the service with the port and TLS paths, start it, and wait for `https://127.0.0.1:<port>/ready` (verified with `cert.pem`) to return 200 within 60 s.
+  7. Self-test the release offline (step 5 of Task 8's update path), then run `probe_signed.py --base https://localhost:<port> --ca-file cert.pem`.
+  8. On failure after an update, roll back: previous release, same port and certificate, restart, exit 1.
+  9. Print the summary and write it to `services\deploy-summary.json`: URL (`https://<name>:<port>/api/`), port, certificate fingerprint, the `.cer` path to give the Backend, its expiry date, the service account, and the log folder. No secrets.
+- `Uninstall-AiEngine.ps1 -Root <path> [-KeepData]`: stops (drain) and deletes our service, removes only the `AI Engine` firewall group, and deletes the root unless `-KeepData`. It touches nothing else.
+- `status.py` and Event IDs 1001–1009 as in revision 2 (Event 1002 checks `/ready` over HTTPS with `cert.pem`); `Get-AiEngineStatus.ps1 [-Alert]` and the scheduled task `AiEngine-Status` every 5 minutes as SYSTEM.
+
+| Event ID | Level | Condition |
+| --- | --- | --- |
+| 1001 | Error | The service is not running |
+| 1002 | Error | `/ready` does not return 200 |
+| 1003 | Error | `ai_engine_outbox_pending > 0` on two runs in a row |
+| 1004 | Error | `ai_engine_outbox_parked > 0` |
+| 1005 | Error | `ai_engine_pages_total{outcome="force_failed"}` rose |
+| 1006 | Warning | `ai_engine_provider_budget_exhausted_total` rose |
+| 1007 | Warning | `ai_engine_jobs_accepted_total{outcome="busy"}` rose |
+| 1008 | Warning | Less than 10 GB free, or the process uses more than 60% of RAM |
+| 1009 | Error | `stateless.undelivered` or `stateless.forced_exit` in the log since the last run |
+| 1010 | Warning | The certificate expires within 30 days |
+
+- [ ] **Step 1: Write the failing tests** for `status.py` (as revision 2, plus `test_certificate_expiry_warns`).
+- [ ] **Step 2: Run them.** Expected: FAIL.
+- [ ] **Step 3: Implement `status.py`; write the scripts.** PowerShell 5.1, thin, logic in Python; the PowerShell parse check covers them.
+- [ ] **Step 4: Run the tests.** Expected: PASS.
+- [ ] **Step 5: End-to-end smoke in `windows-release`,** after the build, on windows-2022:
+  1. Occupy port 9443 with a dummy listener first, so the script must pick another port.
+  2. Write a test `host.toml` (random secrets, `[firewall] allow = ["127.0.0.1"]`), run `Deploy-AiEngine.ps1 -Prepare`, then `Deploy-AiEngine.ps1`.
+  3. Expect: a port other than 9443 in `deploy-summary.json`; `/ready` 200 over HTTPS with the generated certificate; the probe passes; `/metrics` refused from a non-loopback address is not testable on one host, so assert the middleware test from Task 9 instead.
+  4. `Stop-AiEngine.ps1`: the log contains `stateless.drained` (WinSW's Ctrl+C reaches the drain).
+  5. Deploy a second zip (different version label): same port and same fingerprint; `/ready` 200.
+  6. Deploy a copy of the second zip with one byte changed: expect a refusal before anything running is touched (manifest hash), exit code 1, and `/ready` still 200.
+  7. `Deploy-AiEngine.ps1 -Rollback`: the first release runs again on the same port; `/ready` 200.
+  8. `Uninstall-AiEngine.ps1`: the service, the firewall group and the root are gone; the dummy listener on 9443 is untouched.
+- [ ] **Step 6: Commit.** `feat: one-command Windows deploy (own port, certificate and firewall rule), operations and end-to-end CI`
 
 ### Task 11: Runbook
 
@@ -1090,7 +1067,8 @@ def test_a_healthy_snapshot_raises_nothing(): ...
     | `refusing to start: …\.env exists` | A `.env` file is in the release folder or a parent; delete it. |
     | `UnsafeWipeError` at start | `SCRATCH_DIR` is not the expected `…\state\scratch\backend-v2`; fix `host.toml`. |
     | `PermissionError [WinError 32]` | Defender or the indexer is holding a file; check the scan exclusions. |
-    | Every V2 call returns 401 | The clock (`w32tm /resync`) or the proxy rule (`{UNENCODED_URL}`). |
+    | Every V2 call returns 401 | The clock is off: run `w32tm /resync`. |
+    | The Backend cannot connect or rejects the certificate | Check the `AI Engine` firewall group's allowed addresses, and give the Backend the current `ai-engine.cer` or its fingerprint from `deploy-summary.json`. |
     | Frequent 429s (Event 1007) | The queue is full. Check CPU and memory, then raise `STATELESS_WORKERS` or `STATELESS_MAX_QUEUED`. |
     | The first audio job fails with a Hugging Face error | The model cache is not seeded, or `HF_HUB_OFFLINE` is wrong. |
     | `/ready` returns 503 on `config` | Print `config_problems()` with the service's environment. |
@@ -1127,9 +1105,9 @@ This phase is mostly people and servers. Task 12 is the only one that produces a
   - Raise K after the soak, not before. Revise the size once Q8 is answered.
 - [ ] Set up the service account: join the domain and create a gMSA, or create the local `svc-ai-engine` with "Log on as a service".
 - [ ] Sync the clock with `w32tm`, either to the domain hierarchy or to the organisation's NTP servers.
-- [ ] Install IIS (`Web-Server`), URL Rewrite 2.1 and ARR 3.0. Put the certificate for the public name in `LocalMachine\My`.
+- [ ] Nothing web-server related to install: the engine serves HTTPS itself on its own port with its own certificate (revision 3).
 - [ ] Configure the firewall:
-  - Inbound: 443, from the Backend's addresses only.
+  - Inbound: the deploy script's own rule group `AI Engine` opens only the engine's chosen port, from the Backend's addresses (`host.toml [firewall] allow`).
   - Outbound HTTPS: the Backend base URL, the storage hosts in its presigned URLs, `generativelanguage.googleapis.com` for Gemini, and LightOn if it is used.
   - Proxy: as decided under Q4.
 - [ ] Ask the security team for real-time-scan exclusions on `D:\ai-engine\state\`. Task 5 handles whatever still gets blocked.
