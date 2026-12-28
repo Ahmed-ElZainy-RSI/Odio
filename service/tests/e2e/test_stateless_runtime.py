@@ -138,16 +138,18 @@ async def test_engine_serves_https_with_its_own_certificate(tmp_path: Path) -> N
 async def test_ops_paths_answer_loopback_only(tmp_path: Path) -> None:
     store = InMemoryJobStore()
 
-    async def get(settings: Settings, client: str, path: str) -> int:
+    async def get(settings: Settings, client: str, path: str, **headers: str) -> int:
         app = create_app(settings=settings, store=store, metrics=Metrics())
         transport = httpx.ASGITransport(app=app, client=(client, 50000))
         async with httpx.AsyncClient(transport=transport, base_url="http://engine") as api:
-            return (await api.get(path)).status_code
+            return (await api.get(path, headers=headers)).status_code
 
     stateless = stateless_settings(tmp_path)
     for path in ("/metrics", "/health", "/docs", "/ops/budget"):
         assert await get(stateless, "10.0.0.5", path) == 404, path
     assert await get(stateless, "127.0.0.1", "/metrics") == 200
+    # a Host header cannot make /metrics look like /api/ (request.url is built from it)
+    assert await get(stateless, "10.0.0.5", "/metrics", Host="x/api/?") == 404
     assert await get(stateless, "::1", "/health") == 200
     # /api/ is for the network: it answers (here: unsigned, so 401), never a blanket 404
     assert await get(stateless, "10.0.0.5", f"/api/jobs/{uuid4()}/history") == 401

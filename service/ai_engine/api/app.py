@@ -207,7 +207,9 @@ def create_app(
         ) -> Response:
             """The stateless role listens on every address: only /api/ is for the network."""
             host = request.client.host if request.client else ""
-            if not request.url.path.startswith("/api/") and host not in LOOPBACK:
+            # scope["path"] is what the router matches; request.url is rebuilt from the
+            # Host header, which a client could use to make /metrics look like /api/.
+            if not request.scope["path"].startswith("/api/") and host not in LOOPBACK:
                 return JSONResponse({"detail": "Not Found"}, status_code=404)
             return await call_next(request)
 
