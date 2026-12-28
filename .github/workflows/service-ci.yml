@@ -367,7 +367,10 @@ jobs:
         # the setuptools installed from the lock, not one fetched for the build.
         run: |
           pip download --require-hashes --only-binary=:all: -r service/requirements.lock -d wheels
-          pip wheel --no-deps --no-build-isolation service -w wheels
+          # ./service, not service: a bare name is looked up on PyPI (an unrelated 'service' package).
+          pip wheel --no-deps --no-build-isolation ./service -w wheels
+          ls wheels/reading_first_ai_engine-*.whl
+          if ls wheels/service-*.whl 2>/dev/null; then echo 'an unrelated service wheel'; exit 1; fi
 
       - name: Download WinSW and check it
         run: |
