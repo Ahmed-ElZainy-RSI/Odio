@@ -25,9 +25,19 @@ import httpx
 
 try:
     from ai_engine.domain.signature import signature
-except ImportError:  # run from the kit folder: the engine is in the repo or in the release
+except ImportError:  # run from the kit folder: add only the engine of the detected layout
     _here = Path(__file__).resolve().parent
-    sys.path.extend([str(_here.parents[1]), str(_here.parent / "app" / "service")])
+    _release = _here.parent / "app" / "service"  # <release>\deploy beside <release>\app
+    _checkout = _here.parents[1]  # service\deploy\windows in a checkout
+    if (_release / "ai_engine" / "domain" / "signature.py").is_file():
+        sys.path.append(str(_release))
+    elif (
+        _here.parts[-2:] == ("deploy", "windows")
+        and (_checkout / "ai_engine" / "domain" / "signature.py").is_file()
+    ):
+        sys.path.append(str(_checkout))
+    else:
+        raise SystemExit("probe_signed: the ai_engine package was not found") from None
     from ai_engine.domain.signature import signature
 
 DEFAULT_SECRET_ENV = "BACKEND_TO_AI_SECRET"
