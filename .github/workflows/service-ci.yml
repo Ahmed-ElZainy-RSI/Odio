@@ -220,13 +220,56 @@ jobs:
           echo "$WINSW_SHA256 *WinSW-x64.exe" | sha256sum --check
 
       - name: Seed the model cache
+        # A fixed commit, checked file by file. refs/main is what `WhisperModel('small')`
+        # resolves offline on the server; a download by commit does not write it.
         env:
           HF_HOME: ${{ github.workspace }}\models
-          # Plain files only: the zip cannot carry links, and xet's chunk cache is not needed.
-          HF_HUB_DISABLE_SYMLINKS: "1"
+          # no chunk cache in the kit
           HF_HUB_DISABLE_XET: "1"
+          MODEL_REPO: Systran/faster-whisper-small
+          MODEL_REVISION: 536b0662742c02347bc0e980a01041f333bce120
         run: |
-          python -c "from faster_whisper import WhisperModel; WhisperModel('small', device='cpu', compute_type='int8')"
+          python - <<'PY'
+          import os
+          from pathlib import Path
+
+          from huggingface_hub import snapshot_download
+
+          revision = os.environ["MODEL_REVISION"]
+          snapshot = Path(snapshot_download(
+              os.environ["MODEL_REPO"],
+              revision=revision,
+              # what faster-whisper itself downloads
+              allow_patterns=["config.json", "preprocessor_config.json", "model.bin",
+                              "tokenizer.json", "vocabulary.*"],
+          ))
+          refs = snapshot.parents[1] / "refs"
+          refs.mkdir(exist_ok=True)
+          (refs / "main").write_bytes(revision.encode())
+          PY
+          cd "models/hub/models--${MODEL_REPO/\//--}/snapshots/$MODEL_REVISION"
+          sha256sum --check <<'SUMS'
+          b55496ac7940a7ae47d2c01eab40edfd8701feec1229d9cce3b40014383fb828 *config.json
+          3e305921506d8872816023e4c273e75d2419fb89b24da97b4fe7bce14170d671 *model.bin
+          fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab *tokenizer.json
+          34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913 *vocabulary.txt
+          SUMS
+          # nothing unchecked may ride along
+          test "$(ls | wc -l)" -eq 4
+
+      - name: Load the model offline, as the server will
+        env:
+          HF_HOME: ${{ github.workspace }}\models
+          HF_HUB_OFFLINE: "1"
+        run: |
+          python - <<'PY'
+          from faster_whisper import WhisperModel
+          from faster_whisper.utils import download_model
+
+          path = download_model("small", local_files_only=True)
+          assert path.endswith("536b0662742c02347bc0e980a01041f333bce120"), path
+          WhisperModel("small", device="cpu", compute_type="int8")
+          PY
 
       - name: Fetch Python
         run: |
