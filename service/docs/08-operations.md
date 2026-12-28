@@ -156,7 +156,8 @@ in-memory job store. It is the role for the native Windows deployment; see §A.1
 * Run **exactly one** instance per environment. Duplicate detection and history live in its memory.
 * Every start empties `SCRATCH_DIR/backend-v2` and removes leftover `ai-engine-align-*`
   folders from the temp directory. It refuses to empty a folder less than two levels below
-  the root.
+  the root, one where it or its parent is a symlink or junction, and, on Linux, one where
+  either is owned by another user or is group- or world-writable.
 * `/health`, `/ready` and `/metrics` are all served on `AI_ENGINE_HOST:AI_ENGINE_PORT`.
 
 ## Day-2 questions

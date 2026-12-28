@@ -13,6 +13,7 @@ import contextlib
 import os
 import shutil
 import socket
+import stat
 from pathlib import Path
 
 import httpx
@@ -33,11 +34,32 @@ class UnsafeWipeError(ValueError):
     """The folder to be emptied does not look like the engine's own scratch folder."""
 
 
+def _is_link(path: Path) -> bool:
+    """A symlink, or on Windows any reparse point (junctions included). Missing is not one."""
+    try:
+        info = os.lstat(path)
+    except FileNotFoundError:
+        return False
+    reparse = getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    return stat.S_ISLNK(info.st_mode) or bool(reparse)
+
+
+def _is_real_dir(path: Path) -> bool:
+    return not _is_link(path) and stat.S_ISDIR(os.lstat(path).st_mode)
+
+
+def _owned_by_me(path: Path) -> bool:
+    """Always true on Windows, where access is governed by ACLs."""
+    return os.name != "posix" or os.lstat(path).st_uid == os.geteuid()
+
+
 def wipe_working_dirs(scratch_dir: Path, *, temp_dir: Path | None = None) -> int:
     """Delete what a previous process left behind. Returns the number of entries deleted.
 
     Only a ``backend-v2`` folder at least two levels below the root is emptied, so a
-    mistyped ``SCRATCH_DIR`` cannot wipe a drive.
+    mistyped ``SCRATCH_DIR`` cannot wipe a drive. It and its parent must be real folders
+    that only this user can write to: the default is under ``/var/tmp``, where another
+    user could otherwise plant a link and have the engine empty its target.
     """
     if not (
         scratch_dir.is_absolute()
@@ -45,20 +67,38 @@ def wipe_working_dirs(scratch_dir: Path, *, temp_dir: Path | None = None) -> int
         and len(scratch_dir.parts) >= 4
     ):
         raise UnsafeWipeError(f"refusing to empty {scratch_dir}: not a backend-v2 scratch folder")
-    scratch_dir.mkdir(parents=True, exist_ok=True)
+    # Only the two levels the engine owns: system links above them (macOS /var) are fine.
+    levels = (scratch_dir.parent, scratch_dir)
+
+    def refuse_links() -> None:
+        if any(_is_link(level) for level in levels):
+            raise UnsafeWipeError(f"refusing to empty {scratch_dir}: it or its parent is a link")
+
+    refuse_links()  # before creating anything through one
+    for level in levels:
+        level.mkdir(mode=0o700, parents=True, exist_ok=True)
+    refuse_links()
+    for level in levels:
+        writable_by_others = os.name == "posix" and os.lstat(level).st_mode & 0o022
+        if writable_by_others or not _owned_by_me(level):
+            raise UnsafeWipeError(
+                f"refusing to empty {scratch_dir}: {level} must belong to this user "
+                "and not be group- or world-writable"
+            )
     entries = list(scratch_dir.iterdir())
     if temp_dir is not None:
-        # Alignment's temporary folders outlive a crash.
+        # Alignment's temporary folders outlive a crash. The temp directory may be shared,
+        # so links and other users' folders are left alone.
         entries += [
             path
             for path in temp_dir.glob("ai-engine-align-*")
-            if path.is_dir() and not path.is_symlink()
+            if _is_real_dir(path) and _owned_by_me(path)
         ]
     for entry in entries:
-        if entry.is_dir() and not entry.is_symlink():
+        if _is_real_dir(entry):
             shutil.rmtree(entry)
         else:
-            entry.unlink()
+            entry.unlink()  # a file, or a link: removed itself, never followed
     return len(entries)
 
 
