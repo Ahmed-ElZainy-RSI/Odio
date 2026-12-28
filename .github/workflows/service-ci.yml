@@ -172,3 +172,83 @@ jobs:
       - name: Legacy pipeline tests
         if: ${{ !cancelled() }}
         run: pytest src/tests -q
+
+  windows-release:
+    # The offline install kit: git-tracked sources, the Windows wheels, WinSW, Python and
+    # the whisper model in one zip (service/deploy/windows/build_release.py).
+    needs: windows-test
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' &&
+      (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main'))
+    runs-on: windows-2022
+    timeout-minutes: 45
+    env:
+      WINSW_URL: https://github.com/winsw/winsw/releases/download/v2.12.0/WinSW-x64.exe
+      # WinSW publishes no checksum; recorded from the first verified download.
+      WINSW_SHA256: 05b82d46ad331cc16bdc00de5c6332c1ef818df8ceefcd49c726553209b3a0da
+    defaults:
+      run:
+        # so that any failing command fails the step (pwsh reports only the last one)
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: service/requirements.lock
+
+      - name: Install (from the lock)
+        run: |
+          pip install -r service/requirements.lock
+          pip install --no-deps -e service
+          pip check
+
+      - name: Build the wheelhouse
+        # On Windows, so that the lock's environment markers resolve for the server.
+        run: |
+          pip download -r service/requirements.lock --only-binary=:all: -d wheels
+          pip wheel --no-deps service -w wheels
+
+      - name: Download WinSW and check it
+        run: |
+          curl -sSfL -o WinSW-x64.exe "$WINSW_URL"
+          echo "$WINSW_SHA256 *WinSW-x64.exe" | sha256sum --check
+
+      - name: Seed the model cache
+        env:
+          HF_HOME: ${{ github.workspace }}\models
+          # Plain files only: the zip cannot carry links, and xet's chunk cache is not needed.
+          HF_HUB_DISABLE_SYMLINKS: "1"
+          HF_HUB_DISABLE_XET: "1"
+        run: |
+          python -c "from faster_whisper import WhisperModel; WhisperModel('small', device='cpu', compute_type='int8')"
+
+      - name: Fetch Python
+        run: |
+          pip install "uv==0.13.9"
+          uv python install 3.11.12 --install-dir pydist
+
+      - name: Build the release zip
+        run: |
+          version="$(python -c "import tomllib; print(tomllib.load(open('service/pyproject.toml','rb'))['project']['version'])")-${GITHUB_SHA::7}"
+          interpreter=(pydist/cpython-3.11.12-*/)
+          "${interpreter[0]}python.exe" --version
+          python service/deploy/windows/build_release.py \
+            --version "$version" \
+            --wheelhouse wheels \
+            --winsw WinSW-x64.exe \
+            --python "${interpreter[0]%/}" \
+            --models models \
+            --out dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ai-engine-windows-release
+          path: dist/*.zip
+          retention-days: 14
+          # already a zip
+          compression-level: 0
+          if-no-files-found: error
