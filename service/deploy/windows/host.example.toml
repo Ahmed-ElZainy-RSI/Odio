@@ -1,8 +1,14 @@
 # Site settings for the AI engine on Windows Server.
 #
-# Copy to <root>\services\host.toml, fill it in, and run scripts\Install-AiEngine.ps1.
-# It holds secrets: after installation only Administrators, SYSTEM and the service account
-# can read it. Never commit a filled-in copy.
+# It holds secrets, so write it only into a folder that is already locked:
+#   1. scripts\Install-AiEngine.ps1 -Prepare -Root D:\ai-engine
+#      (creates D:\ai-engine\services, readable by Administrators and SYSTEM only)
+#   2. Copy this file to D:\ai-engine\services\host.toml and fill it in there.
+#   3. scripts\Install-AiEngine.ps1 -Zip <release zip> -HostConfig D:\ai-engine\services\host.toml
+# The installer refuses a host.toml that anyone but Administrators, SYSTEM, the service
+# account or you can read; if that happened, rotate every secret in it. After installation
+# only Administrators, SYSTEM and the service account can read it. Never commit a filled-in
+# copy.
 #
 # Use 'single quotes' for paths and account names, so backslashes stay as typed.
 # Every __REPLACE_ME__ must be replaced (or the line removed, where the comment allows).

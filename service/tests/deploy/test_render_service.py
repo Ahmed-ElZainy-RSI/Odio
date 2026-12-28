@@ -342,3 +342,12 @@ def test_command_line_reports_a_bad_config_in_one_line(tmp_path, root, capsys):
     error = capsys.readouterr().err
     assert "workers" in error
     assert len(error.strip().splitlines()) == 1
+
+
+def test_the_example_config_is_written_into_a_prepared_folder():
+    """host.toml holds every secret: the folder is locked before it is written there."""
+    header = (KIT_DIR / "host.example.toml").read_text(encoding="utf-8").split("\nroot")[0]
+    assert "Install-AiEngine.ps1 -Prepare -Root D:\\ai-engine" in header
+    assert "D:\\ai-engine\\services\\host.toml" in header
+    assert header.index("-Prepare") < header.index("Copy this file")
+    assert "rotate" in header

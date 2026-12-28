@@ -185,6 +185,94 @@ jobs:
           else { Write-Host 'PSScriptAnalyzer is not installed on this runner' }
           if ($failed) { exit 1 }
 
+      - name: Run Install-AiEngine.ps1 -Prepare (Windows PowerShell 5.1, elevated runner)
+        # -Prepare only creates <root> and <root>\services and replaces their owner and
+        # permissions, so it can run here for real. It must never act through a link.
+        shell: powershell
+        run: |
+          Set-StrictMode -Version Latest
+          $ErrorActionPreference = 'Stop'
+          $installer = (Resolve-Path service/deploy/windows/scripts/Install-AiEngine.ps1).Path
+          $base = Join-Path $env:RUNNER_TEMP 'prepare'
+          $root = Join-Path $base 'ai-engine'
+          $outside = Join-Path $base 'outside'
+          $keep = Join-Path $outside 'keep.txt'
+          $admins = New-Object Security.Principal.SecurityIdentifier('S-1-5-32-544')
+          $system = New-Object Security.Principal.SecurityIdentifier('S-1-5-18')
+          function Invoke-Prepare([string]$Path, [int]$Expected) {
+            & powershell -NoProfile -ExecutionPolicy Bypass -File $installer -Prepare -Root $Path | Out-Host
+            if ($LASTEXITCODE -ne $Expected) { throw "-Prepare -Root $Path exited $LASTEXITCODE, expected $Expected" }
+          }
+          function Assert-Locked([string]$Path) {
+            $acl = Get-Acl -LiteralPath $Path
+            $owner = $acl.GetOwner([Security.Principal.SecurityIdentifier])
+            if (-not $owner.Equals($admins)) { throw "$Path is owned by $owner, not Administrators" }
+            if (-not $acl.AreAccessRulesProtected) { throw "$Path still inherits permissions" }
+            foreach ($rule in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+              $sid = $rule.IdentityReference
+              if (-not ($sid.Equals($admins) -or $sid.Equals($system))) { throw "$Path grants access to $sid" }
+            }
+            Write-Host "locked: $Path"
+          }
+          function Get-Sddl([string]$Path) { return (Get-Acl -LiteralPath $Path).Sddl }
+          function Assert-OutsideUntouched {
+            if (-not (Test-Path -LiteralPath $keep)) { throw 'a file behind a junction was deleted' }
+            if ((Get-Sddl $outside) -ne $outsideSddl -or (Get-Sddl $keep) -ne $keepSddl) {
+              throw "the permissions behind a junction changed:`n$(Get-Sddl $outside)`n$(Get-Sddl $keep)"
+            }
+            Write-Host 'untouched: the folder behind the junction'
+          }
+
+          # A folder outside the root, owned by this user and open to Users: a followed
+          # link would change its owner or its permissions.
+          New-Item -ItemType Directory -Path $outside | Out-Null
+          Set-Content -LiteralPath $keep -Value 'keep'
+          icacls $outside /setowner $env:USERNAME /T /Q | Out-Host
+          icacls $outside /grant '*S-1-5-32-545:(OI)(CI)M' /Q | Out-Host
+          $outsideSddl = Get-Sddl $outside
+          $keepSddl = Get-Sddl $keep
+
+          Write-Host '-- a new root'
+          Invoke-Prepare $root 0
+          Assert-Locked $root
+          Assert-Locked (Join-Path $root 'services')
+
+          Write-Host '-- run again: nothing changes'
+          Invoke-Prepare $root 0
+          Assert-Locked $root
+          Assert-Locked (Join-Path $root 'services')
+
+          Write-Host '-- a stray junction inside is removed, its target left alone'
+          cmd /c mklink /J (Join-Path $root 'services\stray') $outside | Out-Host
+          Invoke-Prepare $root 0
+          if (Test-Path -LiteralPath (Join-Path $root 'services\stray')) { throw 'the stray junction is still there' }
+          Assert-OutsideUntouched
+          Assert-Locked (Join-Path $root 'services')
+
+          Write-Host '-- a layout folder that is a junction stops it'
+          cmd /c mklink /J (Join-Path $root 'logs') $outside | Out-Host
+          Invoke-Prepare $root 1
+          Assert-OutsideUntouched
+          cmd /c rmdir (Join-Path $root 'logs')
+
+          Write-Host '-- a root that someone else owns is refused'
+          $foreign = Join-Path $base 'foreign'
+          New-Item -ItemType Directory -Path $foreign | Out-Null
+          icacls $foreign /setowner '*S-1-5-32-545' /Q | Out-Host
+          if ($LASTEXITCODE -ne 0) { throw 'could not hand the test folder to Users' }
+          Invoke-Prepare $foreign 1
+          $owner = (Get-Acl -LiteralPath $foreign).GetOwner([Security.Principal.SecurityIdentifier])
+          if ($owner.Value -ne 'S-1-5-32-545') { throw "the refused folder changed owner to $owner" }
+
+          Write-Host '-- a non-empty root this script did not lock is refused, not adopted'
+          $planted = Join-Path $base 'planted'
+          New-Item -ItemType Directory -Path (Join-Path $planted 'python\3.11.12') | Out-Null
+          $plantedDll = Join-Path $planted 'python\3.11.12\python311.dll'
+          Set-Content -LiteralPath $plantedDll -Value 'planted'
+          Invoke-Prepare $planted 1
+          if (-not (Test-Path -LiteralPath $plantedDll)) { throw 'the refused root was changed' }
+          if ((Get-Acl -LiteralPath $planted).AreAccessRulesProtected) { throw 'the refused root was locked' }
+
       - name: Install (from the locks, never from floors)
         # bash, so that any failing command fails the step (pwsh reports only the last one)
         shell: bash

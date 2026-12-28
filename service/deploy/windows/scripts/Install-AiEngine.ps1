@@ -3,18 +3,34 @@
 Installs the AI engine from a release zip on Windows Server.
 
 .DESCRIPTION
-Run from an elevated Windows PowerShell 5.1. Running it again with the same zip changes
-nothing except regenerating the service XML from host.toml. To move an installed host to
-another release, use Update-AiEngine.ps1 instead.
+Run from an elevated Windows PowerShell 5.1. Running it again with the same zip regenerates
+the service XML from host.toml, re-applies the folder permissions and rebuilds the release's
+virtual environment from its verified wheels (the service is stopped for that and started
+again); everything else stays. To move an installed host to another release, use
+Update-AiEngine.ps1 instead.
+
+First run it with -Prepare: that creates the install folder and its services\ folder,
+closed to everyone but Administrators and SYSTEM, so that host.toml (which holds every
+secret) is written into a folder that is already locked.
+
+The script runs elevated and then runs what it finds in the install folder, so it trusts
+nothing there: it takes ownership of the folder, resets its permissions without following
+links, removes links it does not expect, and checks every reused folder against the zip's
+MANIFEST.json before it runs anything from it.
+
+.EXAMPLE
+.\Install-AiEngine.ps1 -Prepare -Root D:\ai-engine
 
 .EXAMPLE
 .\Install-AiEngine.ps1 -Zip .\ai-engine-0.2.0-abc1234-win-amd64.zip -HostConfig D:\ai-engine\services\host.toml
 #>
-[CmdletBinding()]
+[CmdletBinding(DefaultParameterSetName = 'Install')]
 param(
-    [Parameter(Mandatory = $true)][string]$Zip,
-    [Parameter(Mandatory = $true)][string]$HostConfig,
-    [switch]$SkipIis
+    [Parameter(Mandatory = $true, ParameterSetName = 'Install')][string]$Zip,
+    [Parameter(Mandatory = $true, ParameterSetName = 'Install')][string]$HostConfig,
+    [Parameter(ParameterSetName = 'Install')][switch]$SkipIis,
+    [Parameter(Mandatory = $true, ParameterSetName = 'Prepare')][switch]$Prepare,
+    [Parameter(Mandatory = $true, ParameterSetName = 'Prepare')][string]$Root
 )
 
 Set-StrictMode -Version Latest
@@ -28,6 +44,9 @@ $MinimumFreeBytes = 20GB
 $RootEntries = @('current', 'logs', 'models', 'python', 'releases', 'services', 'state')
 $AdministratorsSid = New-Object Security.Principal.SecurityIdentifier('S-1-5-32-544')
 $SystemSid = New-Object Security.Principal.SecurityIdentifier('S-1-5-18')
+# Access-mask bits (FileSystemRights plus the generic rights an ACE may carry).
+$ReadMask = [int64]0x1 -bor [int64]0x10000000 -bor [int64]2147483648
+$WriteMask = [int64](0x2 -bor 0x4 -bor 0x10 -bor 0x40 -bor 0x100 -bor 0x10000 -bor 0x40000 -bor 0x80000 -bor 0x10000000 -bor 0x40000000)
 
 function Write-Step([string]$Message) {
     Write-Host "== $Message"
@@ -60,16 +79,131 @@ function Get-NativeOutput([string]$What, [string]$FilePath, [string[]]$Arguments
     return (@($output) -join "`n").Trim()
 }
 
+# --- paths, links and owners -------------------------------------------------
+
+# The attributes of a path without following it, or $null if there is nothing there
+# (a link whose target is gone still counts as there).
+function Get-PathAttributes([string]$Path) {
+    try { return [IO.File]::GetAttributes($Path) }
+    catch {
+        $problem = $_.Exception
+        if ($problem -is [Management.Automation.MethodInvocationException] -and $null -ne $problem.InnerException) {
+            $problem = $problem.InnerException
+        }
+        if ($problem -is [IO.FileNotFoundException] -or $problem -is [IO.DirectoryNotFoundException]) { return $null }
+        throw
+    }
+}
+
+function Test-PathExists([string]$Path) {
+    return ($null -ne (Get-PathAttributes $Path))
+}
+
+function Test-ReparsePoint([string]$Path) {
+    $attributes = Get-PathAttributes $Path
+    return ($null -ne $attributes -and ($attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0)
+}
+
+# Refuses a layout folder that is a link or junction (or a file): creating children in it
+# or changing its permissions would act on whatever it points at.
+function Assert-RealFolder([string]$Path) {
+    $attributes = Get-PathAttributes $Path
+    if ($null -eq $attributes) { return }
+    if (($attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+        throw "$Path is a link or junction; it must be a real folder. Remove the link (cmd /c rmdir `"$Path`"), check what it pointed at, then run this again."
+    }
+    if (($attributes -band [IO.FileAttributes]::Directory) -eq 0) {
+        throw "$Path is a file; it must be a folder. Move it away, then run this again."
+    }
+}
+
+# Removes the link itself, never what it points at.
+function Remove-Link([string]$Path) {
+    if (([IO.File]::GetAttributes($Path) -band [IO.FileAttributes]::Directory) -ne 0) {
+        Invoke-Native "Removing the link $Path" 'cmd.exe' @('/c', 'rmdir', $Path)
+    }
+    else {
+        [IO.File]::Delete($Path)
+    }
+}
+
+function Get-JunctionTarget([string]$Path) {
+    if (-not (Test-ReparsePoint $Path)) { return $null }
+    $item = Get-Item -LiteralPath $Path -Force
+    if ([string]$item.LinkType -ne 'Junction') { return $null }
+    $target = [string]@($item.Target)[0]
+    return [IO.Path]::GetFullPath(($target -replace '^\\\?\?\\', ''))
+}
+
+# Every file and folder under `Path`. Links are listed but never followed; folders in
+# `Skip` are listed but not entered.
+function Get-TreeEntries([string]$Path, [string[]]$Skip = @()) {
+    $pending = New-Object 'Collections.Generic.Stack[string]'
+    $pending.Push($Path)
+    while ($pending.Count -gt 0) {
+        $folder = $pending.Pop()
+        try { $items = (New-Object IO.DirectoryInfo($folder)).GetFileSystemInfos() }
+        catch {
+            throw "Cannot list $folder ($($_.Exception.Message)). Check what it holds, delete it, then run this again."
+        }
+        foreach ($item in $items) {
+            $item
+            $isLink = ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0
+            if ($item -is [IO.DirectoryInfo] -and -not $isLink -and $Skip -notcontains $item.FullName) {
+                $pending.Push($item.FullName)
+            }
+        }
+    }
+}
+
+function Get-AccountName($Sid) {
+    try { return $Sid.Translate([Security.Principal.NTAccount]).Value }
+    catch { return $Sid.Value }
+}
+
+function Get-OwnerSid([string]$Path) {
+    try { $acl = Get-Acl -LiteralPath $Path }
+    catch { throw "Cannot read the permissions of $Path ($($_.Exception.Message))." }
+    return $acl.GetOwner([Security.Principal.SecurityIdentifier])
+}
+
+function Test-TrustedOwner([string]$Path) {
+    $owner = Get-OwnerSid $Path
+    return ($owner.Equals($AdministratorsSid) -or $owner.Equals($SystemSid))
+}
+
+# An access mask as an unsigned number: GENERIC_READ is the sign bit.
+function Get-RightsMask($Rights) {
+    return [int64][BitConverter]::ToUInt32([BitConverter]::GetBytes([int]$Rights), 0)
+}
+
+# True when the folder is as this script leaves it: owned by Administrators or SYSTEM, no
+# inherited permissions, and nobody else may write to it.
+function Test-Locked([string]$Path) {
+    if (-not (Test-TrustedOwner $Path)) { return $false }
+    $acl = Get-Acl -LiteralPath $Path
+    if (-not $acl.AreAccessRulesProtected) { return $false }
+    foreach ($rule in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+        if ($rule.AccessControlType -ne [Security.AccessControl.AccessControlType]::Allow) { continue }
+        if ($rule.IdentityReference.Equals($AdministratorsSid) -or $rule.IdentityReference.Equals($SystemSid)) { continue }
+        if (((Get-RightsMask $rule.FileSystemRights) -band $WriteMask) -ne 0) { return $false }
+    }
+    return $true
+}
+
 # --- preflight ---------------------------------------------------------------
 
-function Test-Machine {
+function Test-Elevated {
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
     $principal = New-Object Security.Principal.WindowsPrincipal($identity)
     if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
         throw 'Run this script from an elevated PowerShell (Run as administrator).'
     }
     if (-not [Environment]::Is64BitProcess) { throw 'Run this script in 64-bit PowerShell.' }
+}
 
+function Test-Machine {
+    Test-Elevated
     $build = [Environment]::OSVersion.Version.Build
     if ($build -lt $MinimumBuild) {
         throw "Windows Server build $MinimumBuild (2019) or later is required; this is build $build."
@@ -91,6 +225,40 @@ function Test-Machine {
     $source = Get-NativeOutput 'w32tm /query /source (is the Windows Time service running?)' 'w32tm.exe' @('/query', '/source')
     if ($source -eq '' -or $source -match 'Local CMOS Clock|Free-running System Clock') {
         throw "The clock is not synchronised (time source: '$source'). Configure NTP with w32tm, then run this again."
+    }
+}
+
+# A local, absolute folder that is not a drive root.
+function Resolve-InstallRoot([string]$Path) {
+    if (-not [IO.Path]::IsPathRooted($Path) -or $Path.StartsWith('\\')) {
+        throw "The install folder must be an absolute path on a local drive, such as D:\ai-engine (got '$Path')."
+    }
+    $full = [IO.Path]::GetFullPath($Path).TrimEnd('\')
+    if ($null -eq [IO.Path]::GetDirectoryName($full)) { throw "The install folder cannot be a drive root ($full)." }
+    return $full
+}
+
+function Test-InstallDrive([string]$Root, [bool]$CheckSpace) {
+    $drive = New-Object IO.DriveInfo([IO.Path]::GetPathRoot($Root))
+    if (-not $drive.IsReady -or $drive.DriveType -ne [IO.DriveType]::Fixed -or $drive.DriveFormat -ne 'NTFS') {
+        throw "$Root must be on a fixed NTFS drive."
+    }
+    if ($CheckSpace -and $drive.AvailableFreeSpace -lt $MinimumFreeBytes) {
+        throw "At least 20 GB must be free on $($drive.Name)"
+    }
+    # Every folder above the root must be real, or the install would land somewhere else.
+    $parent = [IO.Path]::GetDirectoryName($Root)
+    while ($parent) {
+        if (Test-ReparsePoint $parent) { throw "$parent is a link or junction. Install into a folder whose parents are all real folders." }
+        $parent = [IO.Path]::GetDirectoryName($parent)
+    }
+    if (Test-PathExists $Root) {
+        Assert-RealFolder $Root
+        # The folder's permissions are replaced below, so it must be the engine's own.
+        $other = @(Get-ChildItem -LiteralPath $Root -Force | Where-Object { $RootEntries -notcontains $_.Name })
+        if ($other.Count -ne 0) {
+            throw "$Root holds $($other[0].Name), which is not part of the engine. Give the engine a folder of its own."
+        }
     }
 }
 
@@ -140,7 +308,7 @@ function Test-Release($Archive) {
     }
     if ($missing.Count -ne 0) { throw "Missing from the zip: $(@($missing.Keys)[0])" }
 
-    foreach ($needed in @('bin/WinSW-x64.exe', 'python/python.exe', 'deploy/render_service.py', 'app/service/requirements.lock')) {
+    foreach ($needed in @('bin/WinSW-x64.exe', 'python/python.exe', 'deploy/render_service.py', 'deploy/install_check.py', 'app/service/requirements.lock')) {
         if (-not $files.ContainsKey($needed)) { throw "The release is incomplete: $needed is not in it." }
     }
     if (@($files.Keys | Where-Object { $_ -like 'models/*' }).Count -eq 0) {
@@ -175,15 +343,22 @@ function Get-AccountSid([string]$Domain, [string]$User) {
     }
 }
 
-function Test-ReparsePoint([string]$Path) {
-    $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
-    return ($null -ne $item -and ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0)
-}
-
-function Get-JunctionTarget([string]$Path) {
-    if (-not (Test-ReparsePoint $Path)) { return $null }
-    $target = [string]@((Get-Item -LiteralPath $Path -Force).Target)[0]
-    return [IO.Path]::GetFullPath(($target -replace '^\\\?\?\\', ''))
+# host.toml holds every secret: refuse it while anyone else can read it.
+function Test-HostConfigAcl([string]$Path, $AccountSid) {
+    if (Test-ReparsePoint $Path) { throw "$Path is a link. Give the path of the real file." }
+    $me = [Security.Principal.WindowsIdentity]::GetCurrent().User
+    $allowed = @($AdministratorsSid, $SystemSid, $AccountSid, $me)
+    $acl = Get-Acl -LiteralPath $Path
+    foreach ($rule in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+        if ($rule.AccessControlType -ne [Security.AccessControl.AccessControlType]::Allow) { continue }
+        if (((Get-RightsMask $rule.FileSystemRights) -band $ReadMask) -eq 0) { continue }
+        $sid = $rule.IdentityReference
+        if (@($allowed | Where-Object { $_.Equals($sid) }).Count -ne 0) { continue }
+        throw ("$Path can be read by $(Get-AccountName $sid). Only Administrators, SYSTEM, the service " +
+            'account and you may read it: keep it in <root>\services (run Install-AiEngine.ps1 -Prepare ' +
+            'first) or remove the other permissions. If others could read it, rotate every secret in it ' +
+            '(both HMAC secrets, the API keys and the account password) before installing.')
+    }
 }
 
 # An installed service must be this one: same folder, same account, same release.
@@ -226,50 +401,44 @@ function Test-PortFree($Service) {
 }
 
 # The engine refuses to start beside a .env, and the legacy modules would load one.
-function Test-NoDotEnv([string]$Root) {
+function Test-NoDotEnvAbove([string]$Root) {
     $folder = $Root
     while ($folder) {
         $candidate = Join-Path $folder '.env'
-        if (Test-Path -LiteralPath $candidate) { throw "Remove $candidate : a .env file overrides the service settings." }
+        if (Test-PathExists $candidate) { throw "Remove $candidate : a .env file overrides the service settings." }
         $folder = [IO.Path]::GetDirectoryName($folder)
     }
-    if (-not (Test-Path -LiteralPath $Root)) { return }
-    # state\ holds only the running engine's working files, which come and go.
-    foreach ($child in @(Get-ChildItem -LiteralPath $Root -Force | Where-Object { $_.PSIsContainer -and $_.Name -ne 'state' })) {
-        $found = @(Get-ChildItem -LiteralPath $child.FullName -Recurse -Force -Filter '.env')
-        if ($found.Count -ne 0) { throw "Remove $($found[0].FullName) : a .env file overrides the service settings." }
-    }
 }
 
-function Test-InstallTarget([string]$Root, [bool]$Installed) {
-    $drive = New-Object IO.DriveInfo([IO.Path]::GetPathRoot($Root))
-    if (-not $drive.IsReady -or $drive.DriveType -ne [IO.DriveType]::Fixed -or $drive.DriveFormat -ne 'NTFS') {
-        throw "$Root must be on a fixed NTFS drive."
-    }
-    if (-not $Installed -and $drive.AvailableFreeSpace -lt $MinimumFreeBytes) {
-        throw "At least 20 GB must be free on $($drive.Name)"
-    }
-    if (Test-Path -LiteralPath $Root) {
-        # The folder's permissions are replaced below, so it must be the engine's own.
-        $other = @(Get-ChildItem -LiteralPath $Root -Force | Where-Object { $RootEntries -notcontains $_.Name })
-        if ($other.Count -ne 0) {
-            throw "$Root holds $($other[0].Name), which is not part of the engine. Give the engine a folder of its own."
-        }
-    }
+# Inside the root, once it is locked and holds no links. state\ holds only the running
+# engine's working files, which come and go.
+function Test-NoDotEnvInside([string]$Root) {
+    $found = @(Get-TreeEntries $Root @((Join-Path $Root 'state')) | Where-Object { $_.Name -eq '.env' })
+    if ($found.Count -ne 0) { throw "Remove $($found[0].FullName) : a .env file overrides the service settings." }
 }
 
-# --- layout and release ------------------------------------------------------
+# --- ownership and permissions -----------------------------------------------
 
-# Replaces the folder's permissions: no inheritance; Administrators and SYSTEM full
-# control; the service account `AccountRights`.
-function Set-FolderAcl([string]$Path, $AccountSid, [string]$AccountRights) {
+# Every folder of the layout, parents first. `Versions` are python\<v> and releases\<v>.
+function Get-LayoutFolders([string]$Root, [string[]]$Versioned = @()) {
+    $folders = @($Root)
+    foreach ($relative in @('logs', 'logs\ai-engine', 'services', 'services\ai-engine', 'python', 'releases', 'models', 'state', 'state\scratch', 'state\scratch\backend-v2', 'state\tmp')) {
+        $folders += Join-Path $Root $relative
+    }
+    return $folders + $Versioned
+}
+
+# A protected ACL: no inheritance; owner Administrators; Administrators and SYSTEM full
+# control; the service account (if given) `AccountRights`.
+function New-FolderSecurity($AccountSid, [string]$AccountRights) {
     $acl = New-Object Security.AccessControl.DirectorySecurity
+    $acl.SetOwner($AdministratorsSid)
     $acl.SetAccessRuleProtection($true, $false)
     $grants = @(
         @{ Sid = $AdministratorsSid; Rights = 'FullControl' },
-        @{ Sid = $SystemSid; Rights = 'FullControl' },
-        @{ Sid = $AccountSid; Rights = $AccountRights }
+        @{ Sid = $SystemSid; Rights = 'FullControl' }
     )
+    if ($null -ne $AccountSid) { $grants += @{ Sid = $AccountSid; Rights = $AccountRights } }
     foreach ($grant in $grants) {
         $rule = New-Object Security.AccessControl.FileSystemAccessRule(
             $grant.Sid,
@@ -279,19 +448,137 @@ function Set-FolderAcl([string]$Path, $AccountSid, [string]$AccountRights) {
             [Security.AccessControl.AccessControlType]::Allow)
         $acl.AddAccessRule($rule)
     }
-    [IO.Directory]::SetAccessControl($Path, $acl)
+    return $acl
 }
 
-function New-Layout([string]$Root, $AccountSid) {
-    foreach ($relative in @('python', 'releases', 'services\ai-engine', 'state\scratch\backend-v2', 'state\tmp', 'models', 'logs\ai-engine')) {
-        [void][IO.Directory]::CreateDirectory((Join-Path $Root $relative))
+# Replaces the folder's owner and permissions with New-FolderSecurity's.
+function Set-FolderAcl([string]$Path, $AccountSid, [string]$AccountRights) {
+    Assert-RealFolder $Path
+    [IO.Directory]::SetAccessControl($Path, (New-FolderSecurity $AccountSid $AccountRights))
+}
+
+# `current` is the one link the layout expects: a junction to a folder in releases\.
+function Repair-CurrentJunction([string]$Root) {
+    $current = Join-Path $Root 'current'
+    if (-not (Test-ReparsePoint $current)) { return }
+    $target = Get-JunctionTarget $current
+    $releases = (Join-Path $Root 'releases') + '\'
+    $ok = $null -ne $target -and $target.StartsWith($releases, [StringComparison]::OrdinalIgnoreCase) -and
+        $target.Length -gt $releases.Length -and $target.Substring($releases.Length).IndexOf('\') -lt 0
+    if (-not $ok) {
+        Write-Warning "$current pointed at '$target', not at a release: removed the link."
+        Remove-Link $current
     }
-    # The engine empties its scratch folder at start and refuses to follow a link.
-    foreach ($relative in @('state', 'state\scratch', 'state\scratch\backend-v2', 'state\tmp')) {
-        if (Test-ReparsePoint (Join-Path $Root $relative)) { throw "$Root\$relative must be a real folder, not a link." }
+}
+
+# Links found under the root are removed (the link only). Returns the layout folders that
+# are links: those stop the install, because what they point at has to be checked by hand.
+function Remove-StrayLinks([string]$Root, [string[]]$Layout) {
+    $current = Join-Path $Root 'current'
+    $layoutLinks = @()
+    foreach ($item in @(Get-TreeEntries $Root)) {
+        if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -eq 0) { continue }
+        if ($item.FullName -eq $current) { continue }
+        if ($Layout -contains $item.FullName) {
+            $layoutLinks += $item.FullName
+            continue
+        }
+        Write-Warning "Removed the link $($item.FullName): the install folder never holds links."
+        Remove-Link $item.FullName
     }
-    # A folder made at the root of a drive lets any user add files, and these are run by
-    # the service: start from a closed root.
+    return $layoutLinks
+}
+
+function Test-TrustedOwnerSafely([string]$Path) {
+    try { return (Test-TrustedOwner $Path) }
+    catch { return $false }
+}
+
+# The code folders (python, releases, models, and every python\<v> and releases\<v>) that
+# must be deleted rather than reused. Decided BEFORE anything changes an owner or a
+# permission, because Lock-Root makes Administrators the owner of everything:
+#   - the root was not locked before this run (others could write in it): all of them;
+#   - otherwise: each one whose owner is not Administrators or SYSTEM.
+# Links are left out: Lock-Root removes them or stops on them.
+function Get-UntrustedCodeFolders([string]$Root) {
+    $untrusted = @()
+    if (-not (Test-PathExists $Root) -or (Test-ReparsePoint $Root)) { return $untrusted }
+    $locked = $false
+    try { $locked = Test-Locked $Root }
+    catch { $locked = $false }
+    foreach ($name in @('python', 'releases', 'models')) {
+        $folder = Join-Path $Root $name
+        if (-not (Test-PathExists $folder) -or (Test-ReparsePoint $folder)) { continue }
+        if (-not $locked -or -not (Test-TrustedOwnerSafely $folder)) {
+            $untrusted += $folder
+            continue
+        }
+        if ($name -eq 'models') { continue }
+        try { $children = @((New-Object IO.DirectoryInfo($folder)).GetFileSystemInfos()) }
+        catch {
+            $untrusted += $folder
+            continue
+        }
+        foreach ($child in $children) {
+            if (($child.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { continue }
+            if (-not (Test-TrustedOwnerSafely $child.FullName)) { $untrusted += $child.FullName }
+        }
+    }
+    return $untrusted
+}
+
+# Takes the root back before anything in it is trusted: refuses a root that someone else
+# owns, makes Administrators the owner of everything in it, removes links, replaces the
+# permissions top-down, and deletes the code folders found untrusted beforehand. icacls /L
+# acts on a link itself, never on its target. The untrusted folders are deleted even when
+# an earlier step fails, so that a failed run cannot leave planted code owned by
+# Administrators for the next run to trust.
+function Lock-Root([string]$Root, [string[]]$Layout, $AccountSid, [string[]]$Untrusted) {
+    $failures = @()
+    if (Test-PathExists $Root) {
+        Assert-RealFolder $Root
+        if (-not (Test-TrustedOwner $Root)) {
+            throw ("$Root is owned by $(Get-AccountName (Get-OwnerSid $Root)), not by Administrators or SYSTEM. " +
+                'Someone else made it: check what it holds, delete it, then run this again.')
+        }
+        try { Invoke-Native "Taking ownership of $Root" 'icacls.exe' @($Root, '/setowner', '*S-1-5-32-544', '/T', '/C', '/L', '/Q') }
+        catch { $failures += $_.Exception.Message }
+    }
+    else {
+        # Created closed: there is no moment at which other users may add to it.
+        [void][IO.Directory]::CreateDirectory($Root, (New-FolderSecurity $AccountSid 'ReadAndExecute'))
+    }
+    Repair-CurrentJunction $Root
+    $layoutLinks = @(Remove-StrayLinks $Root $Layout)
+    if ($layoutLinks.Count -ne 0) {
+        # Permissions set on the root would be propagated through the link: not now.
+        $failures += "$($layoutLinks[0]) is a link or junction; it must be a real folder. Remove the link (cmd /c rmdir `"$($layoutLinks[0])`"), check what it pointed at, then run this again."
+    }
+    else {
+        try {
+            Set-FolderAcl $Root $AccountSid 'ReadAndExecute'
+            foreach ($child in @((New-Object IO.DirectoryInfo($Root)).GetFileSystemInfos())) {
+                if (($child.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { continue }
+                Invoke-Native "Resetting the permissions under $($child.FullName)" 'icacls.exe' @($child.FullName, '/reset', '/T', '/C', '/L', '/Q')
+            }
+        }
+        catch { $failures += $_.Exception.Message }
+    }
+    foreach ($folder in $Untrusted) {
+        if (-not (Test-PathExists $folder) -or (Test-ReparsePoint $folder)) { continue }
+        Write-Warning "Deleting $folder : it was not made by this installer (its owner, or the install folder's permissions, were not Administrators' own)."
+        Remove-Folder $folder
+    }
+    if ($failures.Count -ne 0) { throw $failures[0] }
+}
+
+function New-Layout([string]$Root, $AccountSid, [string[]]$Layout, [string[]]$Versioned) {
+    foreach ($folder in $Layout) {
+        Assert-RealFolder $folder
+        # python\<v> and releases\<v> exist only once unpacked.
+        if ($Versioned -notcontains $folder) { [void][IO.Directory]::CreateDirectory($folder) }
+    }
+    # The service reads its code and its settings, and writes only its state and its logs.
     Set-FolderAcl $Root $AccountSid 'ReadAndExecute'
     Set-FolderAcl (Join-Path $Root 'services') $AccountSid 'ReadAndExecute'
     Set-FolderAcl (Join-Path $Root 'services\ai-engine') $AccountSid 'ReadAndExecute'
@@ -312,33 +599,102 @@ function Install-HostConfig([string]$Source, [string]$Root) {
     return $target
 }
 
-function Install-Python($Archive, [string]$Destination) {
-    if (Test-Path -LiteralPath $Destination) {
-        Write-Host "Python is already there: $Destination"
+# --- reused folders ----------------------------------------------------------
+
+# What install_check.py finds wrong with a folder, run by the Python from the verified zip.
+function Get-FolderProblems($Check, [string]$Kind, [string]$Folder) {
+    $output = Get-NativeOutput "Checking $Folder" $Check.Python @(
+        '-I', $Check.Script, '--manifest', $Check.Manifest, '--kind', $Kind, '--folder', $Folder)
+    return @(($output | ConvertFrom-Json).problems)
+}
+
+# True when a folder found on disk (whose owner Lock-Root has already vouched for) holds
+# exactly what the release unpacks; otherwise it is unpacked again.
+function Test-ReusedFolder($Check, [string]$Kind, [string]$Folder) {
+    $problems = @(Get-FolderProblems $Check $Kind $Folder)
+    if ($problems.Count -eq 0) { return $true }
+    Write-Warning "$Folder does not match the release ($($problems.Count) problem(s), first: $($problems[0])): unpacking it again."
+    return $false
+}
+
+# Deletes a folder or file and everything in it. Links inside are removed first, as links,
+# so nothing outside the folder is ever reached; read-only files are made writable.
+function Remove-Folder([string]$Path) {
+    if (Test-ReparsePoint $Path) {
+        Remove-Link $Path
         return
     }
+    try {
+        if (([IO.File]::GetAttributes($Path) -band [IO.FileAttributes]::Directory) -eq 0) {
+            [IO.File]::SetAttributes($Path, [IO.FileAttributes]::Normal)
+            [IO.File]::Delete($Path)
+            return
+        }
+        foreach ($item in @(Get-TreeEntries $Path)) {
+            if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { Remove-Link $item.FullName }
+            elseif ($item -isnot [IO.DirectoryInfo] -and ($item.Attributes -band [IO.FileAttributes]::ReadOnly) -ne 0) { $item.Attributes = [IO.FileAttributes]::Normal }
+        }
+        [IO.Directory]::Delete($Path, $true)
+    }
+    catch { throw "Cannot delete $Path ($($_.Exception.Message)). Stop the $ServiceName service, then run this again." }
+}
+
+# Bytecode caches can hide code that the manifest check would not see: they are deleted
+# before every check, and Python writes them again.
+function Remove-BytecodeCaches([string]$Folder) {
+    $caches = @(Get-TreeEntries $Folder | Where-Object { $_ -is [IO.DirectoryInfo] -and $_.Name -eq '__pycache__' })
+    foreach ($cache in $caches) {
+        if (Test-PathExists $cache.FullName) { Remove-Folder $cache.FullName }
+    }
+}
+
+function Install-Python($Archive, $Check, [string]$Destination) {
+    if (Test-PathExists $Destination) {
+        Remove-BytecodeCaches $Destination
+        if (Test-ReusedFolder $Check 'python' $Destination) {
+            Write-Host "Python is already there and matches the release: $Destination"
+            return
+        }
+        Remove-Folder $Destination
+    }
     $partial = "$Destination.partial"
-    if (Test-Path -LiteralPath $partial) { [IO.Directory]::Delete($partial, $true) }
+    if (Test-PathExists $partial) { Remove-Folder $partial }
     Expand-ReleaseFolder $Archive 'python/' $partial
     [IO.Directory]::Move($partial, $Destination)
 }
 
-function Test-ReleaseInstalled([string]$Release, $Manifest) {
+function Test-SameManifest([string]$Release, $Manifest) {
     $marker = Join-Path $Release 'MANIFEST.json'
-    if (-not (Test-Path -LiteralPath $marker)) { return $false }
+    if (-not (Test-Path -LiteralPath $marker -PathType Leaf)) { return $false }
     $expected = Get-StreamSha256 (New-Object IO.MemoryStream(, $Manifest.Bytes))
-    if ((Get-FileHash -LiteralPath $marker -Algorithm SHA256).Hash -ne $expected) {
-        throw "$Release holds a different build with the same version. Build the zip under a new version."
-    }
-    return $true
+    return ((Get-FileHash -LiteralPath $marker -Algorithm SHA256).Hash -eq $expected)
 }
 
 # MANIFEST.json is written last: a release folder without it is a failed attempt.
 function Install-Release($Archive, $Manifest, [string]$Release, [string]$Python) {
-    if (Test-Path -LiteralPath $Release) { [IO.Directory]::Delete($Release, $true) }
+    if (Test-PathExists $Release) { Remove-Folder $Release }
     foreach ($prefix in @('app', 'wheels', 'bin', 'deploy')) {
         Expand-ReleaseFolder $Archive "$prefix/" (Join-Path $Release $prefix)
     }
+    New-ReleaseVenv $Release $Python
+    [IO.File]::WriteAllBytes((Join-Path $Release 'MANIFEST.json'), $Manifest.Bytes)
+}
+
+# A reused release keeps its checked files; its venv, which no manifest covers, is always
+# built again from the verified wheels.
+function Update-ReleaseVenv($Archive, $Check, $Manifest, [string]$Release, [string]$Python) {
+    $venv = Join-Path $Release 'venv'
+    if (Test-PathExists $venv) { Remove-Folder $venv }
+    Remove-BytecodeCaches $Release
+    if (-not (Test-ReusedFolder $Check 'release' $Release)) {
+        Install-Release $Archive $Manifest $Release $Python
+        return
+    }
+    Write-Host 'The release files match; building its virtual environment again.'
+    New-ReleaseVenv $Release $Python
+}
+
+function New-ReleaseVenv([string]$Release, [string]$Python) {
     # A venv cannot be moved, so it is created where it will run.
     $venv = Join-Path $Release 'venv'
     Invoke-Native 'Creating the virtual environment' $Python @('-I', '-m', 'venv', $venv)
@@ -352,31 +708,30 @@ function Install-Release($Archive, $Manifest, [string]$Release, [string]$Python)
             '-r', (Join-Path $Release 'app\service\requirements.lock')))
     Invoke-Native 'Installing the engine' $venvPython ($pip + @('install', '--no-index', '--no-deps', $engine[0].FullName))
     Invoke-Native 'pip check' $venvPython ($pip + @('check'))
-    [IO.File]::WriteAllBytes((Join-Path $Release 'MANIFEST.json'), $Manifest.Bytes)
 }
 
-function Install-Models($Archive, $Manifest, [string]$Models) {
-    foreach ($entry in $Archive.Entries) {
-        if (-not $entry.FullName.StartsWith('models/', [StringComparison]::Ordinal)) { continue }
-        $destination = Join-Path $Models ($entry.FullName.Substring(7) -replace '/', '\')
-        if ((Test-Path -LiteralPath $destination) -and
-            (Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash -eq $Manifest.Files[$entry.FullName]) {
-            continue
+# models\ is shared by every release; files of other releases may stay, executables may not.
+function Install-Models($Archive, $Check, [string]$Models) {
+    $empty = (Test-PathExists $Models) -and @((New-Object IO.DirectoryInfo($Models)).GetFileSystemInfos()).Count -eq 0
+    if (-not $empty -and (Test-PathExists $Models)) {
+        if (Test-ReusedFolder $Check 'models' $Models) {
+            Write-Host 'The models are already there and match the release.'
+            return
         }
-        Expand-ReleaseEntry $entry "$destination.partial"
-        if (Test-Path -LiteralPath $destination) { Remove-Item -LiteralPath $destination -Force }
-        [IO.File]::Move("$destination.partial", $destination)
+        Remove-Folder $Models
+        [void][IO.Directory]::CreateDirectory($Models)
     }
+    Expand-ReleaseFolder $Archive 'models/' $Models
 }
 
 function Set-CurrentRelease([string]$Root, [string]$Release) {
     $current = Join-Path $Root 'current'
     if ((Get-JunctionTarget $current) -eq $Release) { return }
-    if (Test-Path -LiteralPath $current) {
-        if (-not (Test-ReparsePoint $current)) { throw "$current is a real folder; it must be a junction. Move it away." }
+    if ((Test-PathExists $current) -and -not (Test-ReparsePoint $current)) {
+        throw "$current is a real folder; it must be a junction. Move it away."
     }
     # Removes the junction only, never what it points at.
-    if (Test-ReparsePoint $current) { [IO.Directory]::Delete($current) }
+    if (Test-ReparsePoint $current) { Remove-Link $current }
     New-Item -ItemType Junction -Path $current -Value $Release | Out-Null
 }
 
@@ -435,7 +790,45 @@ function Start-Engine {
     throw "The service did not become ready within 60 s: $last. See the logs\ai-engine folder."
 }
 
+# --- -Prepare ----------------------------------------------------------------
+
+# Creates <root> and <root>\services closed to everyone but Administrators and SYSTEM, so
+# that host.toml is written into a folder that is already locked.
+function Invoke-Prepare([string]$Path) {
+    Test-Elevated
+    $prepareRoot = Resolve-InstallRoot $Path
+    Test-InstallDrive $prepareRoot $false
+    $services = Join-Path $prepareRoot 'services'
+    if (Test-PathExists (Join-Path $services $ServiceName)) {
+        throw "$prepareRoot is already installed. Edit $services\host.toml and run the install again instead."
+    }
+    # A root this script did not lock may hold anything: it is not adopted.
+    if ((Test-PathExists $prepareRoot) -and -not (Test-Locked $prepareRoot) -and
+        @((New-Object IO.DirectoryInfo($prepareRoot)).GetFileSystemInfos()).Count -ne 0) {
+        throw "$prepareRoot already exists, is not empty and was not locked by this script. Check what it holds, delete it (or pick another folder), then run this again."
+    }
+    $untrusted = @(Get-UntrustedCodeFolders $prepareRoot)
+    Write-Step "Locking $prepareRoot"
+    Lock-Root $prepareRoot (Get-LayoutFolders $prepareRoot) $null $untrusted
+    Assert-RealFolder $services
+    [void][IO.Directory]::CreateDirectory($services)
+    Set-FolderAcl $services $null ''
+    Write-Step "Prepared $prepareRoot"
+    Write-Host "Copy host.example.toml to $services\host.toml, fill it in, then run:"
+    Write-Host "  .\Install-AiEngine.ps1 -Zip <release zip> -HostConfig $services\host.toml"
+}
+
 # --- main --------------------------------------------------------------------
+
+if ($PSCmdlet.ParameterSetName -eq 'Prepare') {
+    try { Invoke-Prepare $Root }
+    catch {
+        Write-Host "Prepare failed: $($_.Exception.Message)" -ForegroundColor Red
+        Write-Host $_.ScriptStackTrace
+        exit 1
+    }
+    exit 0
+}
 
 $archive = $null
 $stage = $null
@@ -450,55 +843,83 @@ try {
     $archive = [IO.Compression.ZipFile]::OpenRead($zipPath)
     $manifest = Test-Release $archive
 
-    # host.toml is read by the release's own Python and renderer.
+    # host.toml is read, and reused folders are checked, by the zip's own (verified) Python,
+    # unpacked into this administrator's temp folder: nothing in the install folder runs yet.
     $stage = Join-Path ([IO.Path]::GetTempPath()) ('ai-engine-install-' + [guid]::NewGuid().ToString('N'))
     Expand-ReleaseFolder $archive 'python/' (Join-Path $stage 'python')
     Expand-ReleaseEntry $archive.GetEntry('deploy/render_service.py') (Join-Path $stage 'render_service.py')
+    Expand-ReleaseEntry $archive.GetEntry('deploy/install_check.py') (Join-Path $stage 'install_check.py')
+    [IO.File]::WriteAllBytes((Join-Path $stage 'MANIFEST.json'), $manifest.Bytes)
     $stagedPython = Join-Path $stage 'python\python.exe'
+    $check = [pscustomobject]@{
+        Python   = $stagedPython
+        Script   = Join-Path $stage 'install_check.py'
+        Manifest = Join-Path $stage 'MANIFEST.json'
+    }
     $settings = Get-NativeOutput 'Reading the host config' $stagedPython @(
         '-I', (Join-Path $stage 'render_service.py'), '--host-config', $configPath, '--describe') | ConvertFrom-Json
     $pythonVersion = Get-NativeOutput 'Running the bundled Python' $stagedPython @(
         '-I', '-c', 'import platform; print(platform.python_version())')
 
-    $root = [IO.Path]::GetFullPath($settings.root)
-    $release = Join-Path $root "releases\$($manifest.Version)"
-    $python = Join-Path $root "python\$pythonVersion"
+    $installRoot = Resolve-InstallRoot $settings.root
+    $release = Join-Path $installRoot "releases\$($manifest.Version)"
+    $python = Join-Path $installRoot "python\$pythonVersion"
+    $models = Join-Path $installRoot 'models'
+    $versioned = @($python, $release)
+    $layout = Get-LayoutFolders $installRoot $versioned
     $accountSid = Get-AccountSid $settings.account_domain $settings.account_user
+    Test-HostConfigAcl $configPath $accountSid
     $service = Get-CimInstance Win32_Service -Filter "Name='$ServiceName'"
-    $installed = Test-ReleaseInstalled $release $manifest
-    Test-InstallTarget $root $installed
-    Test-ExistingService $service $root $release $accountSid
+    Test-InstallDrive $installRoot (-not (Test-SameManifest $release $manifest))
+    Test-ExistingService $service $installRoot $release $accountSid
     Test-PortFree $service
-    Test-NoDotEnv $root
+    Test-NoDotEnvAbove $installRoot
 
-    Write-Step "Folders and permissions under $root"
-    New-Layout $root $accountSid
-    $hostToml = Install-HostConfig $configPath $root
+    Write-Step "Ownership and permissions of $installRoot"
+    # Decided before Lock-Root makes Administrators the owner of everything.
+    $untrusted = @(Get-UntrustedCodeFolders $installRoot)
+    Lock-Root $installRoot $layout $accountSid $untrusted
+    Test-NoDotEnvInside $installRoot
+    New-Layout $installRoot $accountSid $layout $versioned
+    $hostToml = Install-HostConfig $configPath $installRoot
 
     Write-Step "Python $pythonVersion"
-    Install-Python $archive $python
+    # Its venv is rebuilt and its files checked: nothing may be in use.
+    $running = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
+    if ($null -ne $running -and $running.Status -ne 'Stopped') {
+        Write-Host "Stopping the $ServiceName service."
+        Stop-Service -Name $ServiceName
+    }
+    Install-Python $archive $check $python
 
     Write-Step "Release $($manifest.Version)"
-    if ($installed) { Write-Host 'Already installed.' }
-    else { Install-Release $archive $manifest $release (Join-Path $python 'python.exe') }
+    if (Test-PathExists $release) {
+        if ((Test-Path -LiteralPath (Join-Path $release 'MANIFEST.json')) -and -not (Test-SameManifest $release $manifest)) {
+            throw "$release holds a different build with the same version. Build the zip under a new version."
+        }
+        Update-ReleaseVenv $archive $check $manifest $release (Join-Path $python 'python.exe')
+    }
+    else {
+        Install-Release $archive $manifest $release (Join-Path $python 'python.exe')
+    }
 
     Write-Step 'Models'
-    Install-Models $archive $manifest (Join-Path $root 'models')
+    Install-Models $archive $check $models
 
     Write-Step 'Current release'
-    Set-CurrentRelease $root $release
+    Set-CurrentRelease $installRoot $release
 
     Write-Step 'Windows service'
-    Install-Service $root $release $hostToml $service
+    Install-Service $installRoot $release $hostToml $service
 
     if ($SkipIis) { Write-Step 'IIS: skipped (-SkipIis)' }
     else {
         Write-Step 'IIS'
-        Install-IisFrontEnd $root $release
+        Install-IisFrontEnd $installRoot $release
     }
 
     Write-Step 'Status monitoring'
-    Register-StatusMonitoring $root
+    Register-StatusMonitoring $installRoot
 
     Write-Step 'Starting the service'
     Start-Engine
