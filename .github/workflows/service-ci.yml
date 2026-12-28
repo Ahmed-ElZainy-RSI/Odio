@@ -156,6 +156,35 @@ jobs:
             service/requirements-dev.lock
             requirements-pipeline.lock
 
+      - name: Parse the PowerShell scripts (Windows PowerShell 5.1)
+        shell: powershell
+        run: |
+          $scripts = @(Get-ChildItem service/deploy/windows -Recurse -Filter *.ps1)
+          if ($scripts.Count -eq 0) { Write-Host 'no PowerShell scripts found'; exit 1 }
+          $failed = $false
+          foreach ($script in $scripts) {
+            $tokens = $null
+            $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile(
+              $script.FullName, [ref]$tokens, [ref]$errors)
+            foreach ($problem in $errors) {
+              Write-Host "$($script.Name):$($problem.Extent.StartLineNumber): $($problem.Message)"
+              $failed = $true
+            }
+            Write-Host "parsed $($script.FullName) with $(@($errors).Count) error(s)"
+          }
+          # Lint too, but only with what the runner already has: nothing is downloaded here.
+          if (Get-Module -ListAvailable PSScriptAnalyzer) {
+            $findings = @($scripts | ForEach-Object {
+              Invoke-ScriptAnalyzer -Path $_.FullName -Severity Error, Warning `
+                -ExcludeRule PSAvoidUsingWriteHost, PSUseShouldProcessForStateChangingFunctions, PSUseSingularNouns, PSReviewUnusedParameter
+            })
+            $findings | Format-Table -AutoSize -Wrap | Out-String -Width 200 | Write-Host
+            if (@($findings | Where-Object Severity -eq 'Error').Count -ne 0) { $failed = $true }
+          }
+          else { Write-Host 'PSScriptAnalyzer is not installed on this runner' }
+          if ($failed) { exit 1 }
+
       - name: Install (from the locks, never from floors)
         # bash, so that any failing command fails the step (pwsh reports only the last one)
         shell: bash

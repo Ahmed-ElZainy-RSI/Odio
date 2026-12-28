@@ -1,0 +1,62 @@
+# Site settings for the AI engine on Windows Server.
+#
+# Copy to <root>\services\host.toml, fill it in, and run scripts\Install-AiEngine.ps1.
+# It holds secrets: after installation only Administrators, SYSTEM and the service account
+# can read it. Never commit a filled-in copy.
+#
+# Use 'single quotes' for paths and account names, so backslashes stay as typed.
+# Every __REPLACE_ME__ must be replaced (or the line removed, where the comment allows).
+# A value may not contain %NAME% of an existing environment variable.
+
+# Install folder: on a fixed NTFS drive, not the drive itself.
+root = 'D:\ai-engine'
+
+# Jobs run at once (1-16).
+workers = 4
+# Waiting jobs before POST /api/jobs answers 429 (1-10000).
+max_queued = 100
+
+# The account the service runs as; it must already exist.
+#   domain-joined host:  a gMSA, 'DOMAIN\svc-ai-engine$' (delete account_password)
+#   otherwise:           a local user, '.\svc-ai-engine'
+service_account = '.\svc-ai-engine'
+# The local user's password. Delete this line for a gMSA.
+account_password = "__REPLACE_ME__"
+
+[env]
+# `production` refuses to start with unsafe settings.
+ENVIRONMENT = "production"
+# The Backend that receives callbacks.
+BACKEND_BASE_URL = "https://backend.example.com"
+# Hosts that presigned source URLs may point to, comma-separated.
+SOURCE_URL_ALLOWED_HOSTS = "storage.example.com"
+# auto (free text layer when the PDF has one, else gemini) | gemini
+OCR_ENGINE = "auto"
+# gemini (paid) | synthetic (free, silent test audio)
+TTS_ENGINE = "gemini"
+# Spend limit, provider=calls/seconds. Required by `production` while a paid engine is on.
+PROVIDER_CALL_BUDGETS = "gemini=1000/86400"
+# Longest a job may run, in seconds. Default 7200; change it only with the Backend team.
+# JOB_DEADLINE_SECONDS = 7200
+
+# How the stateless engine bounds its memory (defaults shown).
+# STATELESS_RETRY_AFTER_SECONDS = 30
+# STATELESS_RETAIN_SECONDS = 86400
+# STATELESS_MAX_RETAINED_JOBS = 50000
+
+# Outbound proxy, if the network needs one. A proxy password goes in the URL, so put these
+# two in [secrets] instead if they carry one.
+# HTTPS_PROXY = "http://proxy.example.com:8080"
+# NO_PROXY = "localhost,127.0.0.1,backend.example.com"
+# If the network inspects TLS: the inspecting root CA as a PEM file (both lines).
+# SSL_CERT_FILE = 'D:\ai-engine\services\corporate-ca.pem'
+# REQUESTS_CA_BUNDLE = 'D:\ai-engine\services\corporate-ca.pem'
+
+[secrets]
+# The two HMAC secrets shared with the Backend. They must differ.
+BACKEND_TO_AI_SECRET = "__REPLACE_ME__"
+AI_TO_BACKEND_SECRET = "__REPLACE_ME__"
+# Needed for OCR_ENGINE=auto or gemini and TTS_ENGINE=gemini.
+GEMINI_API_KEY = "__REPLACE_ME__"
+# Only for the verified tier; delete the line if unused.
+LIGHTON_API_KEY = "__REPLACE_ME__"
