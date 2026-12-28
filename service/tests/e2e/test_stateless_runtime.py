@@ -4,8 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import signal
 import socket
+import subprocess
+import sys
 import threading
+import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -20,7 +25,7 @@ from ai_engine.config.settings import Settings
 from ai_engine.domain.evidence import Evidence
 from ai_engine.domain.usage import UsageRecord
 from ai_engine.observability.metrics import Metrics
-from ai_engine.stateless_runtime import StatelessEngine
+from ai_engine.stateless_runtime import DrainReport, StatelessEngine
 from tests.e2e.test_job_a_end_to_end import BACKEND, make_settings
 from tests.e2e.test_job_b_end_to_end import ARABIC_TEXT, perfect_transcriber
 from tests.e2e.v2_fakes import FakeBackend, Ocr, headers
@@ -74,8 +79,7 @@ async def serving(
                 await asyncio.wait_for(task, 5)
 
 
-async def post_page(api: httpx.AsyncClient) -> str:
-    job_id = str(uuid4())
+async def submit(api: httpx.AsyncClient, job_id: str) -> httpx.Response:
     raw = json.dumps(
         {
             "jobId": job_id,
@@ -84,9 +88,14 @@ async def post_page(api: httpx.AsyncClient) -> str:
             "jobType": "PAGE_TEXT_EXTRACTION",
         }
     ).encode()
-    accepted = await api.post(
+    return await api.post(
         "/api/jobs", content=raw, headers=headers(b"in", "POST", "/api/jobs", raw)
     )
+
+
+async def post_page(api: httpx.AsyncClient) -> str:
+    job_id = str(uuid4())
+    accepted = await submit(api, job_id)
     assert accepted.status_code == 202
     return job_id
 
@@ -238,6 +247,201 @@ async def test_housekeeping_removes_an_evicted_jobs_files(
 
     parked = [fields for event, fields in logged if event == "stateless.parked_evicted"]
     assert parked == ([] if status == 200 else [{"job_ids": [job_id]}])
+
+
+def reports(backend: FakeBackend) -> dict[str, list[tuple[str, str]]]:
+    """Each job's terminal PATCHes, in order, as (suffix, reason)."""
+    sent: dict[str, list[tuple[str, str]]] = {}
+    for job_id, suffix, body in backend.patches:
+        sent.setdefault(job_id, []).append((suffix, body.get("reason", "")))
+    return sent
+
+
+def restarting(reason: str) -> bool:
+    return reason.startswith("ENGINE_RESTARTING: ")
+
+
+async def test_drain_finishes_running_jobs_and_fails_queued_ones(tmp_path: Path) -> None:
+    backend = FakeBackend()
+    ocr = BlockedOcr()
+    async with serving(tmp_path, backend, ocr, stateless_workers=1) as (engine, api, task):
+        try:
+            first, second, third = [await post_page(api) for _ in range(3)]
+            await until(lambda: ocr.calls)
+            engine.stop()
+            await until(lambda: engine.gate.draining)
+            refused = await submit(api, str(uuid4()))
+            assert refused.status_code == 503
+            assert refused.headers["Retry-After"] == "30"
+            assert (await submit(api, first)).status_code == 202  # a repeat keeps its 202
+            assert not task.done()
+        finally:
+            ocr.release.set()
+        await asyncio.wait_for(task, 10)
+    sent = reports(backend)
+    assert set(sent) == {first, second, third}
+    assert [suffix for suffix, _ in sent[first]] == ["completed"]
+    for queued in (second, third):
+        assert len(sent[queued]) == 1
+        suffix, reason = sent[queued][0]
+        assert suffix == "failed" and restarting(reason)
+    assert engine.drain_report == DrainReport(failed_restarting=2, undelivered=0)
+
+
+async def test_drain_fails_a_job_that_outlives_the_window(tmp_path: Path) -> None:
+    backend = FakeBackend()
+    ocr = BlockedOcr()
+    settings = {"stateless_workers": 1, "stateless_drain_seconds": 0, "stateless_flush_seconds": 5}
+    try:
+        async with serving(tmp_path, backend, ocr, **settings) as (engine, api, task):
+            job_id = await post_page(api)
+            await until(lambda: ocr.calls)
+            started = time.monotonic()
+            engine.stop()
+            await asyncio.wait_for(task, 5 + 2)
+            assert time.monotonic() - started < 5 + 2
+            assert [(s, restarting(r)) for s, r in reports(backend)[job_id]] == [("failed", True)]
+            assert engine.drain_report == DrainReport(failed_restarting=1, undelivered=0)
+            assert [row.envelope.kind.value for row in await engine.store.outbox_records()] == [
+                "job_failed"
+            ]
+    finally:
+        ocr.release.set()
+    # The OCR thread now returns, but its job was cancelled: nothing more may be reported.
+    await asyncio.sleep(0.5)
+    assert len(backend.patches) == 1
+
+
+async def test_undelivered_callbacks_are_reported_by_job_id(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    logged: list[tuple] = []
+    monkeypatch.setattr(
+        stateless_runtime.log, "error", lambda event, **fields: logged.append((event, fields))
+    )
+    fake = FakeBackend()
+
+    def backend(request: httpx.Request) -> httpx.Response:
+        if request.method == "PATCH":
+            return httpx.Response(503)  # down for the whole stop
+        return fake(request)
+
+    ocr = BlockedOcr()
+    overrides = {
+        "stateless_workers": 1,
+        "stateless_drain_seconds": 0,
+        "stateless_flush_seconds": 1,
+    }
+    try:
+        async with serving(tmp_path, backend, ocr, **overrides) as (engine, api, task):
+            await post_page(api)
+            await until(lambda: ocr.calls)
+            queued = await post_page(api)
+            engine.stop()
+            await asyncio.wait_for(task, 1 + 5)
+    finally:
+        ocr.release.set()
+    assert engine.drain_report == DrainReport(failed_restarting=2, undelivered=2)
+    undelivered = [fields for event, fields in logged if event == "stateless.undelivered"]
+    assert len(undelivered) == 1 and queued in undelivered[0]["job_ids"]
+    assert len(undelivered[0]["job_ids"]) == 2
+    assert BACKEND not in repr(logged)  # ids only, never the URLs
+
+
+class Boom(BaseException):
+    """Escapes WorkerLoop's own error handling, so the worker task itself fails."""
+
+
+async def test_a_worker_that_raises_still_lets_the_drain_finish(tmp_path: Path) -> None:
+    backend = FakeBackend()
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def run_job(job: object) -> None:
+        started.set()
+        await release.wait()
+        raise Boom("worker broke mid-drain")
+
+    stopped_serving = False
+    # The fixture re-raises the run's error on the way out, so everything is checked after.
+    with pytest.raises(Boom):
+        async with serving(tmp_path, backend, stateless_workers=1) as (engine, api, task):
+            engine.context.run_job = run_job  # type: ignore[method-assign]
+            running = await post_page(api)
+            await asyncio.wait_for(started.wait(), 10)
+            queued = await post_page(api)
+            engine.stop()
+            await until(lambda: engine.gate.draining)
+            release.set()
+            await asyncio.wait([task], timeout=10)
+            try:
+                await api.get("/health", timeout=1)
+            except httpx.TransportError:
+                stopped_serving = True
+    assert task.done() and isinstance(task.exception(), Boom)
+    sent = reports(backend)
+    assert {job: [(s, restarting(r)) for s, r in sent[job]] for job in sent} == {
+        running: [("failed", True)],
+        queued: [("failed", True)],
+    }
+    assert engine.drain_report == DrainReport(failed_restarting=2, undelivered=0)
+    assert stopped_serving
+
+
+async def test_cancelling_the_run_twice_does_not_cut_the_drain_short(tmp_path: Path) -> None:
+    backend = FakeBackend()
+    ocr = BlockedOcr()
+    try:
+        with pytest.raises(asyncio.CancelledError):
+            async with serving(tmp_path, backend, ocr, stateless_workers=1) as (engine, api, task):
+                running = await post_page(api)
+                await until(lambda: ocr.calls)
+                queued = await post_page(api)
+                task.cancel()
+                await until(lambda: engine.gate.draining)
+                task.cancel()
+                await asyncio.sleep(0.2)
+                cut_short = task.done()  # the running job has not finished yet
+                ocr.release.set()
+                await asyncio.wait([task], timeout=10)
+    finally:
+        ocr.release.set()
+    assert not cut_short
+    assert task.cancelled()
+    sent = reports(backend)
+    assert [s for s, _ in sent[running]] == ["completed"]
+    assert [(s, restarting(r)) for s, r in sent[queued]] == [("failed", True)]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows console control events")
+def test_ctrl_break_drains_and_exits_zero() -> None:
+    service = Path(__file__).resolve().parents[2]
+    child = subprocess.Popen(
+        [sys.executable, "tests/e2e/stateless_child.py"],
+        cwd=service,
+        creationflags=subprocess.CREATE_NEW_PROCESS_GROUP,  # type: ignore[attr-defined]
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        encoding="utf-8",
+        errors="replace",
+    )
+    lines: list[str] = []
+    try:
+        assert child.stdout is not None
+        for line in child.stdout:
+            lines.append(line)
+            if line.strip() == "ready":
+                break
+        assert lines and lines[-1].strip() == "ready", "".join(lines)
+        os.kill(child.pid, signal.CTRL_BREAK_EVENT)  # type: ignore[attr-defined]
+        rest, _ = child.communicate(timeout=20)
+        lines.append(rest)
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait()
+    output = "".join(lines)
+    assert child.returncode == 0, output
+    assert "drained" in output, output
 
 
 def engine_metrics(engine: StatelessEngine) -> str:

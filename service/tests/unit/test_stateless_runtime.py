@@ -2,19 +2,35 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
+import signal
 import stat
 import sys
 import tempfile
+import threading
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
+from pydantic import ValidationError
 
 from ai_engine import main, stateless_runtime
+from ai_engine.adapters.persistence.memory import InMemoryJobStore
 from ai_engine.config.settings import Settings
-from ai_engine.stateless_runtime import UnsafeWipeError, wipe_working_dirs
+from ai_engine.domain.callbacks import CallbackEnvelope
+from ai_engine.domain.enums import ArtifactType, CallbackKind, JobState, JobType
+from ai_engine.domain.errors import ErrorCode, FailureReason
+from ai_engine.domain.job import Job
+from ai_engine.stateless_runtime import (
+    UnsafeWipeError,
+    exit_if_threads_linger,
+    fail_unfinished,
+    install_stop_handlers,
+    wipe_working_dirs,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -181,3 +197,143 @@ def test_main_dispatches_the_stateless_role_which_wipes_then_runs(
     monkeypatch.setattr(stateless_runtime.StatelessEngine, "run", fake_run)
     main.main()
     assert ran == [False]
+
+
+def raise_not_implemented(*args: object) -> None:
+    raise NotImplementedError
+
+
+async def test_stop_handlers_fall_back_to_signal_signal(monkeypatch: pytest.MonkeyPatch) -> None:
+    running = asyncio.get_running_loop()
+    monkeypatch.setattr(running, "add_signal_handler", raise_not_implemented)
+    installed: dict = {}
+    monkeypatch.setattr(signal, "signal", lambda sig, handler: installed.setdefault(sig, handler))
+    stopped = asyncio.Event()
+    handled = install_stop_handlers(stopped.set)
+    assert "SIGINT" in handled
+    assert ("SIGBREAK" in handled) == hasattr(signal, "SIGBREAK")
+    # Called from the signal machinery, so possibly off the loop: it must not touch it.
+    installed[signal.SIGINT](signal.SIGINT, None)
+    await asyncio.wait_for(stopped.wait(), 1)
+
+
+async def test_stop_handlers_prefer_the_loops_own(monkeypatch: pytest.MonkeyPatch) -> None:
+    running = asyncio.get_running_loop()
+    added: dict = {}
+    monkeypatch.setattr(running, "add_signal_handler", lambda sig, cb: added.setdefault(sig, cb))
+    monkeypatch.setattr(signal, "signal", raise_not_implemented)
+    stop = threading.Event().set
+    assert install_stop_handlers(stop) == ["SIGTERM", "SIGINT"]
+    assert added == {signal.SIGTERM: stop, signal.SIGINT: stop}
+
+
+def accepted_job() -> Job:
+    return Job(
+        job_id=uuid4(),
+        job_type=JobType.PAGES_IMG_AND_TEXT_EXTRACTION,
+        file_id="source",
+        folder_id="",
+        path_prefix="",
+        source_download_url="https://storage.example.com/source",
+        payload_hash="hash",
+    )
+
+
+async def two_open_jobs(store: InMemoryJobStore) -> tuple[UUID, UUID]:
+    """A QUEUED job, and a RUNNING one whose page has already reported."""
+    running, queued = accepted_job(), accepted_job()
+    await store.accept(running)
+    await store.claim_job("worker")
+    await store.accept(queued)
+    await store.enqueue_callback(
+        CallbackEnvelope(
+            job_id=running.job_id,
+            kind=CallbackKind.PAGE_COMPLETED,
+            page_number=1,
+            artifacts=((ArtifactType.TEXT, "text"),),
+            image_input=True,
+        )
+    )
+    return queued.job_id, running.job_id
+
+
+RESTARTING = FailureReason(ErrorCode.ENGINE_RESTARTING, "engine stopped before the job finished")
+
+
+async def test_fail_unfinished_skips_jobs_that_already_reported() -> None:
+    store = InMemoryJobStore()
+    queued, running = await two_open_jobs(store)
+    assert await fail_unfinished(store, RESTARTING) == 1
+    rows = await store.outbox_records()
+    assert [(row.envelope.job_id, row.envelope.kind) for row in rows] == [
+        (running, CallbackKind.PAGE_COMPLETED),
+        (queued, CallbackKind.JOB_FAILED),
+    ]
+    assert rows[1].envelope.reason == RESTARTING
+    failed = await store.get(queued)
+    assert failed is not None and failed.state is JobState.FAILED
+    assert failed.failure_code is ErrorCode.ENGINE_RESTARTING
+    assert await fail_unfinished(store, RESTARTING) == 0  # a second pass adds nothing
+
+
+async def test_open_jobs_are_the_unfinished_ones() -> None:
+    store = InMemoryJobStore()
+    queued, running = await two_open_jobs(store)
+    assert {job.job_id for job in await store.open_jobs()} == {queued, running}
+    await store.set_job_state(running, JobState.COMPLETED)
+    assert [job.job_id for job in await store.open_jobs()] == [queued]
+
+
+async def test_expedite_callbacks_skips_parked_and_closed_rows() -> None:
+    store = InMemoryJobStore()
+    job_ids = [accepted_job() for _ in range(3)]
+    rows = []
+    for job in job_ids:
+        await store.accept(job)
+        rows.append(
+            await store.enqueue_callback(
+                CallbackEnvelope(job_id=job.job_id, kind=CallbackKind.JOB_FAILED, reason=RESTARTING)
+            )
+        )
+    waiting, parked, delivered = rows
+    await store.mark_callback_failed(waiting.id, "HTTP_503")
+    await store.mark_callback_failed(parked.id, "HTTP_400", park_at=10)
+    await store.mark_callback_delivered(delivered.id)
+    later = datetime.now(UTC) + timedelta(seconds=1)
+    assert waiting.next_attempt_at is not None and waiting.next_attempt_at > later
+    assert await store.pending_callbacks() == []
+    assert await store.expedite_callbacks() == 1
+    assert [row.id for row in await store.pending_callbacks()] == [waiting.id]
+
+
+@pytest.mark.parametrize(
+    "field,bad", [("stateless_drain_seconds", 601), ("stateless_flush_seconds", -1)]
+)
+def test_drain_settings_are_bounded(field: str, bad: int) -> None:
+    defaults = Settings()
+    assert (defaults.stateless_drain_seconds, defaults.stateless_flush_seconds) == (120, 30)
+    with pytest.raises(ValidationError):
+        Settings(**{field: bad})
+
+
+def test_lingering_threads_force_the_exit(monkeypatch: pytest.MonkeyPatch) -> None:
+    exits: list[int] = []
+    done = threading.Event()
+
+    def fake_exit(code: int) -> None:
+        exits.append(code)
+        done.set()
+
+    monkeypatch.setattr(os, "_exit", fake_exit)
+    exit_if_threads_linger(0.01)
+    assert done.wait(5)
+    assert exits == [0]
+
+
+def test_a_prompt_exit_cancels_the_forced_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    exits: list[int] = []
+    monkeypatch.setattr(os, "_exit", exits.append)
+    watchdog = exit_if_threads_linger(0.2)
+    watchdog.cancel()
+    watchdog.join(1)
+    assert exits == []

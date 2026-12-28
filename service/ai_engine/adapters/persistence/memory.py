@@ -447,6 +447,23 @@ class InMemoryJobStore:
             delay = min(self._callback_backoff_base**record.attempt, 600)
             record.next_attempt_at = _now() + timedelta(seconds=delay)
 
+    async def open_jobs(self) -> list[Job]:
+        """Jobs not yet in a terminal state, queued or running."""
+        return [j for j in self._jobs.values() if not j.state.is_terminal]
+
+    async def expedite_callbacks(self) -> int:
+        """Make every unsent, unparked callback due now, skipping its backoff.
+
+        For the stateless engine's stop, when waiting out a backoff would leave a callback
+        unsent. Returns how many it made due.
+        """
+        async with self._lock:
+            now = _now()
+            due = [r for r in self._outbox.values() if not r.closed and not r.parked]
+            for record in due:
+                record.next_attempt_at = now
+            return len(due)
+
     async def running_jobs(self) -> list[Job]:
         """Jobs the reconciler should examine."""
         return [j for j in self._jobs.values() if j.state is JobState.RUNNING]

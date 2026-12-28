@@ -169,7 +169,12 @@ def run_stateless() -> None:
 
         from ai_engine.observability.logging import configure_logging, get_logger
         from ai_engine.observability.metrics import METRICS
-        from ai_engine.stateless_runtime import StatelessEngine, wipe_working_dirs
+        from ai_engine.stateless_runtime import (
+            StatelessEngine,
+            exit_if_threads_linger,
+            install_stop_handlers,
+            wipe_working_dirs,
+        )
 
         configure_logging(
             level=settings.ai_engine_log_level,
@@ -189,8 +194,16 @@ def run_stateless() -> None:
         async with httpx.AsyncClient(timeout=timeout) as client:
             engine = StatelessEngine(settings, http_client=client, metrics=METRICS)
             context = engine.context
+            log.info("stateless.signals", signals=install_stop_handlers(engine.stop))
             try:
                 await engine.run()
+            except BaseException:
+                watchdogs.append(exit_if_threads_linger(5.0, code=1))
+                raise
+            else:
+                # Closing the loop waits for its threads: a stuck provider call must not
+                # keep the service from stopping. The drain has reported every job.
+                watchdogs.append(exit_if_threads_linger(5.0))
             finally:
                 for owned in (engine.store, context.budget, context.usage, context.verdicts):
                     closer = getattr(owned, "close", None)
@@ -198,7 +211,10 @@ def run_stateless() -> None:
                         await closer()
                 log.info("stateless.exited")
 
+    watchdogs: list = []
     asyncio.run(main_loop())
+    for watchdog in watchdogs:
+        watchdog.cancel()  # the loop closed in time
 
 
 def main() -> None:  # pragma: no cover - thin dispatch

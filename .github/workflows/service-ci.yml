@@ -166,7 +166,8 @@ jobs:
 
       - name: Service tests
         working-directory: service
-        run: pytest -q
+        # -v: the log names each test, so a Windows-only test is seen to run, not skip.
+        run: pytest -v
 
       - name: Legacy pipeline tests
         if: ${{ !cancelled() }}

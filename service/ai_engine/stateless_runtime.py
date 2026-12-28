@@ -12,9 +12,15 @@ import asyncio
 import contextlib
 import os
 import shutil
+import signal
 import socket
 import stat
+import sys
+import threading
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from pathlib import Path
+from time import monotonic
 
 import httpx
 import uvicorn
@@ -27,6 +33,9 @@ from ai_engine.api.admission import AdmissionGate
 from ai_engine.api.app import create_app
 from ai_engine.application.worker_loop import WorkerLoop
 from ai_engine.config.settings import Settings
+from ai_engine.domain.callbacks import CallbackEnvelope
+from ai_engine.domain.enums import CallbackKind, JobState
+from ai_engine.domain.errors import ErrorCode, FailureReason
 from ai_engine.observability.logging import get_logger
 from ai_engine.observability.metrics import JOBS_QUEUED, JOBS_RETAINED, Metrics
 from ai_engine.worker import build_worker
@@ -106,6 +115,120 @@ def wipe_working_dirs(scratch_dir: Path, *, temp_dir: Path | None = None) -> int
     return len(entries)
 
 
+RESTARTING = FailureReason(ErrorCode.ENGINE_RESTARTING, "engine stopped before the job finished")
+
+
+@dataclass(frozen=True)
+class DrainReport:
+    """What a stop left behind: jobs failed as ENGINE_RESTARTING, and jobs not told."""
+
+    failed_restarting: int
+    undelivered: int
+
+
+def install_stop_handlers(stop: Callable[[], None]) -> list[str]:
+    """Make SIGTERM and SIGINT, or on Windows SIGINT and SIGBREAK, call ``stop``.
+
+    Call it from inside the running event loop. Returns the names of the signals handled.
+    WinSW stops a service with Ctrl+C, which arrives as SIGINT.
+    """
+    loop = asyncio.get_running_loop()
+    handled: list[str] = []
+    try:
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            loop.add_signal_handler(sig, stop)
+            handled.append(sig.name)
+        return handled
+    except (NotImplementedError, RuntimeError):
+        pass  # Windows: the event loop cannot own signals
+
+    def on_signal(signum: int, frame: object) -> None:
+        if loop.is_closed():
+            signal.default_int_handler(signum, frame)  # nothing left to drain: as before
+            return
+        # Runs between bytecodes of the main thread, so hand over rather than act here.
+        loop.call_soon_threadsafe(stop)
+
+    for name in ("SIGINT", "SIGBREAK"):
+        sig = getattr(signal, name, None)
+        if sig is not None:
+            signal.signal(sig, on_signal)
+            if name not in handled:
+                handled.append(name)
+    return handled
+
+
+async def fail_unfinished(store: InMemoryJobStore, reason: FailureReason) -> int:
+    """Fail every unfinished job that has not reported yet. Returns how many it failed.
+
+    A job that already has a terminal callback keeps it: the flush sends that one, and a
+    second, contradictory report must never follow. Call it only once nothing else can
+    report for these jobs (no worker holds a claim on them).
+    """
+    failed = 0
+    for job in await store.open_jobs():
+        if await store.terminal_callback(job.job_id) is not None:
+            continue
+        await store.enqueue_callback(
+            CallbackEnvelope(job_id=job.job_id, kind=CallbackKind.JOB_FAILED, reason=reason)
+        )
+        await store.set_job_state(job.job_id, JobState.FAILED, reason=reason)
+        log.warning("stateless.job_failed", job_id=str(job.job_id), error_code=reason.code.value)
+        failed += 1
+    return failed
+
+
+async def _release_claims(store: InMemoryJobStore) -> None:
+    """Take every running job away from the worker holding it.
+
+    Its runner can then publish nothing: the store refuses a callback or a state change
+    from a claim it no longer honours (``LeaseLost``). Cancelling a worker alone is not
+    enough, because the job runners turn a ``CancelledError`` into a report of their own.
+    """
+    for job in await store.open_jobs():
+        if job.state is JobState.RUNNING and job.claimed_by is not None:
+            # Deferring by zero is how the store releases a claim.
+            await store.set_job_state(job.job_id, JobState.RUNNING, defer_seconds=0)
+
+
+async def _cancel_and_wait(tasks: Iterable[asyncio.Task], *, grace: float = 5.0) -> None:
+    """Cancel the tasks and wait for them, repeating the cancel for up to ``grace`` seconds.
+
+    A task that swallows every cancel is left behind and logged, not waited on forever.
+    """
+    pending = set(tasks)
+    deadline = monotonic() + grace
+    while pending:
+        for task in pending:
+            task.cancel()
+        _, pending = await asyncio.wait(pending, timeout=min(1.0, deadline - monotonic()))
+        if monotonic() >= deadline:
+            break
+    if pending:
+        log.error("stateless.task_left_running", tasks=len(pending))
+
+
+def exit_if_threads_linger(seconds: float = 5.0, *, code: int = 0) -> threading.Timer:
+    """End the process with ``code`` unless it has ended within ``seconds``.
+
+    The event loop waits for its threads on the way out, and a provider call that ignores
+    cancellation could hold it for good. The drain has reported every job by then, so
+    nothing is lost. Cancel the returned timer once the loop has closed.
+    """
+
+    def force_exit() -> None:
+        log.error("stateless.forced_exit", after_seconds=seconds, exit_code=code)
+        for stream in (sys.stdout, sys.stderr):
+            with contextlib.suppress(Exception):
+                stream.flush()
+        os._exit(code)
+
+    timer = threading.Timer(seconds, force_exit)
+    timer.daemon = True
+    timer.start()
+    return timer
+
+
 class _Server(uvicorn.Server):
     def capture_signals(self) -> contextlib.AbstractContextManager[None]:
         return contextlib.nullcontext()  # signals belong to the runtime, not the server
@@ -159,6 +282,7 @@ class StatelessEngine:
         self._verdicts = verdicts
         self._metrics = metrics
         self._stopping = asyncio.Event()
+        self.drain_report: DrainReport | None = None
 
     def stop(self) -> None:
         """Ask :meth:`run` to return. Idempotent."""
@@ -196,49 +320,156 @@ class StatelessEngine:
             worker_name=f"{identity}-delivery",
             reconcile_every_ticks=max(1, self.settings.reconcile_interval_seconds),
         )
-        loops = [*workers, delivery]
         serving = asyncio.create_task(server.serve(sockets=sockets))
-        running = [asyncio.create_task(loop.run()) for loop in loops]
+        worker_tasks = [asyncio.create_task(loop.run()) for loop in workers]
+        delivering = asyncio.create_task(delivery.run())
         housekeeping = asyncio.create_task(self._housekeeping())
         stopped = asyncio.create_task(self._stopping.wait())
         try:
             # A server or task that ends on its own also ends the run, so nothing limps on.
             await asyncio.wait(
-                [stopped, serving, housekeeping, *running], return_when=asyncio.FIRST_COMPLETED
+                [stopped, serving, housekeeping, delivering, *worker_tasks],
+                return_when=asyncio.FIRST_COMPLETED,
             )
         finally:
             stopped.cancel()
-            await self._stop_all(server, serving, loops, running, housekeeping)
+            drain = asyncio.create_task(
+                self._drain(
+                    server, serving, workers, worker_tasks, delivery, delivering, housekeeping
+                )
+            )
+            # A second cancel (or a third) must not cut the drain short: the store would
+            # then be closed under it, and jobs would go unreported.
+            cancelled = False
+            while True:
+                try:
+                    await asyncio.shield(drain)
+                    break
+                except asyncio.CancelledError:
+                    if drain.done():
+                        raise
+                    cancelled = True
+            if cancelled:
+                raise asyncio.CancelledError
 
-    async def _stop_all(
+    async def _drain(
         self,
         server: uvicorn.Server,
         serving: asyncio.Task[None],
-        loops: list[WorkerLoop],
-        running: list[asyncio.Task],
+        workers: list[WorkerLoop],
+        worker_tasks: list[asyncio.Task],
+        delivery: WorkerLoop,
+        delivering: asyncio.Task,
         housekeeping: asyncio.Task[None],
     ) -> None:
-        """Let the workers finish their jobs, then the delivery loop, then stop the server.
+        """Stop without losing a job: each accepted job gets exactly one terminal callback.
 
-        Housekeeping stops just before the server.
-
-        In that order: the delivery loop's last drain has to see the callbacks of the jobs
-        the workers were still running. ``loops`` and ``running`` end with the delivery loop.
+        1. Refuse new jobs (503). 2. Let the running jobs finish for up to
+        ``stateless_drain_seconds`` while the delivery loop sends, then take the rest away
+        from their workers and cancel them. 3. Fail every unfinished job that has not
+        reported as ENGINE_RESTARTING. 4. Stop the delivery loop, so that 5. the flush is
+        the only sender, for up to ``stateless_flush_seconds``. 6. Report. 7. Stop the
+        server. A step that fails does not skip the later ones; the first error, a task's
+        before a step's, is raised at the end.
         """
-        *workers, delivery = loops
-        for loop in workers:
-            loop.request_stop()
+        settings = self.settings
+        errors: list[BaseException] = []
+        failed = 0
+        self.gate.draining = True
+        log.info(
+            "stateless.draining",
+            drain_seconds=settings.stateless_drain_seconds,
+            flush_seconds=settings.stateless_flush_seconds,
+        )
+        running: set[asyncio.Task] = set(worker_tasks)
         try:
-            await asyncio.wait(running[:-1])
-            delivery.request_stop()
-            await asyncio.gather(*running)
+            try:
+                try:
+                    for loop in workers:
+                        loop.request_stop()
+                    if worker_tasks:
+                        _, running = await asyncio.wait(
+                            worker_tasks, timeout=settings.stateless_drain_seconds
+                        )
+                    if running:
+                        log.warning("stateless.drain_window_passed", workers_busy=len(running))
+                        await _release_claims(self.store)
+                finally:
+                    # Even after an error above: no worker may run on into the flush.
+                    if running:
+                        await _cancel_and_wait(running)
+                    housekeeping.cancel()  # nothing may be forgotten or removed mid-drain
+                    await asyncio.wait([housekeeping])
+                # Only now, with no worker left to report: a job finishing at this moment
+                # cannot get both its own callback and this one.
+                failed += await fail_unfinished(self.store, RESTARTING)
+            except Exception as exc:
+                errors.append(exc)
+            deadline = monotonic() + settings.stateless_flush_seconds
+            try:
+                delivery.request_stop()
+                _, busy = await asyncio.wait([delivering], timeout=max(0.0, deadline - monotonic()))
+                if busy:
+                    await _cancel_and_wait(busy)
+                failed += await self._flush(deadline)
+            except Exception as exc:
+                errors.append(exc)
+            try:
+                undelivered = sorted(
+                    {
+                        str(r.envelope.job_id)
+                        for r in await self.store.outbox_records()
+                        if not r.closed
+                    }
+                )
+                self.drain_report = DrainReport(failed, len(undelivered))
+                log.info(
+                    "stateless.drained", failed_restarting=failed, undelivered=len(undelivered)
+                )
+                if undelivered:
+                    # Ids only: the Backend must be told about these by hand.
+                    log.error("stateless.undelivered", job_ids=undelivered)
+            except Exception as exc:
+                errors.append(exc)
         finally:
-            housekeeping.cancel()
-            await asyncio.wait([housekeeping])
             server.should_exit = True
-            await serving
-            if not housekeeping.cancelled():
-                housekeeping.result()  # it ended by itself: raise what ended it
+            await asyncio.wait([serving])
+        ended = [*worker_tasks, delivering, serving]
+        if not housekeeping.cancelled():
+            ended.append(housekeeping)  # it ended by itself: raise what ended it
+        # A task left running after its cancels (logged above) has no outcome yet.
+        finished = [task for task in ended if task.done() and not task.cancelled()]
+        errors[:0] = [exc for task in finished if (exc := task.exception()) is not None]
+        for extra in errors[1:]:
+            log.error("stateless.drain_error", exc_info=extra)
+        if errors:
+            raise errors[0]
+
+    async def _flush(self, deadline: float) -> int:
+        """Send what is left until nothing is, or until ``deadline``. Returns jobs failed.
+
+        Each round fails again any job stored since the last one (a POST admitted just
+        before the drain began), skips the callbacks' backoff and drains.
+        """
+        failed = 0
+        max_attempts = self.settings.callback_max_attempts
+        while True:
+            failed += await fail_unfinished(self.store, RESTARTING)
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                break
+            await self.store.expedite_callbacks()
+            try:
+                async with asyncio.timeout(remaining):
+                    await self.context.drainer.drain()
+            except TimeoutError:
+                failed += await fail_unfinished(self.store, RESTARTING)
+                break
+            active, parked = await self.store.callback_counts(max_attempts)
+            if active == parked:
+                break
+            await asyncio.sleep(max(0.0, min(2.0, deadline - monotonic())))
+        return failed
 
     async def _housekeeping(self) -> None:
         """Forget finished jobs and report the gauges, every reconcile interval."""

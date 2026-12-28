@@ -77,6 +77,10 @@ class Settings(BaseSettings):
     stateless_retry_after_seconds: int = Field(default=30, ge=1)
     stateless_retain_seconds: int = Field(default=86_400, ge=60)
     stateless_max_retained_jobs: int = Field(default=50_000, ge=100)
+    # Its stop: running jobs get this long to finish, then callbacks this long to send.
+    # Their sum plus a 30 s margin must stay within the service wrapper's stop timeout.
+    stateless_drain_seconds: int = Field(default=120, ge=0, le=600)
+    stateless_flush_seconds: int = Field(default=30, ge=0, le=300)
     ai_engine_log_level: str = "INFO"
     ai_engine_version: str = "0.2.0"
     ai_engine_json_logs: bool = True
