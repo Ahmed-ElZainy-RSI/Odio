@@ -1,11 +1,15 @@
 """The AI engine's own self-signed TLS certificate.
 
     python make_cert.py --out <root>\\services\\tls --name <dns>... --ip <addr>... [--force]
+        [--pfx-password-env NAME]
 
 Writes `key.pem` (PKCS#8, unencrypted: the folder's ACL protects it), `cert.pem` and
 `ai-engine.cer` (DER, for the Backend to trust), then prints the certificate's paths,
 SHA-256 fingerprint and expiry as JSON. It never prints the key. Without `--force` it keeps
-a certificate that is valid for more than 30 days and has the same names.
+a certificate that is valid for more than 30 days and has the same names. With
+`--pfx-password-env NAME` it also writes `ai-engine.pfx`, protected with the password in that
+environment variable, for the deploy script to import into IIS's certificate store (IIS mode
+with `certificate = "self-signed"`); the deploy script deletes it after the import.
 """
 
 from __future__ import annotations
@@ -14,6 +18,7 @@ import argparse
 import datetime as dt
 import ipaddress
 import json
+import os
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -22,11 +27,13 @@ from pathlib import Path
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.serialization import pkcs12
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
 KEY_FILE = "key.pem"
 CERT_FILE = "cert.pem"
 DER_FILE = "ai-engine.cer"
+PFX_FILE = "ai-engine.pfx"
 
 
 @dataclass(frozen=True)
@@ -149,6 +156,29 @@ def needs_renewal(
     return expires_soon or have_names != set(names) or have_ips != want_ips
 
 
+def write_pfx(out_dir: Path, password: bytes) -> Path:
+    """`ai-engine.pfx` from `key.pem` and `cert.pem`, in the PKCS#12 form every Windows
+    Server release imports (3DES and SHA-1 MAC: the password, not the cipher, guards it on
+    its way to the store, and the file is deleted after the import)."""
+    if not password:
+        raise ValueError("the PFX password is empty")
+    key = serialization.load_pem_private_key((out_dir / KEY_FILE).read_bytes(), password=None)
+    if not isinstance(key, ec.EllipticCurvePrivateKey):
+        raise ValueError("key.pem is not an EC key")
+    cert = _load(out_dir / CERT_FILE)
+    encryption = (
+        serialization.PrivateFormat.PKCS12.encryption_builder()
+        .kdf_rounds(50000)
+        .key_cert_algorithm(pkcs12.PBES.PBESv1SHA1And3KeyTripleDESCBC)
+        .hmac_hash(hashes.SHA1())
+        .build(password)
+    )
+    data = pkcs12.serialize_key_and_certificates(b"ai-engine", key, cert, None, encryption)
+    path = out_dir / PFX_FILE
+    _write(path, data)
+    return path
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Make the AI engine's TLS certificate.")
     parser.add_argument("--out", required=True, type=Path, help="<root>\\services\\tls")
@@ -156,6 +186,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--ip", action="append", default=[], help="an IP address (repeat)")
     parser.add_argument("--days", type=int, default=730)
     parser.add_argument("--force", action="store_true", help="replace a certificate still good")
+    parser.add_argument(
+        "--pfx-password-env", metavar="NAME", help="also write ai-engine.pfx with this password"
+    )
     args = parser.parse_args(argv)
     try:
         cert_pem = args.out / CERT_FILE
@@ -168,10 +201,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             info = make_certificate(args.out, names=args.name, ips=args.ip, days=args.days)
         else:
             info = _info(args.out, _load(cert_pem))
+        result = info.to_json()
+        if args.pfx_password_env:
+            password = os.environ.get(args.pfx_password_env, "")
+            result["pfx_path"] = str(write_pfx(args.out, password.encode("utf-8")))
     except (OSError, ValueError) as exc:
         print(f"make_cert: {exc}", file=sys.stderr)
         return 1
-    print(json.dumps(info.to_json()))
+    print(json.dumps(result))
     return 0
 
 

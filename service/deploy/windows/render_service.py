@@ -3,13 +3,19 @@
 Standard library only: the installer runs this before and after the engine is installed.
 
     python render_service.py --host-config <host.toml> --out <root>\\services\\ai-engine [--port N]
+        [--mode auto|tls|iis]
     python render_service.py --host-config <host.toml> --describe
+    python render_service.py --host-config <host.toml> --iis-out <root>\\iis --port N
 
 The first form writes `ai-engine.xml` into `--out` and `paths.json` (no secrets) beside that
-folder. The service listens on every address on `--port` (from `ports.py`), over HTTPS with
-the certificate `make_cert.py` writes into `<root>\\services\\tls`. The second prints what
-the installer needs to create, again without secrets. The XML holds every secret, so neither
-form ever prints it.
+folder. Without an `[iis]` table (mode `tls`) the service listens on every address on
+`--port` (from `ports.py`), over HTTPS with the certificate `make_cert.py` writes into
+`<root>\\services\\tls`. With `[iis]` (mode `iis`) it listens on 127.0.0.1:`--port` over plain
+HTTP, behind the engine's own IIS site. `--mode` overrides the table (a rollback renders the
+mode the previous release ran in). The second form prints what the installer needs to
+create, again without secrets. The third copies the IIS site's files (every `iis/*.html` and
+`iis/web.config` next to this script) into `--iis-out`, with the engine's port written into
+`web.config`. The XML holds every secret, so no form ever prints it.
 """
 
 from __future__ import annotations
@@ -45,12 +51,25 @@ TOP_KEYS = frozenset(
         "secrets",
         "tls",
         "firewall",
+        "iis",
     }
 )
 # The firewall keyword for every address; it must be written out on its own to be used.
 ANY_ADDRESS = "Any"
 DNS_LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
 DNS_NAME = re.compile(rf"(?=.{{1,253}}$){DNS_LABEL}(?:\.{DNS_LABEL})*")
+# [iis] certificate: our own Let's Encrypt certificate through our own win-acme (default),
+# or make_cert.py's self-signed one (CI and hosts that cannot reach Let's Encrypt).
+IIS_CERTIFICATES = frozenset({"acme", "self-signed"})
+# Every unassigned address, in an IIS binding.
+IIS_ANY_IP = "*"
+# The placeholder in iis/web.config for the engine's internal (loopback) port.
+ENGINE_PORT_PLACEHOLDER = b"__ENGINE_PORT__"
+# The forward of /api/*: the original, still-encoded URL, which the engine's HMAC signs.
+ENGINE_REWRITE_TARGET = b'url="http://127.0.0.1:__ENGINE_PORT__{UNENCODED_URL}"'
+# The site's pages: every *.html in iis/ (index.html is the default document).
+IIS_PAGES = "*.html"
+MODES = ("tls", "iis")
 # Set by this kit (or from a top-level key), so `[env]` and `[secrets]` may not change them.
 OWNED = frozenset(
     {
@@ -82,6 +101,17 @@ WINSW_VARIABLES = frozenset({"BASE", "SERVICE_ID", "WINSW_EXECUTABLE", "WINSW_SE
 
 
 @dataclass(frozen=True)
+class IisConfig:
+    """`[iis]`: the engine sits behind its own IIS site, on its own name and port."""
+
+    host_name: str
+    ip: str
+    certificate: str = "acme"
+    # The status task deletes the site's logs (<root>\\logs\\iis) older than this.
+    log_retention_days: int = 30
+
+
+@dataclass(frozen=True)
 class HostConfig:
     root: Path
     workers: int
@@ -95,6 +125,12 @@ class HostConfig:
     tls_ips: tuple[str, ...] = ()
     # [firewall] allow: who may reach the port; None when the table is missing.
     firewall_allow: tuple[str, ...] | None = None
+    # [iis]: None means the engine serves HTTPS itself (mode `tls`).
+    iis: IisConfig | None = None
+
+    @property
+    def mode(self) -> str:
+        return "tls" if self.iis is None else "iis"
 
 
 @dataclass(frozen=True)
@@ -265,6 +301,51 @@ def _firewall(data: Mapping[str, object]) -> tuple[str, ...] | None:
     return allow
 
 
+def _iis(data: Mapping[str, object]) -> IisConfig | None:
+    """`[iis]`: `host_name`, `ip` and optionally `certificate`."""
+    if "iis" not in data:
+        return None
+    table = _section(
+        data, "iis", frozenset({"host_name", "ip", "certificate", "log_retention_days"})
+    )
+    host_name = table.get("host_name")
+    if not isinstance(host_name, str) or not host_name:
+        raise ValueError("[iis] host_name must name the host the Backend calls")
+    if host_name == PLACEHOLDER:
+        raise ValueError("[iis] host_name still holds the placeholder")
+    if not DNS_NAME.fullmatch(host_name):
+        raise ValueError(f"[iis] host_name: {host_name!r} is not a DNS name")
+    certificate = table.get("certificate", "acme")
+    if certificate not in IIS_CERTIFICATES:
+        raise ValueError(f"[iis] certificate must be one of {', '.join(sorted(IIS_CERTIFICATES))}")
+    if certificate == "acme" and "." not in host_name:
+        raise ValueError(
+            "[iis] host_name must be a public DNS name (with a dot) for a Let's Encrypt "
+            'certificate; use certificate = "self-signed" otherwise'
+        )
+    ip = table.get("ip")
+    if not isinstance(ip, str) or not ip:
+        raise ValueError(
+            f'[iis] ip must be the IPv4 address of the https binding, or "{IIS_ANY_IP}"'
+        )
+    if ip == PLACEHOLDER:
+        raise ValueError("[iis] ip still holds the placeholder")
+    if ip != IIS_ANY_IP:
+        try:
+            address = ipaddress.ip_address(ip)
+        except ValueError:
+            raise ValueError(f"[iis] ip: {ip!r} is not an IP address") from None
+        if address.version != 4:
+            raise ValueError(f'[iis] ip: {ip!r} must be an IPv4 address, or "{IIS_ANY_IP}"')
+    retention = _bounded(table, "log_retention_days", 30, 3650)
+    return IisConfig(
+        host_name=host_name.lower(),
+        ip=ip,
+        certificate=str(certificate),
+        log_retention_days=retention,
+    )
+
+
 def _refuse_expandable(values: Mapping[str, str]) -> None:
     """WinSW 2.12 expands `%NAME%` in every `<env>` value and cannot escape it."""
     known = {name.upper() for name in (*os.environ, *values, *OWNED)} | WINSW_VARIABLES
@@ -296,6 +377,7 @@ def load_host_config(path: Path) -> HostConfig:
     _refuse_expandable({**env, **secrets})
     tls_names, tls_ips = _tls(data)
     firewall_allow = _firewall(data)
+    iis = _iis(data)
     return HostConfig(
         root=_root(data.get("root")),
         workers=_bounded(data, "workers", 4, 16),
@@ -307,6 +389,7 @@ def load_host_config(path: Path) -> HostConfig:
         tls_names=tls_names,
         tls_ips=tls_ips,
         firewall_allow=firewall_allow,
+        iis=iis,
     )
 
 
@@ -316,18 +399,35 @@ def _port(port: int) -> int:
     return port
 
 
-def _environment(cfg: HostConfig, port: int) -> dict[str, str]:
-    paths = effective_paths(cfg.root)
+def _mode(cfg: HostConfig, mode: str | None) -> str:
+    if mode is None or mode == "auto":
+        return cfg.mode
+    if mode not in MODES:
+        raise ValueError(f"mode must be one of auto, {', '.join(MODES)}")
+    return mode
+
+
+def _listener(cfg: HostConfig, port: int, mode: str) -> dict[str, str]:
+    if mode == "iis":
+        # Behind our IIS site: plain HTTP on loopback only, never reachable from the network.
+        return {"AI_ENGINE_HOST": "127.0.0.1", "AI_ENGINE_PORT": str(_port(port))}
     tls = tls_dir(cfg.root)
+    # Its own port on every address; the engine answers only /api/ from the network.
     return {
-        "AI_ENGINE_ROLE": "stateless",
-        "JOB_STORE": "memory",
-        "BACKEND_CONTRACT_V2": "true",
-        # Its own port on every address; the engine answers only /api/ from the network.
         "AI_ENGINE_HOST": "0.0.0.0",
         "AI_ENGINE_PORT": str(_port(port)),
         "AI_ENGINE_TLS_CERTFILE": str(tls / "cert.pem"),
         "AI_ENGINE_TLS_KEYFILE": str(tls / "key.pem"),
+    }
+
+
+def _environment(cfg: HostConfig, port: int, mode: str | None = None) -> dict[str, str]:
+    paths = effective_paths(cfg.root)
+    return {
+        "AI_ENGINE_ROLE": "stateless",
+        "JOB_STORE": "memory",
+        "BACKEND_CONTRACT_V2": "true",
+        **_listener(cfg, port, _mode(cfg, mode)),
         "STATELESS_WORKERS": str(cfg.workers),
         "STATELESS_MAX_QUEUED": str(cfg.max_queued),
         "STATELESS_DRAIN_SECONDS": str(DRAIN_SECONDS),
@@ -346,8 +446,8 @@ def _environment(cfg: HostConfig, port: int) -> dict[str, str]:
     }
 
 
-def render_service(cfg: HostConfig, *, port: int = DEFAULT_PORT) -> str:
-    """The WinSW 2.x XML for the service."""
+def render_service(cfg: HostConfig, *, port: int = DEFAULT_PORT, mode: str | None = None) -> str:
+    """The WinSW 2.x XML for the service; `mode` None or `auto` follows `[iis]`."""
     current = cfg.root / "current"
     service = ET.Element("service")
 
@@ -379,7 +479,7 @@ def render_service(cfg: HostConfig, *, port: int = DEFAULT_PORT) -> str:
     if cfg.account_password is not None:
         add("password", cfg.account_password, account)
     add("allowservicelogon", "true", account)
-    for name, value in _environment(cfg, port).items():
+    for name, value in _environment(cfg, port, mode).items():
         add("env", name=name, value=value)
     ET.indent(service)
     return ET.tostring(service, encoding="unicode") + "\n"
@@ -408,10 +508,57 @@ def write_paths_json(cfg: HostConfig, out_dir: Path) -> None:
         "tls_cert": tls_dir(cfg.root) / "cert.pem",
         "tls_key": tls_dir(cfg.root) / "key.pem",
         "tls_der": tls_dir(cfg.root) / "ai-engine.cer",
+        "iis_dir": iis_dir(cfg.root),
+        "win_acme_dir": cfg.root / "tools" / "win-acme",
+        "iis_logs": cfg.root / "logs" / "iis",
         **asdict(effective_paths(cfg.root)),
     }
     text = json.dumps({key: str(value) for key, value in paths.items()}, indent=2)
     _write(out_dir / "paths.json", text + "\n")
+
+
+def iis_dir(root: Path) -> Path:
+    """The IIS site's own folder: index.html and web.config."""
+    return root / "iis"
+
+
+def render_web_config(template: bytes, port: int) -> bytes:
+    """`web.config` with the engine's port; every other byte stays as committed.
+
+    The engine signs the raw path and query, so the rewrite rule must stay exactly as
+    written: only the placeholder is replaced (in the rule and in the comment naming it).
+    """
+    if ENGINE_REWRITE_TARGET not in template:
+        raise ValueError("iis/web.config has no rewrite to the engine's loopback port")
+    return template.replace(ENGINE_PORT_PLACEHOLDER, str(_port(port)).encode("ascii"))
+
+
+def write_iis_site(out_dir: Path, port: int, *, source: Path | None = None) -> list[str]:
+    """Copy the site's files into `out_dir`; returns the names that changed."""
+    source = source or Path(__file__).resolve().parent / "iis"
+    changed: list[str] = []
+    out_dir.mkdir(parents=True, exist_ok=True)
+    names = sorted(path.name for path in source.glob(IIS_PAGES) if path.is_file())
+    if "index.html" not in names:
+        raise ValueError(f"{source} has no index.html")
+    for name in [*names, "web.config"]:
+        data = (source / name).read_bytes()
+        if name == "web.config":
+            data = render_web_config(data, port)
+        target = out_dir / name
+        try:
+            same = target.read_bytes() == data
+        except OSError:
+            same = False
+        if not same:
+            partial = target.with_name(target.name + ".partial")
+            try:
+                partial.write_bytes(data)
+                partial.replace(target)
+            finally:
+                partial.unlink(missing_ok=True)
+            changed.append(name)
+    return changed
 
 
 def describe(cfg: HostConfig) -> dict[str, object]:
@@ -426,6 +573,8 @@ def describe(cfg: HostConfig) -> dict[str, object]:
         "tls_names": list(cfg.tls_names),
         "tls_ips": list(cfg.tls_ips),
         "firewall_allow": None if cfg.firewall_allow is None else list(cfg.firewall_allow),
+        "mode": cfg.mode,
+        "iis": None if cfg.iis is None else asdict(cfg.iis),
     }
 
 
@@ -435,14 +584,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--out", type=Path, help="the service folder, <root>\\services\\ai-engine")
     action.add_argument("--describe", action="store_true", help="print the non-secret settings")
+    action.add_argument("--iis-out", type=Path, help="the IIS site's folder, <root>\\iis")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="from ports.py")
+    parser.add_argument("--mode", choices=("auto", *MODES), default="auto")
     args = parser.parse_args(argv)
     try:
         cfg = load_host_config(args.host_config)
         if args.describe:
             print(json.dumps(describe(cfg)))
             return 0
-        xml = render_service(cfg, port=args.port)
+        if args.iis_out is not None:
+            changed = write_iis_site(args.iis_out, args.port)
+            print(f"iis site files: {', '.join(changed) if changed else 'unchanged'}")
+            return 0
+        xml = render_service(cfg, port=args.port, mode=args.mode)
         args.out.mkdir(parents=True, exist_ok=True)
         _write(args.out / f"{SERVICE_ID}.xml", xml)
         write_paths_json(cfg, args.out.parent)

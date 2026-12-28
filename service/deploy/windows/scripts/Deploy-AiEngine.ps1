@@ -24,6 +24,21 @@ Run from an elevated Windows PowerShell 5.1. Safe to run again.
   7. Writes <root>\services\deploy-summary.json: the URL, port, certificate fingerprint and
      the .cer file to give the Backend. No secrets.
 
+IIS mode (host.toml has an [iis] table): the engine listens on 127.0.0.1 only, on an internal
+port (the previous one, else 9548-9598), over plain HTTP, behind the engine's OWN IIS site
+'AI-Engine' and app pool 'AI-Engine' (physical path <root>\iis: index.html and web.config,
+which forwards only /api/ to the engine). The site's bindings are http *:80:<host_name> (for
+Let's Encrypt's check only) and https <ip>:<public port>:<host_name> with SNI. The public
+port is our binding's port if the site has one, else chosen as in step 3. The certificate is
+the engine's own Let's Encrypt one, from its own win-acme in <root>\tools\win-acme (client
+'ai-engine-acme', its own data folder and renewal task); win-acme runs only when the binding
+has no certificate for host_name good for more than 30 days, or with -RenewCertificate.
+certificate = "self-signed" uses make_cert.py's certificate instead (CI, offline hosts). The
+site logs to <root>\logs\iis; the status task deletes those logs after [iis]
+log_retention_days (30). An existing site, binding, certificate, win-acme and task are
+adopted as they are. Nothing of another site, app pool, binding, certificate, task, firewall
+rule or win-acme is touched.
+
 .EXAMPLE
 .\Deploy-AiEngine.ps1 -Prepare -Root D:\ai-engine
 
@@ -49,6 +64,47 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'AiEngine.Common.ps1')
+
+# The summary in IIS mode. No secrets.
+function Write-IisDeploySummary($Files, [string]$Version, $PreviousVersion, $Iis, [int]$PublicPort, [int]$InternalPort, $Cert, [string]$Account, $Allow) {
+    $hostName = [string]$Iis.host_name
+    $summary = [ordered]@{
+        version                = $Version
+        previous_version       = $PreviousVersion
+        mode                   = 'iis'
+        url                    = "https://${hostName}:$PublicPort/api/"
+        port                   = $PublicPort
+        public_port            = $PublicPort
+        internal_port          = $InternalPort
+        iis_site               = $IisSiteName
+        iis_site_id            = $Cert.SiteId
+        iis_app_pool           = $IisAppPoolName
+        iis_host_name          = $hostName
+        iis_ip                 = [string]$Iis.ip
+        iis_log_folder         = (Get-IisPaths $Files.Root).Logs
+        iis_log_retention_days = [int]$Iis.log_retention_days
+        certificate_mode       = [string]$Iis.certificate
+        certificate_thumbprint = $Cert.Thumbprint
+        certificate_store      = "LocalMachine\$($Cert.Store)"
+        certificate_expires    = $Cert.Expires
+        certificate_issuer     = $Cert.Issuer
+        service_name           = $ServiceName
+        service_account        = $Account
+        firewall_group         = $FirewallGroup
+        firewall_allow         = @($Allow)
+        log_folder             = $Files.Logs
+        deployed_at            = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+    }
+    if ([string]$Iis.certificate -eq 'self-signed') { $summary['certificate_file'] = $Files.Der }
+    Write-JsonFile $Files.Summary $summary
+    Write-Step 'Summary'
+    $summary.GetEnumerator() | ForEach-Object { '{0,-22} {1}' -f $_.Key, (@($_.Value) -join ', ') } | Write-Host
+    if ([string]$Iis.certificate -eq 'self-signed') {
+        Write-Host "Give the Backend team $($Files.Der) to trust; they call $($summary.url)"
+    }
+    else { Write-Host "The Backend calls $($summary.url); the certificate is a public Let's Encrypt one, so it needs no .cer." }
+    Write-Host "Saved to $($Files.Summary)."
+}
 
 # The summary for the Backend team and the operators. No secrets.
 function Write-DeploySummary($Files, [string]$Version, $PreviousVersion, [int]$Port, $Cert, [string]$Account, $Allow, $Names) {
@@ -93,15 +149,23 @@ function Invoke-SelfTest([string]$Release, [string]$Version, [string]$ReportDir)
     Write-Host "Self-test passed; report: $report"
 }
 
-# Brings the previous release back after a failed update: same port, same certificate.
-function Restore-PreviousRelease($Files, [string]$Version, [int]$Port, $Allow) {
+function Write-EnginePorts($Files, [string]$Mode, [int]$Port, $PublicPort) {
+    if ($Mode -eq 'iis') { Write-JsonFile $Files.PortsJson ([ordered]@{ port = $Port; mode = 'iis'; public_port = [int]$PublicPort }) }
+    else { Write-JsonFile $Files.PortsJson ([ordered]@{ port = $Port }) }
+}
+
+# Brings the previous release back after a failed update, as it ran before: same mode, same
+# ports, same certificate. In IIS mode the site and its certificate stay; only web.config
+# gets the old internal port back. `RenderScript` is the new release's (it knows [iis]).
+function Restore-PreviousRelease($Files, [string]$Version, $Old, $Allow, [string]$RenderScript) {
     Write-Step "Rolling back to $Version"
     [void](Stop-EngineService $Files.Logs)
-    Switch-EngineRelease $Files $Version $Port
-    if ($null -ne $Allow) { Set-EngineFirewall $Port $Allow }
-    Write-JsonFile $Files.PortsJson ([ordered]@{ port = $Port })
-    Start-EngineService $Files $Port
-    Write-Host "Release $Version runs again on port $Port."
+    Switch-EngineRelease $Files $Version $Old.Port $Old.Mode $RenderScript
+    if ($null -ne $Allow -and $null -ne $Old.PublicPort) { Set-EngineFirewall $Old.PublicPort $Allow }
+    Write-EnginePorts $Files $Old.Mode $Old.Port $Old.PublicPort
+    Start-EngineService $Files $Old.Port
+    if ($Old.Mode -eq 'iis') { Start-OurSite }
+    Write-Host "Release $Version runs again on port $($Old.Port) ($($Old.Mode) mode)."
 }
 
 function Invoke-Rollback([string]$Path) {
@@ -111,13 +175,16 @@ function Invoke-Rollback([string]$Path) {
     if ($null -eq $summary -or -not $summary.previous_version) {
         throw "No previous release is recorded in $($files.Summary): there is nothing to roll back to."
     }
-    $port = Get-SavedPort $files
+    $state = Get-EngineState $files
+    $port = $state.Port
     if ($null -eq $port) { throw "$($files.PortsJson) is missing: deploy first." }
     $from = Get-InstalledVersion $files.Root
     $to = [string]$summary.previous_version
-    Write-Step "Rolling back from $from to $to (port $port)"
+    # In IIS mode the release rolled back FROM renders the service: it knows [iis].
+    $renderer = if ($null -ne $from) { Join-Path $files.Releases "$from\deploy\render_service.py" } else { '' }
+    Write-Step "Rolling back from $from to $to (port $port, $($state.Mode) mode)"
     [void](Stop-EngineService $files.Logs)
-    Switch-EngineRelease $files $to $port
+    Switch-EngineRelease $files $to $port $state.Mode $renderer
     Start-EngineService $files $port
     $summary.version = $to
     $summary.previous_version = $from
@@ -133,8 +200,14 @@ function Invoke-Deploy {
     $files = $null
     $previous = $null
     $oldPort = $null
+    $oldState = $null
     $port = $null
+    $publicPort = $null
     $allow = $null
+    $renderScript = ''
+    $mode = 'tls'
+    $iis = $null
+    $hostName = $null
     try {
         Write-Step 'Preflight'
         $zipPath = (Resolve-Path -LiteralPath $Zip).ProviderPath
@@ -168,6 +241,13 @@ function Invoke-Deploy {
                 'allow = ["10.0.0.0/8"]. Write allow = ["Any"] only to open the port to every address.')
         }
         $allow = @($settings.firewall_allow)
+        $iis = Get-JsonValue $settings 'iis'
+        if ($null -ne $iis) {
+            $mode = 'iis'
+            $hostName = [string]$iis.host_name
+            Write-Host "IIS mode: the engine's own site $IisSiteName for $hostName ($($iis.certificate) certificate)."
+            Test-IisPrerequisites
+        }
         $pythonVersion = Get-NativeOutput 'Running the bundled Python' $stagedPython @(
             '-I', '-c', 'import platform; print(platform.python_version())')
 
@@ -190,9 +270,13 @@ function Invoke-Deploy {
         Test-ExistingService $service $installRoot $accountSid
         Test-NoDotEnvAbove $installRoot
         Test-AdoptableRoot $installRoot
+        if ($mode -eq 'iis') { Test-IisOwnership $installRoot $hostName }
         if (Test-PathExists $installRoot) {
             $previous = Get-InstalledVersion $installRoot
-            $oldPort = Get-SavedPort $files
+            $oldState = Get-EngineState $files
+            $oldPort = $oldState.Port
+            if ($mode -eq 'iis' -and $oldState.Mode -eq 'iis' -and $null -eq $oldState.PublicPort) { $oldState.PublicPort = Get-OurPublicPort $hostName }
+            if ($null -ne $oldPort) { Write-Host "Running now in $($oldState.Mode) mode: engine port $oldPort, public port $($oldState.PublicPort)." }
         }
         if ($null -ne $previous) { Write-Host "Installed now: $previous; deploying $version." }
 
@@ -223,24 +307,45 @@ function Invoke-Deploy {
             Install-Release $archive $manifest $release (Join-Path $python 'python.exe')
         }
         $releasePython = Join-Path $release 'venv\Scripts\python.exe'
+        $renderScript = Join-Path $release 'deploy\render_service.py'
 
         Write-Step 'Models'
         Install-Models $archive $check $models
 
-        Write-Step 'Port'
-        $port = Select-EnginePort $stagedPython (Join-Path $stage 'ports.py') (Get-PortFacts) $oldPort (Join-Path $stage 'port-facts.json')
-        Write-JsonFile $files.PortsJson ([ordered]@{ port = $port })
-        if ($null -ne $oldPort -and $oldPort -ne $port) { Write-Warning "Port $oldPort is taken now: the engine moves to $port. Tell the Backend team." }
-        Write-Host "Port $port"
+        if ($mode -eq 'iis') {
+            Write-Step 'Ports'
+            # Public: our own https binding's port if there is one (never moved), else as in mode tls.
+            $publicPrevious = Get-OurPublicPort $hostName
+            if ($null -eq $publicPrevious -and $null -ne $oldState) { $publicPrevious = $oldState.PublicPort }
+            $facts = Get-IisPortFacts $hostName
+            $publicPort = Select-EnginePort $stagedPython (Join-Path $stage 'ports.py') $facts $publicPrevious (Join-Path $stage 'port-facts.json')
+            if ($null -ne $publicPrevious -and $publicPrevious -ne $publicPort) { Write-Warning "Port $publicPrevious is taken now: the public port moves to $publicPort. Tell the Backend team." }
+            # Internal: the engine's loopback port, kept while nothing else listens on it.
+            $internalPrevious = if ($null -ne $oldState -and $oldState.Mode -eq 'iis') { $oldState.Port } else { $null }
+            $port = Select-EnginePort $stagedPython (Join-Path $stage 'ports.py') $facts $internalPrevious (Join-Path $stage 'port-facts.json') @(
+                '--first', "$InternalPortFirst", '--last', "$InternalPortLast", '--preferred', "$InternalPortFirst",
+                '--strict-previous', '--avoid', "$publicPort")
+            if ($null -ne $internalPrevious -and $internalPrevious -ne $port) { Write-Warning "Internal port $internalPrevious is taken now: the engine moves to $port (web.config follows)." }
+            Write-EnginePorts $files 'iis' $port $publicPort
+            Write-Host "Public port $publicPort (IIS, https://${hostName}:$publicPort/api/); engine on 127.0.0.1:$port"
+        }
+        else {
+            Write-Step 'Port'
+            $tlsPrevious = if ($null -ne $oldState) { $oldState.PublicPort } else { $null }
+            $port = Select-EnginePort $stagedPython (Join-Path $stage 'ports.py') (Get-PortFacts) $tlsPrevious (Join-Path $stage 'port-facts.json')
+            Write-EnginePorts $files 'tls' $port $null
+            if ($null -ne $tlsPrevious -and $tlsPrevious -ne $port) { Write-Warning "Port $tlsPrevious is taken now: the engine moves to $port. Tell the Backend team." }
+            Write-Host "Port $port"
 
-        Write-Step 'Certificate'
-        $names = Get-CertificateNames $settings
-        New-TlsFolder $files.Tls $accountSid
-        $cert = Invoke-MakeCert $releasePython (Join-Path $release 'deploy\make_cert.py') $files.Tls $names ([bool]$RenewCertificate)
-        Write-Host "Certificate for $($names.Names -join ', ') / $($names.Ips -join ', '): SHA-256 $($cert.sha256_fingerprint), expires $($cert.not_after)"
+            Write-Step 'Certificate'
+            $names = Get-CertificateNames $settings
+            New-TlsFolder $files.Tls $accountSid
+            $cert = Invoke-MakeCert $releasePython (Join-Path $release 'deploy\make_cert.py') $files.Tls $names ([bool]$RenewCertificate)
+            Write-Host "Certificate for $($names.Names -join ', ') / $($names.Ips -join ', '): SHA-256 $($cert.sha256_fingerprint), expires $($cert.not_after)"
 
-        Write-Step 'Firewall'
-        Set-EngineFirewall $port $allow
+            Write-Step 'Firewall'
+            Set-EngineFirewall $port $allow
+        }
 
         Write-Step 'Current release'
         Set-CurrentRelease $installRoot $release
@@ -253,15 +358,39 @@ function Invoke-Deploy {
 
         Write-Step 'Starting the service'
         Start-Service -Name $ServiceName
-        Wait-EngineReady $releasePython (Join-Path $release 'deploy\status.py') $port $files.Cert
+        Wait-EngineReady $releasePython (Join-Path $release 'deploy\status.py') $port $files.Cert 60 $mode
+
+        $iisCert = $null
+        if ($mode -eq 'iis') {
+            Write-Step "IIS site $IisSiteName"
+            Enable-ArrProxy
+            Install-IisSite $installRoot $hostName
+            Install-IisFiles $installRoot $releasePython $renderScript $hostToml $port
+
+            Write-Step 'Certificate (IIS)'
+            $iisCert = Install-IisCertificate $files $iis $publicPort $releasePython (Join-Path $release 'deploy\make_cert.py') $accountSid ([bool]$RenewCertificate)
+            Write-Host "Certificate $($iisCert.Thumbprint) from $($iisCert.Issuer), expires $($iisCert.Expires)."
+            Start-OurSite
+
+            Write-Step 'Firewall'
+            Set-EngineFirewall $publicPort $allow
+        }
 
         Write-Step 'Self-test (offline, about 90 s)'
         Invoke-SelfTest $release $version $files.Services
 
-        Write-Step 'Signed probe'
-        Invoke-Native 'The signed probe' $releasePython @(
-            '-I', (Join-Path $release 'deploy\probe_signed.py'), '--base', "https://localhost:$port",
-            '--ca-file', $files.Cert, '--host-config', $hostToml)
+        if ($mode -eq 'iis') {
+            Write-Step "Signed probe through IIS (https://${hostName}:$publicPort)"
+            $probe = @('-I', (Join-Path $release 'deploy\probe_signed.py'), '--base', "https://${hostName}:$publicPort", '--host-config', $hostToml)
+            if ([string]$iis.certificate -eq 'self-signed') { $probe += @('--ca-file', $files.Cert) }
+            Invoke-Native 'The signed probe through IIS' $releasePython $probe
+        }
+        else {
+            Write-Step 'Signed probe'
+            Invoke-Native 'The signed probe' $releasePython @(
+                '-I', (Join-Path $release 'deploy\probe_signed.py'), '--base', "https://localhost:$port",
+                '--ca-file', $files.Cert, '--host-config', $hostToml)
+        }
 
         $recordedPrevious = if ($previous -ne $version) { $previous } else { $null }
         if ($null -eq $recordedPrevious) {
@@ -270,18 +399,32 @@ function Invoke-Deploy {
                 $recordedPrevious = [string]$before.previous_version
             }
         }
-        Write-DeploySummary $files $version $recordedPrevious $port $cert $account $allow $names.Names
-        Write-Step "Deployed $version on port $port"
+        if ($mode -eq 'iis') {
+            Write-IisDeploySummary $files $version $recordedPrevious $iis $publicPort $port $iisCert $account $allow
+            Write-Step "Deployed $version behind IIS: https://${hostName}:$publicPort/api/ (engine on 127.0.0.1:$port)"
+        }
+        else {
+            Write-DeploySummary $files $version $recordedPrevious $port $cert $account $allow $names.Names
+            Write-Step "Deployed $version on port $port"
+        }
         $script:DeployExitCode = 0
     }
     catch {
         Write-Host "Deploy failed: $($_.Exception.Message)" -ForegroundColor Red
         Write-Host $_.ScriptStackTrace
         if ($touched -and $null -ne $previous -and $null -ne $files) {
-            $backPort = if ($null -ne $oldPort) { $oldPort } else { $port }
-            if ($null -eq $backPort) { Write-Host "No port is known for ${previous}: start it with Deploy-AiEngine.ps1 -Rollback." -ForegroundColor Red }
+            $back = $oldState
+            if ($null -eq $back -or $null -eq $back.Port) {
+                $back = $null
+                if ($null -ne $port) {
+                    $backPublic = if ($mode -eq 'iis') { $publicPort } else { $port }
+                    $back = [pscustomobject]@{ Mode = $mode; Port = $port; PublicPort = $backPublic }
+                }
+            }
+            if ($null -eq $back) { Write-Host "No port is known for ${previous}: start it with Deploy-AiEngine.ps1 -Rollback." -ForegroundColor Red }
             else {
-                try { Restore-PreviousRelease $files $previous $backPort $allow }
+                $renderer = if ($renderScript -and (Test-Path -LiteralPath $renderScript)) { $renderScript } else { '' }
+                try { Restore-PreviousRelease $files $previous $back $allow $renderer }
                 catch { Write-Host "The rollback failed too: $($_.Exception.Message)" -ForegroundColor Red }
             }
         }

@@ -9,6 +9,10 @@ ran out, 1007 queue full, 1008 low disk or high RAM, 1009 lost callbacks in the 
 certificate expires within 30 days. The scheduled task AiEngine-Status runs this with
 -Alert every 5 minutes as SYSTEM. Exits 1 when there is an Error-level alert.
 
+In IIS mode it checks the engine on http://127.0.0.1:<internal port>, reads the expiry of
+the IIS site's certificate from the Windows store, and deletes the site's log files
+(<root>\logs\iis\*.log only) older than [iis] log_retention_days (default 30).
+
 .EXAMPLE
 .\Get-AiEngineStatus.ps1 -Root D:\ai-engine
 #>
@@ -42,15 +46,29 @@ try {
         $state = if ($null -eq $service) { 'not installed' } else { $service.State }
         $alerts += [pscustomobject]@{ event_id = 1001; level = 'Error'; message = "The $ServiceName service is not running ($state)." }
     }
-    $port = Get-SavedPort $files
+    $state = Get-EngineState $files
+    $port = $state.Port
     if ($null -eq $port) { throw "$($files.PortsJson) is missing: run Deploy-AiEngine.ps1 first." }
     $python = Join-Path $files.Current 'venv\Scripts\python.exe'
     $ram = [int64](Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory
     $free = (New-Object IO.DriveInfo([IO.Path]::GetPathRoot($files.Root))).AvailableFreeSpace
-    $output = Get-NativeOutput 'Checking the engine' $python @(
-        '-I', (Join-Path $files.Current 'deploy\status.py'), '--url', "https://127.0.0.1:$port", '--ca-file', $files.Cert,
-        '--state', $files.StatusState, '--log-dir', $files.Logs, '--private-bytes', "$(Get-EnginePrivateBytes $service)",
-        '--ram-bytes', "$ram", '--disk-free-bytes', "$free")
+    if ($state.Mode -eq 'iis') {
+        $summary = Read-JsonFile $files.Summary
+        $retention = Get-JsonValue $summary 'iis_log_retention_days'
+        if ($null -eq $retention) { $retention = 30 }
+        $removed = Remove-OldIisLogs $files.Root ([int]$retention)
+        if ($removed -gt 0) { Write-Host "Deleted $removed IIS log file(s) older than $retention days." }
+        $target = @('--url', "http://127.0.0.1:$port")
+        $daysLeft = $null
+        try { $daysLeft = Get-IisCertificateDaysLeft ([string](Get-JsonValue $summary 'iis_host_name')) }
+        catch { Write-Warning "Could not read the IIS certificate: $($_.Exception.Message)" }
+        if ($null -ne $daysLeft) { $target += @('--cert-days-left', ([double]$daysLeft).ToString([Globalization.CultureInfo]::InvariantCulture)) }
+    }
+    else { $target = @('--url', "https://127.0.0.1:$port", '--ca-file', $files.Cert) }
+    $output = Get-NativeOutput 'Checking the engine' $python (@(
+            '-I', (Join-Path $files.Current 'deploy\status.py')) + $target + @(
+            '--state', $files.StatusState, '--log-dir', $files.Logs, '--private-bytes', "$(Get-EnginePrivateBytes $service)",
+            '--ram-bytes', "$ram", '--disk-free-bytes', "$free"))
     $result = $output | ConvertFrom-Json
     $alerts += @($result.alerts)
 

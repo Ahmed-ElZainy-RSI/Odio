@@ -10,8 +10,12 @@ deploy-summary.json fields, Event IDs and messages against the committed files. 
 ## What you are installing
 
 - One Windows service, `ai-engine` (shown as **Reading First AI Engine**).
-- It serves HTTPS itself, on its own port (normally 9443) with its own self-signed
-  certificate. There is no IIS or other web server.
+- Two modes, chosen by `host.toml`:
+  - **IIS mode** (an `[iis]` table; the default on a server with IIS): the engine listens
+    on `127.0.0.1` only, behind its **own** IIS site and certificate. See
+    [IIS mode](#iis-mode) below.
+  - **Direct mode** (no `[iis]`): it serves HTTPS itself, on its own port (normally 9443)
+    with its own self-signed certificate. No IIS is used.
 - It keeps jobs **in memory only**. A restart or crash erases them; the Backend resubmits.
 - Run **exactly one** engine per environment. No load balancing.
 - One script, `Deploy-AiEngine.ps1`, installs, updates and rolls back.
@@ -21,6 +25,54 @@ deploy-summary.json fields, Event IDs and messages against the committed files. 
 
 The examples use `D:\ai-engine` as the install folder (the *root*). Run every command in an
 **elevated, 64-bit Windows PowerShell 5.1**.
+
+## IIS mode
+
+Add to `host.toml` (the values are the current server's):
+
+```toml
+[iis]
+host_name = "ai-engine.5.9.241.170.sslip.io"  # the name the Backend calls; must resolve here
+ip = "5.9.241.170"                             # address of the https binding ("*" = all)
+# certificate = "acme"                         # default; "self-signed" for CI/offline hosts
+# log_retention_days = 30                      # IIS request logs kept this long (1-3650)
+```
+
+Needs IIS with **URL Rewrite 2.1** and **ARR 3.0**; the deploy stops before touching
+anything if one is missing. It enables the server-level ARR proxy if it is off (and says
+so); nothing else at server level changes.
+
+What the deploy then owns, all matched by exact name, and adopts as-is when it is already
+there (nothing is recreated):
+
+- App pool and site **`AI-Engine`** (no managed code, AlwaysRunning), physical path
+  `<root>\iis` (every `iis\*.html` page and `web.config`, which forwards only `/api/` to
+  `http://127.0.0.1:<internal port>` with the original, still-encoded URL).
+- Bindings `http *:80:<host_name>` (only for Let's Encrypt's check) and
+  `https <ip>:<public port>:<host_name>` with SNI.
+- Its **own Let's Encrypt certificate** in `LocalMachine\WebHosting`, from its **own
+  win-acme** in `<root>\tools\win-acme` (client `ai-engine-acme`, data in
+  `<root>\tools\win-acme\data`, renewal task `ai-engine-acme renew
+  (acme-v02.api.letsencrypt.org)`). win-acme runs only when the binding has no
+  certificate for `host_name` good for more than 30 days, or with `-RenewCertificate`.
+- Request logs in `<root>\logs\iis\W3SVC<site id>\`; the 5-minute `AiEngine-Status` task
+  deletes `*.log` there older than `log_retention_days`.
+
+Ports: the **public** port is the site's https binding port (kept), else chosen like the
+direct-mode port (9443-9543). The **internal** loopback port is the previous one, else
+9548-9598. Both are in `deploy-summary.json` (`public_port`, `internal_port`), with `url`,
+`iis_site`, `certificate_thumbprint`, `certificate_expires` and `certificate_issuer`. The
+firewall group `AI Engine` opens the public port only; port 80 rules are never touched.
+
+The Backend calls `https://<host_name>:<public port>/api/` (today
+`https://ai-engine.5.9.241.170.sslip.io:9447/api/`). In acme mode the certificate is a
+public one: **the Backend needs no `.cer`**. In self-signed mode give them
+`<root>\services\tls\ai-engine.cer`.
+
+A rollback restores the previous release, its service settings and `web.config`'s port; the
+site and certificate stay. Uninstall also removes the site, app pool, renewal task and our
+certificate (never another site's), with `<root>\iis`, `<root>\tools` and
+`<root>\logs\iis`.
 
 ## Site record
 

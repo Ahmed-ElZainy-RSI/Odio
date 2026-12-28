@@ -5,6 +5,10 @@
         --private-bytes N --ram-bytes N --disk-free-bytes N
     python status.py --url https://127.0.0.1:<port> --ca-file <tls>\\cert.pem --wait-ready 60
 
+Behind IIS the engine answers plain HTTP on loopback: `--url http://127.0.0.1:<internal
+port>`, no `--ca-file`, and `--cert-days-left N` gives the days left on the IIS site's
+certificate (read from the Windows store by Get-AiEngineStatus.ps1).
+
 The first form reads `/ready` and `/metrics` (loopback only), the log lines written since the
 last run and the certificate's expiry, prints `{"ready": ..., "alerts": [...]}` and saves the
 snapshot to `--state`. Get-AiEngineStatus.ps1 adds Event 1001 (service not running) and
@@ -229,7 +233,13 @@ def check(args: argparse.Namespace) -> int:
         ram_bytes=args.ram_bytes,
         free_disk_bytes=args.disk_free_bytes,
         log_events=tuple(events),
-        cert_days_left=cert_days_left(args.ca_file) if args.ca_file else None,
+        cert_days_left=(
+            args.cert_days_left
+            if args.cert_days_left is not None
+            else cert_days_left(args.ca_file)
+            if args.ca_file
+            else None
+        ),
         log_offsets=offsets,
     )
     alerts = evaluate(now, last)
@@ -249,6 +259,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--private-bytes", type=int, default=0)
     parser.add_argument("--ram-bytes", type=int, default=0)
     parser.add_argument("--disk-free-bytes", type=int, default=MIN_FREE_DISK_BYTES)
+    parser.add_argument(
+        "--cert-days-left", type=float, help="days left on the IIS certificate (IIS mode)"
+    )
     args = parser.parse_args(argv)
     if args.wait_ready is not None:
         return wait_ready(args.url, args.ca_file, args.wait_ready)

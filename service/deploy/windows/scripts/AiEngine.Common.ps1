@@ -9,7 +9,8 @@ $ServiceName = 'ai-engine'
 $MinimumBuild = 17763
 $MinimumFreeBytes = 20GB
 # Everything the kit puts in the install folder. Anything else means it is shared.
-$RootEntries = @('current', 'logs', 'models', 'python', 'releases', 'services', 'state')
+# iis\ (the IIS site's files) and tools\ (our own win-acme) exist in IIS mode only.
+$RootEntries = @('current', 'iis', 'logs', 'models', 'python', 'releases', 'services', 'state', 'tools')
 $AdministratorsSid = New-Object Security.Principal.SecurityIdentifier('S-1-5-32-544')
 $SystemSid = New-Object Security.Principal.SecurityIdentifier('S-1-5-18')
 # Access-mask bits (FileSystemRights plus the generic rights an ACE may carry).
@@ -278,7 +279,8 @@ function Test-Release($Archive) {
     if ($missing.Count -ne 0) { throw "Missing from the zip: $(@($missing.Keys)[0])" }
 
     $required = @('bin/WinSW-x64.exe', 'python/python.exe', 'app/service/requirements.lock', 'deploy/render_service.py',
-        'deploy/install_check.py', 'deploy/ports.py', 'deploy/make_cert.py', 'deploy/probe_signed.py', 'deploy/status.py')
+        'deploy/install_check.py', 'deploy/ports.py', 'deploy/make_cert.py', 'deploy/probe_signed.py', 'deploy/status.py',
+        'deploy/iis/web.config', 'deploy/iis/index.html')
     foreach ($needed in $required) {
         if (-not $files.ContainsKey($needed)) { throw "The release is incomplete: $needed is not in it." }
     }
@@ -622,6 +624,12 @@ function Lock-Root([string]$Root, [string[]]$Layout, $AccountSid, [string[]]$Unt
         foreach ($folder in $codeFolders) {
             Invoke-Native "Taking ownership of $folder" 'icacls.exe' @($folder, '/setowner', '*S-1-5-32-544', '/T', '/C', '/L', '/Q')
         }
+        # IIS mode: the site's files and our win-acme. Owned by Administrators; their own
+        # permissions stay (the app pool's read grant on iis\, win-acme's on its data).
+        foreach ($folder in @('iis', 'tools') | ForEach-Object { Join-Path $Root $_ } |
+            Where-Object { (Test-PathExists $_) -and -not (Test-ReparsePoint $_) }) {
+            Invoke-Native "Taking ownership of $folder" 'icacls.exe' @($folder, '/setowner', '*S-1-5-32-544', '/T', '/C', '/L', '/Q')
+        }
         Set-FolderAcl $Root $AccountSid 'ReadAndExecute'
         foreach ($folder in $codeFolders) {
             Invoke-Native "Resetting the permissions under $folder" 'icacls.exe' @($folder, '/reset', '/T', '/C', '/L', '/Q')
@@ -649,8 +657,10 @@ function Clear-ServiceWritableFolders([string]$Root, $AccountSid) {
     $logs = Join-Path $Root 'logs'
     if ((Test-PathExists $logs) -and -not (Test-ReparsePoint $logs)) {
         foreach ($item in @((New-Object IO.DirectoryInfo($logs)).GetFileSystemInfos())) {
-            if ($item.Name -ne 'ai-engine') {
-                Write-Warning "Removing $($item.FullName): logs\ holds only ai-engine\."
+            # iis\ is our IIS site's log folder (IIS mode); it keeps its files.
+            if ($item.Name -ne 'ai-engine' -and -not ($item.Name -eq 'iis' -and $item -is [IO.DirectoryInfo] -and
+                    ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -eq 0)) {
+                Write-Warning "Removing $($item.FullName): logs\ holds only ai-engine\ and iis\."
                 Remove-Folder $item.FullName $true
             }
         }
@@ -989,15 +999,16 @@ function Get-InstalledVersion([string]$Root) {
     return [IO.Path]::GetFileName($target)
 }
 
-# Every port something else on this host uses or has reserved (read only).
-function Get-PortFacts {
+# Every port something else on this host uses or has reserved (read only). -SkipIis leaves
+# the IIS bindings to the caller (IIS mode reads them per site: Get-IisPortFacts).
+function Get-PortFacts([switch]$SkipIis) {
     $listening = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue |
             ForEach-Object { [int]$_.LocalPort } | Sort-Object -Unique)
     $excluded = Get-NativeOutput 'Listing the excluded port ranges' 'netsh.exe' @('int', 'ipv4', 'show', 'excludedportrange', 'protocol=tcp')
     $urlacl = Get-NativeOutput 'Listing the HTTP.sys URL reservations' 'netsh.exe' @('http', 'show', 'urlacl')
     $servicestate = Get-NativeOutput 'Listing the HTTP.sys registrations' 'netsh.exe' @('http', 'show', 'servicestate')
     $iis = @()
-    if (Get-Module -ListAvailable -Name WebAdministration) {
+    if (-not $SkipIis -and (Get-Module -ListAvailable -Name WebAdministration)) {
         try {
             Import-Module WebAdministration -ErrorAction Stop
             foreach ($binding in @(Get-WebBinding -ErrorAction Stop)) {
@@ -1014,10 +1025,11 @@ function Get-PortFacts {
     }
 }
 
-# ports.py: the previous port if still usable, else 9443, else the lowest free one up to 9543.
-function Select-EnginePort([string]$Python, [string]$PortsScript, $Facts, $Previous, [string]$FactsFile) {
+# ports.py: the previous port if still usable, else 9443, else the lowest free one up to 9543
+# (`Extra`: another range, --strict-previous, --avoid N).
+function Select-EnginePort([string]$Python, [string]$PortsScript, $Facts, $Previous, [string]$FactsFile, [string[]]$Extra = @()) {
     Write-JsonFile $FactsFile $Facts
-    $arguments = @('-I', $PortsScript, '--facts', $FactsFile)
+    $arguments = @('-I', $PortsScript, '--facts', $FactsFile) + $Extra
     if ($null -ne $Previous) { $arguments += @('--previous', "$Previous") }
     $chosen = Get-NativeOutput 'Choosing the port' $Python $arguments
     if ($chosen -notmatch '^\d+$') { throw "ports.py printed '$chosen', not a port." }
@@ -1140,7 +1152,13 @@ function Stop-EngineService([string]$LogDir) {
     return $drained
 }
 
-function Wait-EngineReady([string]$Python, [string]$StatusScript, [int]$Port, [string]$Cert, [int]$Seconds = 60) {
+# Mode 'tls': the engine's own HTTPS. Mode 'iis': plain HTTP on loopback, behind IIS.
+function Wait-EngineReady([string]$Python, [string]$StatusScript, [int]$Port, [string]$Cert, [int]$Seconds = 60, [string]$Mode = 'tls') {
+    if ($Mode -eq 'iis') {
+        Invoke-Native "Waiting for http://127.0.0.1:$Port/ready" $Python @(
+            '-I', $StatusScript, '--url', "http://127.0.0.1:$Port", '--wait-ready', "$Seconds")
+        return
+    }
     Invoke-Native "Waiting for https://127.0.0.1:$Port/ready" $Python @(
         '-I', $StatusScript, '--url', "https://127.0.0.1:$Port", '--ca-file', $Cert, '--wait-ready', "$Seconds")
 }
@@ -1148,16 +1166,78 @@ function Wait-EngineReady([string]$Python, [string]$StatusScript, [int]$Port, [s
 function Start-EngineService($Files, [int]$Port) {
     Start-Service -Name $ServiceName
     $current = $Files.Current
-    Wait-EngineReady (Join-Path $current 'venv\Scripts\python.exe') (Join-Path $current 'deploy\status.py') $Port $Files.Cert
+    $mode = (Get-EngineState $Files).Mode
+    Wait-EngineReady (Join-Path $current 'venv\Scripts\python.exe') (Join-Path $current 'deploy\status.py') $Port $Files.Cert 60 $mode
+}
+
+# A property of a JSON object, or $null when it is not there.
+function Get-JsonValue($Object, [string]$Name) {
+    if ($null -eq $Object) { return $null }
+    $property = $Object.PSObject.Properties[$Name]
+    if ($null -eq $property) { return $null }
+    return $property.Value
+}
+
+# Where the rendered service listens: { Host, Port } from its XML, or $null. The XML holds
+# secrets: only these two values are read, and nothing of it is printed.
+function Get-ServiceListener([string]$Xml) {
+    if (-not (Test-Path -LiteralPath $Xml -PathType Leaf)) { return $null }
+    try {
+        $document = New-Object Xml.XmlDocument
+        $document.XmlResolver = $null
+        $document.Load($Xml)
+    }
+    catch { return $null }
+    $values = @{}
+    foreach ($node in @($document.SelectNodes('/service/env'))) {
+        $name = $node.GetAttribute('name')
+        if ($name -eq 'AI_ENGINE_HOST' -or $name -eq 'AI_ENGINE_PORT') { $values[$name] = $node.GetAttribute('value') }
+    }
+    if (-not $values.ContainsKey('AI_ENGINE_PORT') -or $values['AI_ENGINE_PORT'] -notmatch '^\d+$') { return $null }
+    return [pscustomobject]@{ Host = [string]$values['AI_ENGINE_HOST']; Port = [int]$values['AI_ENGINE_PORT'] }
+}
+
+# How the engine runs now: Mode ('tls' or 'iis'), Port (what the engine listens on) and
+# PublicPort (what the Backend calls; the same port in mode 'tls'). The rendered XML says
+# what really runs (a hand-built IIS front included); ports.json fills in the rest.
+function Get-EngineState($Files) {
+    $saved = Read-JsonFile $Files.PortsJson
+    $mode = [string](Get-JsonValue $saved 'mode')
+    if (-not $mode) { $mode = 'tls' }
+    $port = Get-JsonValue $saved 'port'
+    $public = Get-JsonValue $saved 'public_port'
+    $listener = Get-ServiceListener (Join-Path $Files.ServiceDir "$ServiceName.xml")
+    if ($null -ne $listener) {
+        $port = $listener.Port
+        $mode = if ($listener.Host -eq '127.0.0.1') { 'iis' } else { 'tls' }
+    }
+    if ($mode -eq 'tls') { $public = $port }
+    return [pscustomobject]@{
+        Mode       = $mode
+        Port       = if ($null -ne $port) { [int]$port } else { $null }
+        PublicPort = if ($null -ne $public) { [int]$public } else { $null }
+    }
 }
 
 # Points `current` at another installed release and renders the service for it, on the
-# same port with the same certificate. The service must be stopped.
-function Switch-EngineRelease($Files, [string]$Version, [int]$Port) {
+# same port with the same certificate. The service must be stopped. In mode 'iis' the
+# service is rendered by `RenderScript` (a release that knows [iis]; the target may be
+# older) and the IIS site's web.config gets the same port.
+function Switch-EngineRelease($Files, [string]$Version, [int]$Port, [string]$Mode = 'tls', [string]$RenderScript = '') {
     $release = Join-Path $Files.Releases $Version
     $python = Join-Path $release 'venv\Scripts\python.exe'
     if (-not (Test-Path -LiteralPath $python)) { throw "Release $Version is not installed (no $python)." }
     Set-CurrentRelease $Files.Root $release
+    if ($Mode -eq 'iis') {
+        if (-not $RenderScript -or -not (Test-Path -LiteralPath $RenderScript)) {
+            throw 'No release that knows the IIS mode is installed to render the service.'
+        }
+        Invoke-Native 'Rendering the service XML' $python @(
+            '-I', $RenderScript, '--host-config', $Files.HostToml, '--out', $Files.ServiceDir, '--port', "$Port", '--mode', 'iis')
+        Install-IisFiles $Files.Root $python $RenderScript $Files.HostToml $Port
+        return
+    }
+    if (Test-IisInstalled) { Stop-OurSite }
     Invoke-Native 'Rendering the service XML' $python @(
         '-I', (Join-Path $release 'deploy\render_service.py'), '--host-config', $Files.HostToml,
         '--out', $Files.ServiceDir, '--port', "$Port")
@@ -1167,3 +1247,5 @@ function Switch-EngineRelease($Files, [string]$Version, [int]$Port) {
 function Join-ProcessArguments([string[]]$Arguments) {
     return (@($Arguments | ForEach-Object { '"' + ($_ -replace '"', '\"') + '"' }) -join ' ')
 }
+
+. (Join-Path $PSScriptRoot 'AiEngine.Iis.ps1')

@@ -36,8 +36,25 @@ account_password = "__REPLACE_ME__"
 # names = ["ai-engine.corp.example.com"]
 # ips = ["10.0.0.15"]
 
+# IIS mode (recommended on a server with IIS, URL Rewrite and ARR): uncomment [iis] and the
+# lines under it. The engine then listens on 127.0.0.1 only and its OWN IIS site 'AI-Engine'
+# serves https://<host_name>:<public port>/api/ with its OWN Let's Encrypt certificate (its
+# own win-acme in <root>\tools\win-acme, renewed by its own task). [tls] is not used then.
+# Without [iis] the engine serves HTTPS itself with a self-signed certificate.
+# [iis]
+# The name the Backend calls; the certificate is for it. It must resolve to this host.
+# host_name = "ai-engine.5.9.241.170.sslip.io"
+# The IPv4 address of the https binding ("*" for every unassigned address).
+# ip = "5.9.241.170"
+# "acme" (default): own Let's Encrypt certificate. "self-signed": make_cert.py's certificate
+# in IIS (CI, or a host Let's Encrypt cannot reach over port 80); give the Backend its .cer.
+# certificate = "acme"
+# The site logs every request to <root>\logs\iis; files older than this are deleted (1-3650).
+# log_retention_days = 30
+
 [firewall]
-# Who may reach the engine's port: the Backend's addresses or networks. Required.
+# Who may reach the engine's port (the public port in IIS mode): the Backend's addresses or
+# networks. Required.
 # "Any" opens it to every address and must then be the only entry.
 allow = ["__REPLACE_ME__"]
 

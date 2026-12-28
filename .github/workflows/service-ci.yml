@@ -604,11 +604,139 @@ jobs:
           Write-Host 'smoke test passed'
           exit 0
 
+      - name: "IIS smoke test: own site, self-signed certificate in IIS, loopback engine, uninstall"
+        # IIS mode end to end, with certificate = "self-signed" (Let's Encrypt cannot reach a
+        # runner). IIS, URL Rewrite and ARR are installed here from Microsoft's downloads.
+        shell: powershell
+        run: |
+          Set-StrictMode -Version Latest
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $scripts = (Resolve-Path service/deploy/windows/scripts).Path
+          $zip1 = @(Get-ChildItem dist -Filter *.zip)[0].FullName
+          $zip2 = @(Get-ChildItem dist2 -Filter *.zip)[0].FullName
+          $root = 'C:\ai-engine-iis'
+          $hostToml = Join-Path $root 'services\host.toml'
+          $summaryFile = Join-Path $root 'services\deploy-summary.json'
+
+          function Invoke-Kit([string]$Script, [string[]]$Arguments, [int]$Expected = 0) {
+            Write-Host "---- $Script $($Arguments -join ' ')"
+            & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $scripts $Script) @Arguments | Out-Host
+            if ($LASTEXITCODE -ne $Expected) { throw "$Script exited $LASTEXITCODE, expected $Expected" }
+          }
+          function Get-Summary { return (Get-Content -Raw -LiteralPath $summaryFile | ConvertFrom-Json) }
+          function Get-Sites {
+            Import-Module WebAdministration
+            return @(Get-ChildItem IIS:\Sites | ForEach-Object {
+              "$($_.Name)|$($_.id)|$(@($_.Bindings.Collection | ForEach-Object { "$($_.protocol) $($_.bindingInformation)" }) -join ';')|$($_.physicalPath)"
+            })
+          }
+
+          Write-Host '== 1. IIS, URL Rewrite 2.1 and ARR 3.0'
+          Install-WindowsFeature -Name Web-Server -IncludeManagementTools | Out-Host
+          $downloads = @(
+            'https://download.microsoft.com/download/1/2/8/128E2E22-C1B9-44A4-BE2A-5859ED1D4592/rewrite_amd64_en-US.msi',
+            'https://download.microsoft.com/download/E/9/8/E9849D6A-020E-47E4-9FD0-A023E99B54EB/requestRouter_amd64.msi')
+          foreach ($url in $downloads) {
+            $msi = Join-Path $env:RUNNER_TEMP ([IO.Path]::GetFileName($url))
+            Invoke-WebRequest -Uri $url -OutFile $msi -UseBasicParsing
+            $process = Start-Process -FilePath msiexec.exe -ArgumentList "/i `"$msi`" /qn /norestart" -Wait -PassThru
+            if ($process.ExitCode -ne 0 -and $process.ExitCode -ne 3010) { throw "$msi failed: $($process.ExitCode)" }
+          }
+          $before = Get-Sites
+          Write-Host "Sites before: $($before -join ' / ')"
+
+          Write-Host '== 2. account, -Prepare and a host.toml with [iis]'
+          $password = 'Aa1!' + [guid]::NewGuid().ToString('N')
+          $inbound = [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')
+          $outbound = [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')
+          foreach ($secret in @($password, $inbound, $outbound)) { Write-Host "::add-mask::$secret" }
+          New-LocalUser -Name 'svc-ai-iis' -Password (ConvertTo-SecureString $password -AsPlainText -Force) `
+            -PasswordNeverExpires -AccountNeverExpires | Out-Null
+          Invoke-Kit 'Deploy-AiEngine.ps1' @('-Prepare', '-Root', $root)
+          $toml = @"
+          root = '$root'
+          workers = 2
+          max_queued = 10
+          service_account = '.\svc-ai-iis'
+          account_password = "$password"
+
+          [iis]
+          host_name = "localhost"
+          ip = "*"
+          certificate = "self-signed"
+          log_retention_days = 30
+
+          [firewall]
+          allow = ["127.0.0.1"]
+
+          [env]
+          ENVIRONMENT = "production"
+          BACKEND_BASE_URL = "https://backend.example.com"
+          SOURCE_URL_ALLOWED_HOSTS = "storage.example.com"
+          OCR_ENGINE = "auto"
+          TTS_ENGINE = "synthetic"
+          PROVIDER_CALL_BUDGETS = "gemini=10/86400"
+
+          [secrets]
+          BACKEND_TO_AI_SECRET = "$inbound"
+          AI_TO_BACKEND_SECRET = "$outbound"
+          GEMINI_API_KEY = "ci-not-a-real-key"
+          "@
+          [IO.File]::WriteAllText($hostToml, $toml, (New-Object Text.UTF8Encoding($false)))
+
+          Write-Host '== 3. deploy: own site and pool, loopback engine, signed probe through IIS'
+          Invoke-Kit 'Deploy-AiEngine.ps1' @('-Zip', $zip1, '-HostConfig', $hostToml)
+          $first = Get-Summary
+          $first | Format-List | Out-Host
+          if ($first.mode -ne 'iis') { throw "mode is $($first.mode)" }
+          if ([int]$first.internal_port -lt 9548 -or [int]$first.internal_port -gt 9598) { throw "internal port $($first.internal_port)" }
+          if (-not $first.certificate_thumbprint) { throw 'no certificate thumbprint' }
+          $listen = @(Get-NetTCPConnection -State Listen -LocalPort ([int]$first.internal_port) -ErrorAction SilentlyContinue)
+          if (@($listen | Where-Object { $_.LocalAddress -ne '127.0.0.1' }).Count -ne 0) { throw 'the engine listens beyond loopback' }
+          Import-Module WebAdministration
+          $site = Get-Item 'IIS:\Sites\AI-Engine'
+          if ($site.applicationPool -ne 'AI-Engine') { throw "app pool $($site.applicationPool)" }
+          if ($site.logFile.directory -ne (Join-Path $root 'logs\iis')) { throw "log folder $($site.logFile.directory)" }
+          $pool = Get-Item 'IIS:\AppPools\AI-Engine'
+          if ($pool.managedRuntimeVersion -ne '' -or $pool.startMode -ne 'AlwaysRunning') { throw 'app pool settings' }
+          $python = Join-Path $root 'current\venv\Scripts\python.exe'
+          $cert = Join-Path $root 'services\tls\cert.pem'
+          $page = & $python -I -c "import ssl,sys,urllib.request; c=ssl.create_default_context(cafile=sys.argv[1]); print(urllib.request.urlopen(sys.argv[2], context=c, timeout=20).read().decode()[:200])" $cert "https://localhost:$($first.public_port)/"
+          if ($LASTEXITCODE -ne 0 -or "$page" -notmatch '<') { throw "the console page did not load: $page" }
+          $rule = @(Get-NetFirewallRule -Group 'AI Engine')
+          if ($rule.Count -ne 1 -or [string]($rule[0] | Get-NetFirewallPortFilter).LocalPort -ne [string]$first.public_port) { throw 'firewall rule' }
+          Invoke-Kit 'Get-AiEngineStatus.ps1' @('-Root', $root)
+          $others = @(Get-Sites | Where-Object { -not $_.StartsWith('AI-Engine|') })
+          if (($others -join ' / ') -ne ($before -join ' / ')) { throw "another site changed: $($others -join ' / ')" }
+
+          Write-Host '== 4. redeploy a second build: everything adopted, nothing moved'
+          Invoke-Kit 'Deploy-AiEngine.ps1' @('-Zip', $zip2, '-HostConfig', $hostToml)
+          $second = Get-Summary
+          foreach ($key in @('public_port', 'internal_port', 'certificate_thumbprint', 'iis_site_id')) {
+            if ([string]$second.$key -ne [string]$first.$key) { throw "$key changed: $($first.$key) -> $($second.$key)" }
+          }
+
+          Write-Host '== 5. roll back to the first release'
+          Invoke-Kit 'Deploy-AiEngine.ps1' @('-Rollback', '-Root', $root)
+          Invoke-Kit 'Get-AiEngineStatus.ps1' @('-Root', $root)
+
+          Write-Host '== 6. uninstall: our site, pool, certificate and folder gone; the rest untouched'
+          $thumbprint = [string]$first.certificate_thumbprint
+          Invoke-Kit 'Uninstall-AiEngine.ps1' @('-Root', $root)
+          if (Test-Path 'IIS:\Sites\AI-Engine') { throw 'the site is still there' }
+          if (Test-Path 'IIS:\AppPools\AI-Engine') { throw 'the app pool is still there' }
+          if (Test-Path "Cert:\LocalMachine\WebHosting\$thumbprint") { throw 'the certificate is still there' }
+          if (Test-Path -LiteralPath $root) { throw "$root is still there" }
+          if (((Get-Sites) -join ' / ') -ne ($before -join ' / ')) { throw 'another site changed' }
+          Write-Host 'IIS smoke test passed'
+          exit 0
+
       - name: Engine logs (smoke test failed)
         if: failure()
         shell: powershell
         run: |
-          foreach ($log in @(Get-ChildItem 'C:\ai-engine-smoke\logs\ai-engine' -ErrorAction SilentlyContinue)) {
+          foreach ($log in @(Get-ChildItem 'C:\ai-engine-smoke\logs\ai-engine', 'C:\ai-engine-iis\logs\ai-engine' -ErrorAction SilentlyContinue)) {
             Write-Host "==== $($log.Name)"
             Get-Content -LiteralPath $log.FullName -Tail 200 | Out-Host
           }

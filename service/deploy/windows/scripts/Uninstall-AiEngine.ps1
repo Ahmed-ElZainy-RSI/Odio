@@ -8,6 +8,12 @@ group 'AI Engine', the scheduled task AiEngine-Status and the Event Log source A
 then deletes the install folder unless -KeepData. It touches nothing else: no other port,
 certificate, binding or firewall rule.
 
+IIS mode: it also removes the IIS site and app pool 'AI-Engine' (only if the site serves
+<root>\iis), win-acme's 'ai-engine-acme renew (...)' task and our certificate (for our host
+name alone, or our self-signed one, and used by no other site). <root>\iis, <root>\tools
+(our win-acme) and <root>\logs\iis go with the install folder. Every other site, task,
+certificate and win-acme stays.
+
 .EXAMPLE
 .\Uninstall-AiEngine.ps1 -Root D:\ai-engine
 #>
@@ -49,6 +55,13 @@ try {
     Remove-EngineFirewall
     Write-Step 'Status task and Event Log source'
     Unregister-StatusMonitoring
+
+    $summary = Read-JsonFile $files.Summary
+    $hostName = [string](Get-JsonValue $summary 'iis_host_name')
+    if ($hostName -or (Test-OurSiteExists)) {
+        Write-Step "IIS site $IisSiteName, its app pool, renewal task and certificate"
+        Remove-IisFront $installRoot $hostName
+    }
 
     if ($KeepData) { Write-Step "Kept $installRoot (-KeepData)" }
     elseif (Test-PathExists $installRoot) {
