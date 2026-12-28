@@ -25,7 +25,7 @@ from ai_engine.config.settings import Settings
 from ai_engine.domain.evidence import Evidence
 from ai_engine.domain.usage import UsageRecord
 from ai_engine.observability.metrics import Metrics
-from ai_engine.stateless_runtime import DrainReport, StatelessEngine
+from ai_engine.stateless_runtime import DrainReport, StatelessEngine, wipe_working_dirs
 from tests.e2e.test_job_a_end_to_end import BACKEND, make_settings
 from tests.e2e.test_job_b_end_to_end import ARABIC_TEXT, perfect_transcriber
 from tests.e2e.v2_fakes import FakeBackend, Ocr, headers
@@ -410,6 +410,64 @@ async def test_cancelling_the_run_twice_does_not_cut_the_drain_short(tmp_path: P
     sent = reports(backend)
     assert [s for s, _ in sent[running]] == ["completed"]
     assert [(s, restarting(r)) for s, r in sent[queued]] == [("failed", True)]
+
+
+async def read_history(api: httpx.AsyncClient, job_id: str) -> httpx.Response:
+    path = f"/api/jobs/{job_id}/history"
+    return await api.get(
+        path + "?after=0&limit=5", headers=headers(b"in", "GET", path + "?after=0&limit=5", b"")
+    )
+
+
+async def test_restart_forgets_jobs_and_history_says_404(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    backend = FakeBackend()
+    ocr = BlockedOcr()
+
+    async def crash(server, serving_, workers, worker_tasks, delivery, delivering, housekeeping):
+        """Die where the drain would start: nothing is finished, failed or sent."""
+        delivering.cancel()  # first, so nothing the dying workers store is ever sent
+        await asyncio.wait([delivering])
+        for loop in workers:
+            loop.request_stop()  # a job runner survives a cancel, so end its loop too
+        for task in [*worker_tasks, housekeeping]:
+            task.cancel()
+        await asyncio.wait([*worker_tasks, housekeeping])
+        server.should_exit = True
+        await serving_
+
+    try:
+        with pytest.raises(asyncio.CancelledError):
+            async with serving(tmp_path, backend, ocr, stateless_workers=1) as (a, api, task):
+                monkeypatch.setattr(a, "_drain", crash)
+                job_id = await post_page(api)
+                await until(lambda: ocr.calls)
+                assert (await read_history(api, job_id)).status_code == 200
+                task.cancel()
+                await asyncio.wait([task], timeout=10)
+    finally:
+        ocr.release.set()
+    assert a.drain_report is None and not backend.patches
+    scratch = a.settings.scratch_dir
+    assert (scratch / job_id).exists()
+
+    assert wipe_working_dirs(scratch) > 0
+    assert not list(scratch.iterdir())
+
+    async with serving(tmp_path, backend, stateless_workers=1) as (b, api, _):
+        assert b.settings.scratch_dir == scratch
+        assert (await read_history(api, job_id)).status_code == 404
+        accepted = await submit(api, job_id)
+        assert accepted.status_code == 202 and not accepted.json()["duplicate"]
+        events = (await read_history(api, job_id)).json()["events"]
+        # Numbered from 1 again: this request's authentication, then its acceptance.
+        assert [(e["id"], e["stage"], e["code"]) for e in events[:2]] == [
+            (1, "authenticate", None),
+            (2, "enqueue", "JOB_ACCEPTED"),
+        ]
+        await until(lambda: backend.patches)
+    assert [patch[:2] for patch in backend.patches] == [(job_id, "completed")]
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows console control events")

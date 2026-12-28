@@ -1,13 +1,15 @@
-"""Exercise the real API, SQLite ledger, worker and outbox against a V2 HTTP fake."""
+"""Exercise the real API, job store, worker and outbox against a V2 HTTP fake."""
 
 import json
 import time
+from contextlib import nullcontext
 from uuid import uuid4
 
 import httpx
 import pytest
 
 from ai_engine.adapters.ai.tts import SyntheticTts
+from ai_engine.adapters.persistence.memory import InMemoryJobStore
 from ai_engine.adapters.persistence.sql import SqliteJobStore
 from ai_engine.api.app import create_app
 from ai_engine.config.settings import Settings
@@ -20,7 +22,8 @@ from tests.e2e.v2_fakes import FakeBackend, Ocr, headers
 
 @pytest.mark.parametrize("case", ["text", "empty", "audio", "invalid"])
 @pytest.mark.parametrize("extensions", [False, True])
-async def test_v2(tmp_path, case, extensions):
+@pytest.mark.parametrize("store_kind", ["sqlite", "memory"])
+async def test_v2(tmp_path, case, extensions, store_kind):
     config = make_settings(tmp_path).model_dump()
     config.update(
         backend_contract_v2=True,
@@ -32,8 +35,11 @@ async def test_v2(tmp_path, case, extensions):
     )
     settings = Settings(**config)
     assert settings.backend_v2_upload_renewal
-    store = SqliteJobStore(settings.job_store_path, callback_backoff_base=0)
-    await store.connect()
+    if store_kind == "memory":
+        store = InMemoryJobStore(callback_backoff_base=0)
+    else:
+        store = SqliteJobStore(settings.job_store_path, callback_backoff_base=0)
+        await store.connect()
     app = create_app(settings=settings, store=store)
     job_id = uuid4()
     audio = case == "audio"
@@ -171,9 +177,13 @@ async def test_v2(tmp_path, case, extensions):
         assert reports == [{"artifacts": [{"fileId": "text", "artifactType": "Text"}]}] * 3
     assert not (settings.scratch_dir / "pending-v2" / str(job_id)).exists()
     assert not (settings.scratch_dir / str(job_id)).exists()
-    await store.close()
-    # A new API process can read the same timeline without the worker's in-memory state.
-    async with SqliteJobStore(settings.job_store_path) as reopened:
+    if store_kind == "sqlite":
+        await store.close()
+    # On SQLite a new API process reads the same timeline without the worker's state. The
+    # stateless role has one process, so its history is read from the store that wrote it.
+    async with (
+        nullcontext(store) if store_kind == "memory" else SqliteJobStore(settings.job_store_path)
+    ) as reopened:
         events = await read_history(settings, reopened, job_id)
         inspections = [e["imageQuality"] for e in events if e["stage"] == "image_quality"]
         if case in ("text", "empty"):
@@ -344,7 +354,6 @@ async def test_audio_completion_replay_and_missing_artifacts(tmp_path):
 
 
 async def test_v2_route_and_persistence_diagnostics(tmp_path):
-    from ai_engine.adapters.persistence.memory import InMemoryJobStore
     from ai_engine.api.deps import get_accept_job
 
     class Unavailable(InMemoryJobStore):

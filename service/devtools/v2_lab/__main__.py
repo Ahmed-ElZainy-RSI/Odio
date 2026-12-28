@@ -20,17 +20,18 @@ files = {}
 task = None
 
 
-async def suite(case):
+async def suite(case, store="sqlite"):
     results.clear()
     files.clear()
     for name in CASES if case == "ALL" else [case]:
         report = {}
         results[name] = report
         try:
-            files[name] = await run(name, report, network=True)
+            files[name] = await run(name, report, network=True, store=store)
         except Exception as exc:
             report.update(error=f"{type(exc).__name__}: {exc}", passed=False)
-        print(name, "PASS" if report["passed"] else report["error"], flush=True)
+        outcome = report.get("notApplicable") or report.get("error", "PASS")
+        print(name, outcome, flush=True)
 
 
 @app.get("/")
@@ -45,7 +46,7 @@ async def start(case: str, request: Request):
         raise HTTPException(400)
     if task and not task.done():
         raise HTTPException(409)
-    task = asyncio.create_task(suite(case))
+    task = asyncio.create_task(suite(case, getattr(request.app.state, "store", "sqlite")))
     return Response(status_code=202)
 
 
@@ -83,13 +84,21 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", choices=["ALL", *CASES], nargs="?", const="ALL")
     parser.add_argument("--report", type=Path)
+    parser.add_argument(
+        "--store",
+        choices=["sqlite", "memory"],
+        default="sqlite",
+        help="memory runs each case on the stateless engine",
+    )
     parser.add_argument("--port", type=int, default=9110)
     args = parser.parse_args()
     if args.check:
-        asyncio.run(suite(args.check))
+        asyncio.run(suite(args.check, args.store))
         if args.report:
             args.report.write_text(
                 json.dumps(results, indent=2, ensure_ascii=False), encoding="utf-8"
             )
-        raise SystemExit(int(any(not r["passed"] for r in results.values())))
+        # None is a case that does not apply to this store.
+        raise SystemExit(int(any(r["passed"] is False for r in results.values())))
+    app.state.store = args.store
     uvicorn.run(app, host="127.0.0.1", port=args.port, access_log=False)

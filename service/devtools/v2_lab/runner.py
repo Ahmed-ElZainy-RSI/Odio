@@ -6,7 +6,7 @@ import tempfile
 import time
 from contextlib import asynccontextmanager, nullcontext
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
 import uvicorn
@@ -18,6 +18,7 @@ from ai_engine.api.app import create_app
 from ai_engine.artifacts.tokenizer import tokenize
 from ai_engine.config.settings import Settings
 from ai_engine.observability.metrics import Metrics
+from ai_engine.stateless_runtime import DrainReport, StatelessEngine
 from ai_engine.worker import build_worker
 
 from .backend import TEXT, Backend, check, sign
@@ -57,8 +58,56 @@ async def endpoint(app, network):
             await task
 
 
-async def run(case, report, network=False):
+async def until(condition, seconds=30, *, task=None):
+    """Poll until ``condition`` answers truthily. False if it has not within ``seconds``."""
+    deadline = time.monotonic() + seconds
+    while not await condition():
+        if task and task.done():
+            task.result()
+            raise RuntimeError("Engine stopped")
+        if time.monotonic() > deadline:
+            return False
+        await asyncio.sleep(0.01)
+    return True
+
+
+@asynccontextmanager
+async def stateless_engine(cfg, client, fakes):
+    """The stateless role as production runs it, on a loopback port. Drained on the way out."""
+    engine = StatelessEngine(cfg, http_client=client, metrics=Metrics(), **fakes)
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        sock.listen()  # a request sent before the server is up then waits, not refused
+        task = asyncio.create_task(engine.run(sockets=[sock]))
+        try:
+            yield engine, task, f"http://127.0.0.1:{sock.getsockname()[1]}"
+        finally:
+            engine.stop()
+            await task
+
+
+def providers(b):
+    """Offline stand-ins for OCR, TTS and alignment."""
+
+    class Ocr:
+        def extract_page(self, *, page_image, pdf_path, page_number):
+            b.count["ocr"] += 1
+            return tokenize("" if b.case in ("F06", "F07") else TEXT, 1), None
+
+    def transcribe(audio_path):
+        return [dict(text=w, b=i * 350, e=(i + 1) * 350) for i, w in enumerate(TEXT.split())]
+
+    return dict(ocr=Ocr(), tts=SyntheticTts(), transcriber=transcribe)
+
+
+async def run(case, report, network=False, store="sqlite"):
+    """Run one case. ``store="memory"`` runs it on the stateless engine."""
     report.update(case=case, events=[], callbacks=[], jobs=[], passed=False)
+    stateless = store == "memory"
+    if stateless and case == "F12":
+        # It needs a store that outlives the process, which this role does not have.
+        report.update(passed=None, notApplicable="not applicable: stateless")
+        return {}
     b = Backend(case, report)
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
@@ -69,7 +118,14 @@ async def run(case, report, network=False):
                 check(req.url.host == "storage.test", "Unexpected destination")
                 req.url = httpx.URL(origin + req.url.raw_path.decode())
 
+            role = dict(
+                ai_engine_role="stateless",
+                job_store="memory",
+                stateless_drain_seconds=10,
+                stateless_flush_seconds=5,
+            )
             cfg = Local(
+                **(role if stateless else {}),
                 backend_contract_v2=True,
                 backend_v2_diagnostics=True,
                 backend_to_ai_secret=secrets.token_hex(),
@@ -89,34 +145,36 @@ async def run(case, report, network=False):
                 retry_max_attempts=2,
                 ai_engine_log_level="ERROR",
             )
-            async with (
-                SqliteJobStore(cfg.job_store_path) as db,
-                httpx.AsyncClient(
-                    transport=transport, event_hooks={"request": [route]}, trust_env=False
-                ) as client,
-            ):
-                app = create_app(settings=cfg, store=db, metrics=Metrics())
-                async with (
-                    endpoint(app, network) as (url, api_transport),
-                    httpx.AsyncClient(
-                        base_url=url, transport=api_transport, trust_env=False
-                    ) as api,
-                ):
-                    await workflow(b, cfg, api, client)
+            async with httpx.AsyncClient(
+                transport=transport, event_hooks={"request": [route]}, trust_env=False
+            ) as client:
+                if stateless:
+                    async with (
+                        stateless_engine(cfg, client, providers(b)) as (engine, task, url),
+                        httpx.AsyncClient(base_url=url, trust_env=False) as api,
+                    ):
+                        await workflow(b, cfg, api, client, engine, task)
+                    parked = sum(job["state"] == "parked" for job in report["jobs"])
+                    check(
+                        engine.drain_report == DrainReport(0, parked),
+                        f"Unclean stop: {engine.drain_report}",
+                    )
+                else:
+                    async with SqliteJobStore(cfg.job_store_path) as db:
+                        app = create_app(settings=cfg, store=db, metrics=Metrics())
+                        async with (
+                            endpoint(app, network) as (url, api_transport),
+                            httpx.AsyncClient(
+                                base_url=url, transport=api_transport, trust_env=False
+                            ) as api,
+                        ):
+                            await workflow(b, cfg, api, client)
     report.update(passed=True, durationMs=round(1000 * (time.monotonic() - b.start)))
     return b.files
 
 
-async def workflow(b, cfg, api, client):
+async def workflow(b, cfg, api, client, engine=None, task=None):
     case = b.case
-
-    class Ocr:
-        def extract_page(self, *, page_image, pdf_path, page_number):
-            b.count["ocr"] += 1
-            return tokenize("" if case in ("F06", "F07") else TEXT, 1), None
-
-    def transcribe(audio_path):
-        return [dict(text=w, b=i * 350, e=(i + 1) * 350) for i, w in enumerate(TEXT.split())]
 
     def worker(db):
         return build_worker(
@@ -124,10 +182,8 @@ async def workflow(b, cfg, api, client):
             store=db,
             metrics=Metrics(),
             http_client=client,
-            tts=SyntheticTts(),
-            ocr=Ocr(),
-            transcriber=transcribe,
             usage_sink=InMemoryUsageSink(),
+            **providers(b),
         )
 
     async def request(method, path, data=None):
@@ -152,28 +208,12 @@ async def workflow(b, cfg, api, client):
     def connect():
         return SqliteJobStore(cfg.job_store_path, callback_backoff_base=0)
 
-    for audio in (False, True):
-        b.audio = audio
-        b.job = str(uuid4())
-        ref = "text" if audio else "image"
-        payload = dict(
-            jobId=b.job,
-            jobType="PAGE_AUDIO_AND_TEXT_TIMING_GENERATION" if audio else "PAGE_TEXT_EXTRACTION",
-            fileId=ref,
-            sourceDownloadUrl=b.ticket(ref),
-        )
-        await request("POST", "/api/jobs", payload)
+    @asynccontextmanager
+    async def by_hand(item, audio):
+        """Claim, run and deliver one step at a time on SQLite, as separate processes."""
         async with connect() as db:
-            if case == "F02":
-                check(await db.claim_job("lab") is None, "Invalid submission queued")
-                return
-            if case == "F01":
-                check(
-                    (await request("POST", "/api/jobs", payload))["duplicate"], "Not deduplicated"
-                )
             job = await db.claim_job("lab")
             check(str(job.job_id) == b.job and await db.claim_job("lab") is None, "Queue mismatch")
-            item = dict(id=b.job, type=payload["jobType"], state="running")
             b.report["jobs"].append(item)
             w = worker(db)
             if audio and case == "F12":
@@ -189,6 +229,66 @@ async def workflow(b, cfg, api, client):
                 b.log("Pending callback persisted", None)
         async with connect() as db:
             await worker(db).drain_until_quiet()
+            yield db
+
+    @asynccontextmanager
+    async def by_engine(item, audio):
+        """Watch the stateless engine's own loops run and deliver the job."""
+        db, job_id = engine.store, UUID(b.job)
+        b.report["jobs"].append(item)
+
+        async def reports():
+            return [r for r in await db.outbox_records() if r.envelope.job_id == job_id]
+
+        async def retrying():
+            return any(r.attempt and not r.closed and not r.parked for r in await reports())
+
+        async def settled():
+            rows = await reports()
+            return (
+                bool(rows)
+                and all(r.closed or r.parked for r in rows)
+                and (await db.get(job_id)).state.is_terminal
+            )
+
+        async def tidy():
+            if (await reports())[0].parked:
+                return True
+            return not (
+                (cfg.scratch_dir / "pending-v2" / b.job).exists()
+                or (cfg.scratch_dir / b.job / "source.bin").exists()
+            )
+
+        if case == "F13" and not audio:
+            check(await until(retrying, task=task), "Expected pending callback")
+            b.log("Pending callback persisted", None)
+        check(await until(settled, task=task), "The job did not settle")
+        # Files go just after the delivery is recorded. The checks below judge the result.
+        await until(tidy, 5, task=task)
+        yield db
+
+    for audio in (False, True):
+        b.audio = audio
+        b.job = str(uuid4())
+        ref = "text" if audio else "image"
+        payload = dict(
+            jobId=b.job,
+            jobType="PAGE_AUDIO_AND_TEXT_TIMING_GENERATION" if audio else "PAGE_TEXT_EXTRACTION",
+            fileId=ref,
+            sourceDownloadUrl=b.ticket(ref),
+        )
+        await request("POST", "/api/jobs", payload)
+        if case == "F02":
+            if engine:
+                check(await engine.store.retained_jobs() == 0, "Invalid submission queued")
+            else:
+                async with connect() as db:
+                    check(await db.claim_job("lab") is None, "Invalid submission queued")
+            return
+        if case == "F01":
+            check((await request("POST", "/api/jobs", payload))["duplicate"], "Not deduplicated")
+        item = dict(id=b.job, type=payload["jobType"], state="running")
+        async with (by_engine if engine else by_hand)(item, audio) as db:
             row = next(r for r in await db.outbox_records() if str(r.envelope.job_id) == b.job)
             parked = case == "F15" or (audio and case == "F18")
             check(

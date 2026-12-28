@@ -77,13 +77,13 @@ async function render(){
   el('cases').replaceChildren()
   for(const id of keys){
     const result=state.results[id]
-    const btn=add(el('cases'),'button',id+(result.passed?' ✓':result.error?' ×':' …'))
+    const btn=add(el('cases'),'button',id+(result.passed?' ✓':result.error?' ×':result.notApplicable?' –':' …'))
     btn.title=state.cases[id];btn.setAttribute('aria-pressed',id===key)
     if(result.error)btn.className='bad'
     btn.onclick=()=>{selected=id;el('choice').value=id;render()}
   }
   const passed=Object.values(state.results).filter(x=>x.passed).length
-  el('stats').textContent=[passed+'/'+keys.length+' passed',key+' · '+state.cases[key],r.jobs.filter(j=>j.state==='completed').length+'/'+r.jobs.length+' jobs completed',r.error|| (r.passed?r.durationMs+' ms':r.events.at(-1)?.action||'Starting')].join('   /   ')
+  el('stats').textContent=[passed+'/'+keys.length+' passed',key+' · '+state.cases[key],r.jobs.filter(j=>j.state==='completed').length+'/'+r.jobs.length+' jobs completed',r.error||r.notApplicable|| (r.passed?r.durationMs+' ms':r.events.at(-1)?.action||'Starting')].join('   /   ')
   el('timeline').replaceChildren()
   for(const e of r.events){
     const row=add(el('timeline'),'div','');row.className='event'
