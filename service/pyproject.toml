@@ -40,6 +40,7 @@ dev = ["pytest>=8.0", "pytest-asyncio>=0.23", "respx>=0.21", "ruff>=0.5", "pytho
 
 [project.scripts]
 ai-engine-api = "ai_engine.main:run_api"
+ai-engine-direct = "ai_engine.stateless:main"
 ai-engine-worker = "ai_engine.main:run_worker"
 ai-engine-reconciler = "ai_engine.main:run_reconciler"
 
@@ -78,3 +79,6 @@ ignore = [
 # `actual == expected` is the correct order for a pytest assertion, so the rule is wrong
 # here rather than the code.
 "tests/**" = ["SIM300"]
+
+[tool.setuptools.package-data]
+ai_engine = ["stateless.html"]
