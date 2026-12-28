@@ -289,7 +289,7 @@ jobs:
         run: |
           Set-StrictMode -Version Latest
           $ErrorActionPreference = 'Stop'
-          $path = (Resolve-Path service/deploy/windows/scripts/Install-AiEngine.ps1).Path
+          $path = (Resolve-Path service/deploy/windows/scripts/AiEngine.Common.ps1).Path
           $tokens = $null
           $errors = $null
           $ast = [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$errors)
@@ -337,7 +337,7 @@ jobs:
       (github.event_name == 'push' &&
       (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main'))
     runs-on: windows-2022
-    timeout-minutes: 45
+    timeout-minutes: 90
     env:
       WINSW_URL: https://github.com/winsw/winsw/releases/download/v2.12.0/WinSW-x64.exe
       # WinSW publishes no checksum; recorded from the first verified download.
@@ -443,6 +443,14 @@ jobs:
             --python "${interpreter[0]%/}" \
             --models models \
             --out dist
+          # The smoke test below updates to a second build of the same commit.
+          python service/deploy/windows/build_release.py \
+            --version "$version-b" \
+            --wheelhouse wheels \
+            --winsw WinSW-x64.exe \
+            --python "${interpreter[0]%/}" \
+            --models models \
+            --out dist2
 
       - uses: actions/upload-artifact@v4
         with:
@@ -452,3 +460,152 @@ jobs:
           # already a zip
           compression-level: 0
           if-no-files-found: error
+
+      - name: "Smoke test: deploy, redeploy, refuse a changed zip, roll back, uninstall"
+        # The real thing on Windows Server 2022, in Windows PowerShell 5.1, elevated: a local
+        # service account, the engine's own port (9443 is taken first, so another one must be
+        # picked), its own certificate and firewall group. /metrics refused from another
+        # address cannot be shown on one host: tests/e2e/test_stateless_runtime.py
+        # test_ops_paths_answer_loopback_only covers it in windows-test, which this job needs.
+        shell: powershell
+        run: |
+          Set-StrictMode -Version Latest
+          $ErrorActionPreference = 'Stop'
+          $scripts = (Resolve-Path service/deploy/windows/scripts).Path
+          $zip1 = @(Get-ChildItem dist -Filter *.zip)[0].FullName
+          $zip2 = @(Get-ChildItem dist2 -Filter *.zip)[0].FullName
+          $root = 'C:\ai-engine-smoke'
+          $hostToml = Join-Path $root 'services\host.toml'
+          $summaryFile = Join-Path $root 'services\deploy-summary.json'
+          $cert = Join-Path $root 'services\tls\cert.pem'
+
+          function Invoke-Kit([string]$Script, [string[]]$Arguments, [int]$Expected = 0) {
+            Write-Host "---- $Script $($Arguments -join ' ')"
+            & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $scripts $Script) @Arguments | Out-Host
+            if ($LASTEXITCODE -ne $Expected) { throw "$Script exited $LASTEXITCODE, expected $Expected" }
+          }
+          function Get-Summary { return (Get-Content -Raw -LiteralPath $summaryFile | ConvertFrom-Json) }
+          function Assert-Ready([int]$Port) {
+            # /ready over HTTPS, verified with the engine's own certificate.
+            & (Join-Path $root 'current\venv\Scripts\python.exe') -I (Join-Path $root 'current\deploy\status.py') `
+              --url "https://127.0.0.1:$Port" --ca-file $cert --wait-ready 30 | Out-Host
+            if ($LASTEXITCODE -ne 0) { throw "/ready did not answer 200 on port $Port" }
+          }
+          function Assert-Dummy {
+            $owners = @(Get-NetTCPConnection -State Listen -LocalPort 9443 -ErrorAction SilentlyContinue | ForEach-Object { $_.OwningProcess })
+            if ($owners -notcontains $PID) { throw 'the dummy listener on 9443 is gone' }
+          }
+
+          Write-Host '== 1. occupy 9443 first'
+          $dummy = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Any, 9443)
+          $dummy.Start()
+          Assert-Dummy
+
+          Write-Host '== 2. a local service account and a test host.toml'
+          $password = 'Aa1!' + [guid]::NewGuid().ToString('N')
+          $inbound = [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')
+          $outbound = [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')
+          foreach ($secret in @($password, $inbound, $outbound)) { Write-Host "::add-mask::$secret" }
+          New-LocalUser -Name 'svc-ai-engine' -Password (ConvertTo-SecureString $password -AsPlainText -Force) `
+            -PasswordNeverExpires -AccountNeverExpires | Out-Null
+          Invoke-Kit 'Deploy-AiEngine.ps1' @('-Prepare', '-Root', $root)
+          $toml = @"
+          root = '$root'
+          workers = 2
+          max_queued = 10
+          service_account = '.\svc-ai-engine'
+          account_password = "$password"
+
+          [firewall]
+          allow = ["127.0.0.1"]
+
+          [env]
+          ENVIRONMENT = "production"
+          BACKEND_BASE_URL = "https://backend.example.com"
+          SOURCE_URL_ALLOWED_HOSTS = "storage.example.com"
+          OCR_ENGINE = "auto"
+          TTS_ENGINE = "synthetic"
+          PROVIDER_CALL_BUDGETS = "gemini=10/86400"
+
+          [secrets]
+          BACKEND_TO_AI_SECRET = "$inbound"
+          AI_TO_BACKEND_SECRET = "$outbound"
+          GEMINI_API_KEY = "ci-not-a-real-key"
+          "@
+          [IO.File]::WriteAllText($hostToml, $toml, (New-Object Text.UTF8Encoding($false)))
+
+          Write-Host '== 3. deploy: another port than 9443, /ready over HTTPS, the probe passes'
+          Invoke-Kit 'Deploy-AiEngine.ps1' @('-Zip', $zip1, '-HostConfig', $hostToml)
+          $first = Get-Summary
+          $first | Format-List | Out-Host
+          if ([int]$first.port -eq 9443) { throw 'the deploy took 9443, which another listener holds' }
+          if (-not $first.certificate_sha256) { throw 'no certificate fingerprint in the summary' }
+          if (-not (Test-Path -LiteralPath $first.certificate_file)) { throw 'the .cer for the Backend is missing' }
+          Assert-Ready $first.port
+          $rule = @(Get-NetFirewallRule -Group 'AI Engine')
+          if ($rule.Count -ne 1) { throw "expected one rule in the AI Engine group, found $($rule.Count)" }
+          $filter = $rule[0] | Get-NetFirewallPortFilter
+          if ([string]$filter.LocalPort -ne [string]$first.port) { throw "the firewall rule is for $($filter.LocalPort), not $($first.port)" }
+          if (-not (Get-ScheduledTask -TaskName 'AiEngine-Status' -ErrorAction SilentlyContinue)) { throw 'no AiEngine-Status task' }
+          Invoke-Kit 'Get-AiEngineStatus.ps1' @('-Root', $root)
+          Assert-Dummy
+
+          Write-Host '== 4. stop: WinSW''s Ctrl+C reaches the drain'
+          Invoke-Kit 'Stop-AiEngine.ps1' @('-Root', $root)
+          if ((Get-Service ai-engine).Status -ne 'Stopped') { throw 'the service did not stop' }
+          $drained = @(Select-String -Path (Join-Path $root 'logs\ai-engine\*.log') -SimpleMatch 'stateless.drained')
+          if ($drained.Count -eq 0) { throw 'the log has no stateless.drained' }
+
+          Write-Host '== 5. deploy a second build: same port, same certificate'
+          Invoke-Kit 'Deploy-AiEngine.ps1' @('-Zip', $zip2, '-HostConfig', $hostToml)
+          $second = Get-Summary
+          if ($second.version -eq $first.version) { throw 'the second build has the same version' }
+          if ([int]$second.port -ne [int]$first.port) { throw "the port moved from $($first.port) to $($second.port)" }
+          if ($second.certificate_sha256 -ne $first.certificate_sha256) { throw 'the certificate changed' }
+          if ($second.previous_version -ne $first.version) { throw "previous_version is $($second.previous_version)" }
+          Assert-Ready $second.port
+
+          Write-Host '== 6. a changed zip is refused before anything running is touched'
+          $tampered = Join-Path $env:RUNNER_TEMP 'tampered.zip'
+          Copy-Item -LiteralPath $zip2 -Destination $tampered
+          $stream = [IO.File]::Open($tampered, 'Open', 'ReadWrite')
+          try {
+            [void]$stream.Seek([int64]($stream.Length / 2), 'Begin')
+            $byte = $stream.ReadByte()
+            [void]$stream.Seek(-1, 'Current')
+            $stream.WriteByte(($byte -bxor 0xFF))
+          }
+          finally { $stream.Dispose() }
+          $pidBefore = (Get-CimInstance Win32_Service -Filter "Name='ai-engine'").ProcessId
+          Invoke-Kit 'Deploy-AiEngine.ps1' @('-Zip', $tampered, '-HostConfig', $hostToml) 1
+          if ((Get-CimInstance Win32_Service -Filter "Name='ai-engine'").ProcessId -ne $pidBefore) { throw 'the running service was restarted' }
+          if ((Get-Summary).version -ne $second.version) { throw 'the summary changed' }
+          Assert-Ready $second.port
+
+          Write-Host '== 7. roll back to the first release, same port'
+          Invoke-Kit 'Deploy-AiEngine.ps1' @('-Rollback', '-Root', $root)
+          $back = Get-Summary
+          if ($back.version -ne $first.version) { throw "rolled back to $($back.version), not $($first.version)" }
+          $current = (Get-Item -LiteralPath (Join-Path $root 'current')).Target
+          if (-not ([string]@($current)[0]).EndsWith($first.version)) { throw "current points at $current" }
+          Assert-Ready $first.port
+
+          Write-Host '== 8. uninstall: service, firewall group and folder gone; 9443 untouched'
+          Invoke-Kit 'Uninstall-AiEngine.ps1' @('-Root', $root)
+          if (Get-Service ai-engine -ErrorAction SilentlyContinue) { throw 'the service is still there' }
+          if (@(Get-NetFirewallRule -Group 'AI Engine' -ErrorAction SilentlyContinue).Count -ne 0) { throw 'the firewall group is still there' }
+          if (Test-Path -LiteralPath $root) { throw "$root is still there" }
+          if (Get-ScheduledTask -TaskName 'AiEngine-Status' -ErrorAction SilentlyContinue) { throw 'the status task is still there' }
+          Assert-Dummy
+          $dummy.Stop()
+          Write-Host 'smoke test passed'
+          exit 0
+
+      - name: Engine logs (smoke test failed)
+        if: failure()
+        shell: powershell
+        run: |
+          foreach ($log in @(Get-ChildItem 'C:\ai-engine-smoke\logs\ai-engine' -ErrorAction SilentlyContinue)) {
+            Write-Host "==== $($log.Name)"
+            Get-Content -LiteralPath $log.FullName -Tail 200 | Out-Host
+          }

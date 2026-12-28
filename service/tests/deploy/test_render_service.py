@@ -293,12 +293,13 @@ def test_the_example_config_lists_every_key_and_must_be_filled_in(tmp_path):
     path.write_text(example, encoding="utf-8")
     with pytest.raises(ValueError, match="placeholder"):
         rs.load_host_config(path)
-    filled = example
+    filled = example.replace('allow = ["__REPLACE_ME__"]', 'allow = ["10.0.0.0/8"]')
     for number in range(filled.count("__REPLACE_ME__")):
         filled = filled.replace("__REPLACE_ME__", f"filled-{number}", 1)
     path.write_text(filled, encoding="utf-8")
     cfg = rs.load_host_config(path)
     assert env_of(cfg)["OCR_ENGINE"] == "auto"
+    assert cfg.firewall_allow == ("10.0.0.0/8",)
 
 
 def test_paths_json_holds_paths_and_no_secrets(load, root, tmp_path):
@@ -349,7 +350,7 @@ def test_command_line_reports_a_bad_config_in_one_line(tmp_path, root, capsys):
 def test_the_example_config_is_written_into_a_prepared_folder():
     """host.toml holds every secret: the folder is locked before it is written there."""
     header = (KIT_DIR / "host.example.toml").read_text(encoding="utf-8").split("\nroot")[0]
-    assert "Install-AiEngine.ps1 -Prepare -Root D:\\ai-engine" in header
+    assert "Deploy-AiEngine.ps1 -Prepare -Root D:\\ai-engine" in header
     assert "D:\\ai-engine\\services\\host.toml" in header
     assert header.index("-Prepare") < header.index("Copy this file")
     assert "rotate" in header
@@ -383,3 +384,53 @@ def test_command_line_takes_the_port_and_paths_json_names_the_tls_files(tmp_path
     assert paths["tls_cert"] == str(tls / "cert.pem")
     assert paths["tls_key"] == str(tls / "key.pem")
     assert paths["tls_der"] == str(tls / "ai-engine.cer")
+
+
+def write_host(tmp_path: Path, root: Path, extra: str) -> Path:
+    host = tmp_path / "host.toml"
+    host.write_text(toml_text(root) + extra, encoding="utf-8")
+    return host
+
+
+def test_tls_and_firewall_tables_are_described(tmp_path, root, capsys):
+    host = write_host(
+        tmp_path,
+        root,
+        '[tls]\nnames = ["ai.corp.example"]\nips = ["10.0.0.15"]\n'
+        '[firewall]\nallow = ["10.1.2.3", "10.2.0.0/16"]\n',
+    )
+    assert rs.main(["--host-config", str(host), "--describe"]) == 0
+    described = json.loads(capsys.readouterr().out)
+    assert described["tls_names"] == ["ai.corp.example"]
+    assert described["tls_ips"] == ["10.0.0.15"]
+    assert described["firewall_allow"] == ["10.1.2.3", "10.2.0.0/16"]
+
+
+def test_a_missing_firewall_table_is_described_as_none(tmp_path, root, capsys):
+    host = write_host(tmp_path, root, "")
+    assert rs.main(["--host-config", str(host), "--describe"]) == 0
+    described = json.loads(capsys.readouterr().out)
+    assert described["firewall_allow"] is None
+    assert described["tls_names"] == []
+
+
+@pytest.mark.parametrize(
+    ("extra", "message"),
+    [
+        ('[firewall]\nallow = ["Any", "10.0.0.1"]\n', "only entry"),
+        ('[firewall]\nallow = ["any"]\n', "not an address"),
+        ("[firewall]\nallow = []\n", "empty"),
+        ("[firewall]\n", "allow must list"),
+        ('[firewall]\nallow = ["10.0.0.1"]\nopen = true\n', "unknown key"),
+        ('[tls]\nnames = ["bad name"]\n', "DNS name"),
+        ('[tls]\nips = ["10.0.0.300"]\n', "IP address"),
+    ],
+)
+def test_bad_tls_or_firewall_settings_are_refused(tmp_path, root, extra, message):
+    with pytest.raises(ValueError, match=message):
+        rs.load_host_config(write_host(tmp_path, root, extra))
+
+
+def test_any_must_be_written_alone_to_open_the_port_to_everyone(tmp_path, root):
+    cfg = rs.load_host_config(write_host(tmp_path, root, '[firewall]\nallow = ["Any"]\n'))
+    assert cfg.firewall_allow == ("Any",)

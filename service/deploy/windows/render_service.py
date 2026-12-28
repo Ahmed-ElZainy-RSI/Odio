@@ -15,6 +15,7 @@ form ever prints it.
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import json
 import os
 import re
@@ -34,8 +35,22 @@ PLACEHOLDER = "__REPLACE_ME__"
 DEFAULT_PORT = 9443  # ports.py PREFERRED
 
 TOP_KEYS = frozenset(
-    {"root", "workers", "max_queued", "service_account", "account_password", "env", "secrets"}
+    {
+        "root",
+        "workers",
+        "max_queued",
+        "service_account",
+        "account_password",
+        "env",
+        "secrets",
+        "tls",
+        "firewall",
+    }
 )
+# The firewall keyword for every address; it must be written out on its own to be used.
+ANY_ADDRESS = "Any"
+DNS_LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+DNS_NAME = re.compile(rf"(?=.{{1,253}}$){DNS_LABEL}(?:\.{DNS_LABEL})*")
 # Set by this kit (or from a top-level key), so `[env]` and `[secrets]` may not change them.
 OWNED = frozenset(
     {
@@ -75,6 +90,11 @@ class HostConfig:
     account_password: str | None  # None for a gMSA
     env: Mapping[str, str]
     secrets: Mapping[str, str]
+    # [tls]: names and addresses for the certificate; empty names mean the host's own.
+    tls_names: tuple[str, ...] = ()
+    tls_ips: tuple[str, ...] = ()
+    # [firewall] allow: who may reach the port; None when the table is missing.
+    firewall_allow: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -186,6 +206,65 @@ def _table(data: Mapping[str, object], name: str) -> dict[str, str]:
     return values
 
 
+def _strings(table: Mapping[str, object], section: str, key: str) -> tuple[str, ...]:
+    values = table.get(key, [])
+    if not isinstance(values, list) or not all(isinstance(v, str) and v for v in values):
+        raise ValueError(f"[{section}] {key} must be a list of strings")
+    return tuple(values)
+
+
+def _section(data: Mapping[str, object], name: str, keys: frozenset[str]) -> dict[str, object]:
+    table = data.get(name, {})
+    if not isinstance(table, dict):
+        raise ValueError(f"[{name}] must be a table")
+    unknown = sorted(set(table) - keys)
+    if unknown:
+        raise ValueError(f"unknown key in [{name}]: {', '.join(unknown)}")
+    return table
+
+
+def _tls(data: Mapping[str, object]) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    table = _section(data, "tls", frozenset({"names", "ips"}))
+    names = _strings(table, "tls", "names")
+    for name in names:
+        if not DNS_NAME.fullmatch(name):
+            raise ValueError(f"[tls] names: {name!r} is not a DNS name")
+    ips = _strings(table, "tls", "ips")
+    for ip in ips:
+        try:
+            ipaddress.ip_address(ip)
+        except ValueError:
+            raise ValueError(f"[tls] ips: {ip!r} is not an IP address") from None
+    return names, ips
+
+
+def _firewall(data: Mapping[str, object]) -> tuple[str, ...] | None:
+    """`[firewall] allow`: addresses or networks, or exactly `["Any"]`."""
+    if "firewall" not in data:
+        return None
+    table = _section(data, "firewall", frozenset({"allow"}))
+    if "allow" not in table:
+        raise ValueError("[firewall] allow must list who may reach the engine")
+    allow = _strings(table, "firewall", "allow")
+    if not allow:
+        raise ValueError("[firewall] allow is empty: nobody could reach the engine")
+    if PLACEHOLDER in allow:
+        raise ValueError("[firewall] allow still holds the placeholder")
+    if ANY_ADDRESS in allow:
+        if allow != (ANY_ADDRESS,):
+            raise ValueError(f'[firewall] allow: "{ANY_ADDRESS}" must be the only entry')
+        return allow
+    for entry in allow:
+        try:
+            ipaddress.ip_network(entry, strict=False)
+        except ValueError:
+            raise ValueError(
+                f"[firewall] allow: {entry!r} is not an address or network (such as "
+                '10.0.0.0/8), and "Any" must be written alone'
+            ) from None
+    return allow
+
+
 def _refuse_expandable(values: Mapping[str, str]) -> None:
     """WinSW 2.12 expands `%NAME%` in every `<env>` value and cannot escape it."""
     known = {name.upper() for name in (*os.environ, *values, *OWNED)} | WINSW_VARIABLES
@@ -215,6 +294,8 @@ def load_host_config(path: Path) -> HostConfig:
     if not inbound or not outbound or inbound == outbound:
         raise ValueError(f"[secrets] needs distinct {' and '.join(HMAC_SECRETS)}")
     _refuse_expandable({**env, **secrets})
+    tls_names, tls_ips = _tls(data)
+    firewall_allow = _firewall(data)
     return HostConfig(
         root=_root(data.get("root")),
         workers=_bounded(data, "workers", 4, 16),
@@ -223,6 +304,9 @@ def load_host_config(path: Path) -> HostConfig:
         account_password=password,
         env=env,
         secrets=secrets,
+        tls_names=tls_names,
+        tls_ips=tls_ips,
+        firewall_allow=firewall_allow,
     )
 
 
@@ -330,11 +414,19 @@ def write_paths_json(cfg: HostConfig, out_dir: Path) -> None:
     _write(out_dir / "paths.json", text + "\n")
 
 
-def describe(cfg: HostConfig) -> dict[str, str]:
+def describe(cfg: HostConfig) -> dict[str, object]:
     """What the installer needs from `host.toml`, without any secret."""
     domain, user = _account_parts(cfg.service_account)
     paths = {key: str(value) for key, value in asdict(effective_paths(cfg.root)).items()}
-    return {"root": str(cfg.root), "account_domain": domain, "account_user": user, **paths}
+    return {
+        "root": str(cfg.root),
+        "account_domain": domain,
+        "account_user": user,
+        **paths,
+        "tls_names": list(cfg.tls_names),
+        "tls_ips": list(cfg.tls_ips),
+        "firewall_allow": None if cfg.firewall_allow is None else list(cfg.firewall_allow),
+    }
 
 
 def main(argv: Sequence[str] | None = None) -> int:

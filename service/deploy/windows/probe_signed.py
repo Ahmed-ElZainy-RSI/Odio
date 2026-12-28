@@ -1,11 +1,12 @@
 """Check that signed requests reach the engine intact: none of three may get a 401.
 
     python probe_signed.py --base https://host:port --ca-file cert.pem
-        [--secret-env BACKEND_TO_AI_SECRET | --secret-file <path>]
+        [--secret-env BACKEND_TO_AI_SECRET | --secret-file <path> | --host-config <host.toml>]
 
 The secret is the Backend's signing secret (`BACKEND_TO_AI_SECRET`). It is read from the
-environment variable named by `--secret-env` (that variable by default) or from the first
-line of `--secret-file`, never from the command line, and it is never printed. Exits 0 when
+environment variable named by `--secret-env` (that variable by default), from the first
+line of `--secret-file`, or from `[secrets]` in `--host-config`; never from the command
+line, and it is never printed. Exits 0 when
 the probe passes, 1 when a request got a 401 or could not be sent.
 """
 
@@ -16,6 +17,7 @@ import os
 import ssl
 import sys
 import time
+import tomllib
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -92,6 +94,15 @@ def passed(results: Sequence[ProbeResult]) -> bool:
 
 
 def _secret(args: argparse.Namespace) -> str:
+    if args.host_config is not None:
+        # utf-8-sig: Notepad on Windows Server 2019 writes a byte-order mark
+        data = tomllib.loads(args.host_config.read_text(encoding="utf-8-sig"))
+        table = data.get("secrets", {})
+        value = table.get(DEFAULT_SECRET_ENV, "") if isinstance(table, dict) else ""
+        secret = value.strip() if isinstance(value, str) else ""
+        if not secret:
+            raise ValueError(f"no {DEFAULT_SECRET_ENV} in [secrets] of {args.host_config}")
+        return secret
     if args.secret_file is not None:
         lines = args.secret_file.read_text(encoding="utf-8-sig").splitlines()
         secret = lines[0].strip() if lines else ""
@@ -110,6 +121,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--secret-env", default=DEFAULT_SECRET_ENV, help="variable holding it")
     source.add_argument("--secret-file", type=Path, help="file holding it on its first line")
+    source.add_argument("--host-config", type=Path, help="host.toml holding it in [secrets]")
     args = parser.parse_args(argv)
     try:
         secret = _secret(args)

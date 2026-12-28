@@ -1,11 +1,11 @@
 # Site settings for the AI engine on Windows Server.
 #
 # It holds secrets, so write it only into a folder that is already locked:
-#   1. scripts\Install-AiEngine.ps1 -Prepare -Root D:\ai-engine
+#   1. scripts\Deploy-AiEngine.ps1 -Prepare -Root D:\ai-engine
 #      (creates D:\ai-engine\services, readable by Administrators and SYSTEM only)
 #   2. Copy this file to D:\ai-engine\services\host.toml and fill it in there.
-#   3. scripts\Install-AiEngine.ps1 -Zip <release zip> -HostConfig D:\ai-engine\services\host.toml
-# The installer refuses a host.toml that anyone but Administrators, SYSTEM, the service
+#   3. scripts\Deploy-AiEngine.ps1 -Zip <release zip> -HostConfig D:\ai-engine\services\host.toml
+# The deploy script refuses a host.toml that anyone but Administrators, SYSTEM, the service
 # account or you can read; if that happened, rotate every secret in it. After installation
 # only Administrators, SYSTEM and the service account can read it. Never commit a filled-in
 # copy.
@@ -28,6 +28,18 @@ max_queued = 100
 service_account = '.\svc-ai-engine'
 # The local user's password. Delete this line for a gMSA.
 account_password = "__REPLACE_ME__"
+
+[tls]
+# The names the Backend uses to reach this host; the certificate is made for them (plus
+# localhost and 127.0.0.1, for the checks on this host). Leave names out to use this
+# host's own name and its fully qualified DNS name.
+# names = ["ai-engine.corp.example.com"]
+# ips = ["10.0.0.15"]
+
+[firewall]
+# Who may reach the engine's port: the Backend's addresses or networks. Required.
+# "Any" opens it to every address and must then be the only entry.
+allow = ["__REPLACE_ME__"]
 
 [env]
 # `production` refuses to start with unsafe settings.

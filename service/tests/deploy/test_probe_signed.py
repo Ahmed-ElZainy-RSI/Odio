@@ -94,6 +94,27 @@ def test_command_line_reads_the_secret_from_a_file(tmp_path: Path, monkeypatch, 
     assert SECRET not in capsys.readouterr().out
 
 
+def test_command_line_reads_the_secret_from_the_host_config(tmp_path: Path, monkeypatch, capsys):
+    engine = Engine(SECRET)
+    real_client = httpx.Client
+    monkeypatch.setattr(
+        probe_signed.httpx,
+        "Client",
+        lambda **kw: real_client(
+            transport=httpx.MockTransport(engine), **{k: v for k, v in kw.items() if k != "verify"}
+        ),
+    )
+    monkeypatch.delenv("BACKEND_TO_AI_SECRET", raising=False)
+    host = tmp_path / "host.toml"
+    host.write_text(f'root = "x"\n[secrets]\nBACKEND_TO_AI_SECRET = "{SECRET}"\n', encoding="utf-8")
+    assert probe_signed.main(["--base", "https://e.test", "--host-config", str(host)]) == 0
+    out = capsys.readouterr()
+    assert SECRET not in out.out + out.err
+    host.write_text("[secrets]\n", encoding="utf-8")
+    assert probe_signed.main(["--base", "https://e.test", "--host-config", str(host)]) == 1
+    assert "BACKEND_TO_AI_SECRET" in capsys.readouterr().err
+
+
 def test_command_line_refuses_a_missing_secret(monkeypatch, capsys):
     monkeypatch.delenv("BACKEND_TO_AI_SECRET", raising=False)
     assert probe_signed.main(["--base", "https://e.test"]) == 1
