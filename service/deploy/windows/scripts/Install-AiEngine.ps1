@@ -421,10 +421,45 @@ function Test-NoDotEnvInside([string]$Root) {
 # --- ownership and permissions -----------------------------------------------
 
 # Processes running as the service account (they could write into state\ and logs\).
+# Processes whose owner Windows may refuse to tell even an administrator: the kernel's own
+# (PID 0 and 4, and the path-less ones it starts itself, such as Registry and Memory
+# Compression), the protected system processes in System32, and Defender's engine. Matched
+# by PID or by executable path, never by name alone.
+function Test-ProtectedSystemProcess($Process) {
+    if ($Process.ProcessId -eq 0 -or $Process.ProcessId -eq 4) { return $true }
+    $path = [string]$Process.ExecutablePath
+    if ($path -eq '') { return ($Process.ParentProcessId -eq 4) }
+    $system32 = (Join-Path $env:SystemRoot 'System32') + '\'
+    $systemNames = @('smss.exe', 'csrss.exe', 'wininit.exe', 'services.exe', 'lsass.exe', 'lsaiso.exe',
+        'winlogon.exe', 'fontdrvhost.exe', 'dwm.exe', 'svchost.exe', 'sgrmbroker.exe')
+    $folder = [IO.Path]::GetDirectoryName($path) + '\'
+    $name = [IO.Path]::GetFileName($path).ToLowerInvariant()
+    if ($folder -eq $system32 -and $systemNames -contains $name) { return $true }
+    $defender = @(
+        (Join-Path $env:ProgramData 'Microsoft\Windows Defender\Platform') + '\',
+        (Join-Path $env:ProgramFiles 'Windows Defender') + '\')
+    foreach ($prefix in $defender) {
+        if ($path.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) -and
+            @('msmpeng.exe', 'nissrv.exe', 'mpdefendercoreservice.exe') -contains $name) { return $true }
+    }
+    return $false
+}
+
+# Processes that run, or may run, as the service account. Fails closed: a process whose
+# owner cannot be read, that still exists and is not a protected system process, counts.
 function Get-AccountProcesses($AccountSid) {
     foreach ($process in @(Get-CimInstance Win32_Process)) {
-        $owner = Invoke-CimMethod -InputObject $process -MethodName GetOwnerSid -ErrorAction SilentlyContinue
-        if ($null -ne $owner -and $owner.ReturnValue -eq 0 -and $owner.Sid -eq $AccountSid.Value) { $process }
+        if ($process.ProcessId -eq 0 -or $process.ProcessId -eq 4) { continue }
+        $owner = $null
+        try { $owner = Invoke-CimMethod -InputObject $process -MethodName GetOwnerSid }
+        catch { $owner = $null }
+        if ($null -ne $owner -and $owner.ReturnValue -eq 0) {
+            if ($owner.Sid -eq $AccountSid.Value) { $process }
+            continue
+        }
+        $still = Get-CimInstance Win32_Process -Filter "ProcessId=$($process.ProcessId)"
+        if ($null -eq $still -or $still.CreationDate -ne $process.CreationDate) { continue }
+        if (-not (Test-ProtectedSystemProcess $still)) { $still }
     }
 }
 
@@ -442,7 +477,8 @@ function Stop-EngineProcesses($AccountSid) {
         if ($left.Count -eq 0) { return }
         Start-Sleep -Seconds 5
     }
-    throw "Processes still run as the service account (process id $(@($left | ForEach-Object { $_.ProcessId }) -join ', ')). Stop them, then run this again."
+    $listed = @($left | ForEach-Object { "$($_.ProcessId) ($($_.Name) $($_.ExecutablePath))" }) -join ', '
+    throw "These processes run as the service account, or their owner cannot be read: $listed. Stop them, then run this again."
 }
 
 # The install folder is adopted only if this script locked it (-Prepare or an earlier
@@ -600,8 +636,13 @@ function Remove-UntrustedFolders([string[]]$Untrusted, [bool]$Strict) {
 # cannot leave it owned by Administrators for the next run to trust.
 function Lock-Root([string]$Root, [string[]]$Layout, $AccountSid, [string[]]$Untrusted) {
     if (-not (Test-PathExists $Root)) {
-        # Created closed: there is no moment at which other users may add to it.
+        # Created closed: there is no moment at which other users may add to it. If someone
+        # made the folder first, CreateDirectory succeeds anyway: check what we got.
         [void][IO.Directory]::CreateDirectory($Root, (New-FolderSecurity $AccountSid 'ReadAndExecute'))
+        Assert-RealFolder $Root
+        if (-not (Test-Locked $Root) -or @((New-Object IO.DirectoryInfo($Root)).GetFileSystemInfos()).Count -ne 0) {
+            throw "$Root was created by someone else at the same moment (it is not locked, or not empty). Check what it holds, delete it, then run this again."
+        }
         return
     }
     Assert-RealFolder $Root
@@ -620,24 +661,86 @@ function Lock-Root([string]$Root, [string[]]$Layout, $AccountSid, [string[]]$Unt
 
     $failures = @()
     try {
-        if ($null -ne $AccountSid) {
-            foreach ($writable in @((Join-Path $Root 'state'), (Join-Path $Root 'logs\ai-engine'))) {
-                if (-not (Test-PathExists $writable) -or (Test-ReparsePoint $writable)) { continue }
-                Invoke-Native "Removing the service account's access to $writable" 'icacls.exe' @($writable, '/remove:g', "*$($AccountSid.Value)", '/C', '/L', '/Q')
-            }
-        }
+        # No process runs as the service account now (Stop-EngineProcesses), so nothing can
+        # add to state\ or logs\ while this runs. Their files may be hard links to protected
+        # files, so no recursive owner or permission change ever runs over them:
+        Clear-ServiceWritableFolders $Root $AccountSid
         $layoutLinks = @(Remove-StrayLinks $Root $Layout)
         if ($layoutLinks.Count -ne 0) { Assert-RealFolder $layoutLinks[0] }
-        Invoke-Native "Taking ownership of $Root" 'icacls.exe' @($Root, '/setowner', '*S-1-5-32-544', '/T', '/C', '/L', '/Q')
-        Set-FolderAcl $Root $AccountSid 'ReadAndExecute'
-        foreach ($child in @((New-Object IO.DirectoryInfo($Root)).GetFileSystemInfos())) {
-            if (($child.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { continue }
-            Invoke-Native "Resetting the permissions under $($child.FullName)" 'icacls.exe' @($child.FullName, '/reset', '/T', '/C', '/L', '/Q')
+        $codeFolders = @('python', 'releases', 'models', 'services') | ForEach-Object { Join-Path $Root $_ } |
+            Where-Object { (Test-PathExists $_) -and -not (Test-ReparsePoint $_) }
+        $ownOnly = @($Root, (Join-Path $Root 'logs'), (Join-Path $Root 'logs\ai-engine'), (Join-Path $Root 'state')) |
+            Where-Object { (Test-PathExists $_) -and -not (Test-ReparsePoint $_) }
+        foreach ($folder in $ownOnly) {
+            Invoke-Native "Taking ownership of $folder" 'icacls.exe' @($folder, '/setowner', '*S-1-5-32-544', '/C', '/L', '/Q')
         }
+        foreach ($folder in $codeFolders) {
+            Invoke-Native "Taking ownership of $folder" 'icacls.exe' @($folder, '/setowner', '*S-1-5-32-544', '/T', '/C', '/L', '/Q')
+        }
+        Set-FolderAcl $Root $AccountSid 'ReadAndExecute'
+        foreach ($folder in $codeFolders) {
+            Invoke-Native "Resetting the permissions under $folder" 'icacls.exe' @($folder, '/reset', '/T', '/C', '/L', '/Q')
+        }
+        $logs = Join-Path $Root 'logs'
+        if (Test-PathExists $logs) { Invoke-Native "Resetting the permissions of $logs" 'icacls.exe' @($logs, '/reset', '/C', '/L', '/Q') }
     }
     catch { $failures += $_.Exception.Message }
     [void](Remove-UntrustedFolders $remaining $true)
     if ($failures.Count -ne 0) { throw $failures[0] }
+}
+
+# The rule for the folders the service account can write (state\ and logs\ai-engine):
+#   - state\ is emptied (its scratch and tmp folders are wiped at every start anyway) and
+#     recreated by New-Layout; deleting a hard link removes only its name;
+#   - logs\ holds only ai-engine\; logs\ai-engine keeps its files and their permissions
+#     when the folder's own permissions are already this script's. Otherwise it is
+#     emptied, because setting them would propagate to every file in it.
+# Owners and permissions are then set on these folders only, never recursively.
+function Clear-ServiceWritableFolders([string]$Root, $AccountSid) {
+    $state = Join-Path $Root 'state'
+    if ((Test-PathExists $state) -and -not (Test-ReparsePoint $state)) {
+        foreach ($item in @((New-Object IO.DirectoryInfo($state)).GetFileSystemInfos())) { Remove-Folder $item.FullName $true }
+    }
+    $logs = Join-Path $Root 'logs'
+    if ((Test-PathExists $logs) -and -not (Test-ReparsePoint $logs)) {
+        foreach ($item in @((New-Object IO.DirectoryInfo($logs)).GetFileSystemInfos())) {
+            if ($item.Name -ne 'ai-engine') {
+                Write-Warning "Removing $($item.FullName): logs\ holds only ai-engine\."
+                Remove-Folder $item.FullName $true
+            }
+        }
+    }
+    $engineLogs = Join-Path $Root 'logs\ai-engine'
+    if ((Test-PathExists $engineLogs) -and -not (Test-ReparsePoint $engineLogs) -and
+        -not (Test-FolderAclIs $engineLogs $AccountSid 'Modify')) {
+        Write-Warning "$engineLogs did not have this script's permissions: its old log files are removed."
+        Remove-Folder $engineLogs $true
+    }
+}
+
+# True when the folder's owner and permissions are exactly what Set-FolderAcl writes.
+function Test-FolderAclIs([string]$Path, $AccountSid, [string]$AccountRights) {
+    if ($null -eq $AccountSid) { return $false }
+    $acl = Get-Acl -LiteralPath $Path
+    if (-not $acl.GetOwner([Security.Principal.SecurityIdentifier]).Equals($AdministratorsSid)) { return $false }
+    if (-not $acl.AreAccessRulesProtected) { return $false }
+    $rules = @($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]))
+    $want = @{ $AdministratorsSid.Value = 'FullControl'; $SystemSid.Value = 'FullControl'; $AccountSid.Value = $AccountRights }
+    if ($rules.Count -ne $want.Count) { return $false }
+    $both = [Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
+    $sync = [Security.AccessControl.FileSystemRights]::Synchronize
+    foreach ($rule in $rules) {
+        $sid = $rule.IdentityReference.Value
+        if (-not $want.ContainsKey($sid) -or $rule.IsInherited -or
+            $rule.AccessControlType -ne [Security.AccessControl.AccessControlType]::Allow -or
+            $rule.InheritanceFlags -ne $both -or
+            $rule.PropagationFlags -ne [Security.AccessControl.PropagationFlags]::None -or
+            ($rule.FileSystemRights -bor $sync) -ne ([Security.AccessControl.FileSystemRights]$want[$sid] -bor $sync)) {
+            return $false
+        }
+        $want.Remove($sid)
+    }
+    return $true
 }
 
 function New-Layout([string]$Root, $AccountSid, [string[]]$Layout, [string[]]$Versioned) {
@@ -653,10 +756,19 @@ function New-Layout([string]$Root, $AccountSid, [string[]]$Layout, [string[]]$Ve
         if ($layoutLinks.Count -ne 0) { Assert-RealFolder $layoutLinks[0] }
     }
     Set-FolderAcl $Root $AccountSid 'ReadAndExecute'
-    Set-FolderAcl (Join-Path $Root 'services') $AccountSid 'ReadAndExecute'
-    Set-FolderAcl (Join-Path $Root 'services\ai-engine') $AccountSid 'ReadAndExecute'
+    foreach ($code in @('python', 'releases', 'models', 'services', 'services\ai-engine')) {
+        Set-FolderAcl (Join-Path $Root $code) $AccountSid 'ReadAndExecute'
+    }
+    # state\ was emptied by Lock-Root; its scratch and tmp folders are new and empty.
     Set-FolderAcl (Join-Path $Root 'state') $AccountSid 'Modify'
-    Set-FolderAcl (Join-Path $Root 'logs\ai-engine') $AccountSid 'Modify'
+    # Set only when needed: setting it propagates to the log files, which may be hard links.
+    $engineLogs = Join-Path $Root 'logs\ai-engine'
+    if (-not (Test-FolderAclIs $engineLogs $AccountSid 'Modify')) {
+        if (@((New-Object IO.DirectoryInfo($engineLogs)).GetFileSystemInfos()).Count -ne 0) {
+            throw "$engineLogs is not empty and does not have this script's permissions. Run this again."
+        }
+        Set-FolderAcl $engineLogs $AccountSid 'Modify'
+    }
 }
 
 function Install-HostConfig([string]$Source, [string]$Root) {
@@ -692,20 +804,23 @@ function Test-ReusedFolder($Check, [string]$Kind, [string]$Folder) {
 
 # Deletes a folder or file and everything in it. Links inside are removed first, as links,
 # so nothing outside the folder is ever reached; read-only files are made writable.
-function Remove-Folder([string]$Path) {
+# In folders the service account can write (`KeepAttributes`), a file may be a hard link to
+# a protected file elsewhere: deleting removes only its name, but changing its attributes
+# would change that file, so they are left alone there.
+function Remove-Folder([string]$Path, [bool]$KeepAttributes = $false) {
     if (Test-ReparsePoint $Path) {
         Remove-Link $Path
         return
     }
     try {
         if (([IO.File]::GetAttributes($Path) -band [IO.FileAttributes]::Directory) -eq 0) {
-            [IO.File]::SetAttributes($Path, [IO.FileAttributes]::Normal)
+            if (-not $KeepAttributes) { [IO.File]::SetAttributes($Path, [IO.FileAttributes]::Normal) }
             [IO.File]::Delete($Path)
             return
         }
         foreach ($item in @(Get-TreeEntries $Path)) {
             if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { Remove-Link $item.FullName }
-            elseif ($item -isnot [IO.DirectoryInfo] -and ($item.Attributes -band [IO.FileAttributes]::ReadOnly) -ne 0) { $item.Attributes = [IO.FileAttributes]::Normal }
+            elseif (-not $KeepAttributes -and $item -isnot [IO.DirectoryInfo] -and ($item.Attributes -band [IO.FileAttributes]::ReadOnly) -ne 0) { $item.Attributes = [IO.FileAttributes]::Normal }
         }
         [IO.Directory]::Delete($Path, $true)
     }

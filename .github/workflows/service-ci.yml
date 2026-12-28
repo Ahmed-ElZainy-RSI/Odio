@@ -279,6 +279,37 @@ jobs:
           Invoke-Prepare $planted 1
           if (-not (Test-Path -LiteralPath $plantedDll)) { throw 'the refused root was changed' }
           if ((Get-Acl -LiteralPath $planted).AreAccessRulesProtected) { throw 'the refused root was locked' }
+          # The runner's wrapper exits with the last native exit code: the refused -Prepare's 1.
+          exit 0
+
+      - name: Check the installer's service-account process scan (Windows PowerShell 5.1)
+        # It fails closed: a process whose owner cannot be read counts as the account's unless
+        # it is a protected system process. No such process may be left over on Windows Server.
+        shell: powershell
+        run: |
+          Set-StrictMode -Version Latest
+          $ErrorActionPreference = 'Stop'
+          $path = (Resolve-Path service/deploy/windows/scripts/Install-AiEngine.ps1).Path
+          $tokens = $null
+          $errors = $null
+          $ast = [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$errors)
+          foreach ($name in @('Test-ProtectedSystemProcess', 'Get-AccountProcesses')) {
+            $function = $ast.Find({ param($node)
+                $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name }, $true)
+            . ([scriptblock]::Create($function.Extent.Text))
+          }
+          $nobody = New-Object Security.Principal.SecurityIdentifier('S-1-5-21-1-2-3-4242')
+          $found = @(Get-AccountProcesses $nobody)
+          if ($found.Count -ne 0) {
+            $found | Format-Table ProcessId, ParentProcessId, Name, ExecutablePath -AutoSize | Out-String -Width 250 | Write-Host
+            throw "the scan blamed $($found.Count) process(es) on an account that runs nothing"
+          }
+          $me = [Security.Principal.WindowsIdentity]::GetCurrent().User
+          if (@(Get-AccountProcesses $me | Where-Object { $_.ProcessId -eq $PID }).Count -ne 1) {
+            throw 'the scan did not find this shell among the runner account''s processes'
+          }
+          Write-Host 'the process scan blames nobody for system processes and finds its own shell'
+          exit 0
 
       - name: Install (from the locks, never from floors)
         # bash, so that any failing command fails the step (pwsh reports only the last one)

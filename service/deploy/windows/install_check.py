@@ -121,7 +121,12 @@ def find_problems(folder: Path, kind: str, manifest_path: Path) -> list[str]:
                 problems.append(f"changed: {relative}")
         except OSError:
             problems.append(f"unreadable: {relative}")
-    problems += [f"missing: {name}" for name, _ in sorted(by_key.values())]
+    # The installer deletes every __pycache__ before the check, so a listed cache may be gone.
+    problems += [
+        f"missing: {name}"
+        for name, _ in sorted(by_key.values())
+        if "__pycache__" not in PurePosixPath(name).parts[:-1]
+    ]
     return problems
 
 

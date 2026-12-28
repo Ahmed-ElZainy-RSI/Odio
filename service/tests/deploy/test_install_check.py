@@ -247,3 +247,18 @@ def test_the_kit_runs_it_from_the_release(tmp_path):
     from .conftest import KIT_DIR
 
     assert (KIT_DIR / "install_check.py").is_file()
+
+
+def test_listed_bytecode_caches_may_be_missing(tmp_path):
+    """The installer deletes every __pycache__ first; a kit that ships caches still passes."""
+    cache = "python/Lib/__pycache__/os.cpython-311.pyc"
+    manifest = tmp_path / "MANIFEST.json"
+    files = {"python/Lib/os.py": sha(b"os"), cache: sha(b"cache")}
+    manifest.write_text(json.dumps({"version": "1", "files": files}), encoding="utf-8")
+    folder = tmp_path / "py"
+    (folder / "Lib").mkdir(parents=True)
+    (folder / "Lib" / "os.py").write_bytes(b"os")
+    assert problems(folder, "python", manifest) == []
+    (folder / "Lib" / "__pycache__").mkdir()
+    (folder / "Lib" / "__pycache__" / "os.cpython-311.pyc").write_bytes(b"tampered")
+    assert problems(folder, "python", manifest) == ["changed: Lib/__pycache__/os.cpython-311.pyc"]
