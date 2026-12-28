@@ -16,6 +16,7 @@ import tempfile
 import time
 from pathlib import Path
 
+from ai_engine.adapters.files import replace_with_retry
 from ai_engine.observability.logging import get_logger
 
 log = get_logger(__name__)
@@ -52,7 +53,7 @@ class FileProviderCache:
         try:
             with os.fdopen(fd, "wb") as f:
                 f.write(value)
-            os.replace(tmp, path)
+            replace_with_retry(tmp, path)
         except BaseException:
             Path(tmp).unlink(missing_ok=True)
             raise

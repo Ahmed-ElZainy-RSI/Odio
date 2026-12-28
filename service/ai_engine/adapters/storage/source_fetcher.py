@@ -29,6 +29,7 @@ from uuid import uuid4
 
 import httpx
 
+from ai_engine.adapters.files import replace_with_retry
 from ai_engine.adapters.http.retry import (
     RetryExhausted,
     RetryPolicy,
@@ -185,7 +186,7 @@ class PresignedSourceFetcher:
                                 ),
                             )
                         stream.write(chunk)
-                partial.replace(target)
+                replace_with_retry(partial, target)
             finally:
                 partial.unlink(missing_ok=True)
             return response

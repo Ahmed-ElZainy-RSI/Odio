@@ -10,6 +10,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile, mkdtemp
 from uuid import UUID
 
+from ai_engine.adapters.files import rename_with_retry, replace_with_retry
 from ai_engine.domain.enums import ArtifactType
 from ai_engine.domain.errors import UploadFailedError
 from ai_engine.domain.job import ArtifactDescriptor
@@ -22,7 +23,7 @@ def _write(path: Path, data: bytes) -> None:
         f.write(data)
         f.flush()
         os.fsync(f.fileno())
-    os.replace(f.name, path)
+    replace_with_retry(f.name, path)
 
 
 class UploadCheckpoint:
@@ -44,7 +45,7 @@ class UploadCheckpoint:
                 _write(temp / ref, d.payload)
                 manifest[ref] = {"name": d.file_name, "sha256": sha256(d.payload).hexdigest()}
             _write(temp / "manifest.json", json.dumps(manifest).encode())
-            temp.rename(self.directory)
+            rename_with_retry(temp, self.directory)
         finally:
             if temp.exists():
                 shutil.rmtree(temp, ignore_errors=True)
