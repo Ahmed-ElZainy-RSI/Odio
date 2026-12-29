@@ -92,6 +92,7 @@ OWNED = frozenset(
         "HF_HOME",
         "HF_HUB_OFFLINE",
         "LEGACY_REPO_ROOT",
+        "COST_LEDGER_DIR",
     }
 )
 SECRET_SUFFIXES = ("_SECRET", "_KEY", "_TOKEN", "_PASSWORD")
@@ -441,6 +442,9 @@ def _environment(cfg: HostConfig, port: int, mode: str | None = None) -> dict[st
         "HF_HOME": str(paths.models),
         "HF_HUB_OFFLINE": "1",
         "LEGACY_REPO_ROOT": str(cfg.root / "current" / "app"),
+        # The API cost ledger, one file per UTC day. Inside logs\ai-engine, the one log
+        # folder the service account may write; the engine creates it on first start.
+        "COST_LEDGER_DIR": str(paths.logs / "costs"),
         **cfg.env,
         **cfg.secrets,
     }

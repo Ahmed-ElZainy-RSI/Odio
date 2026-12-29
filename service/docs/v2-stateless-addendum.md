@@ -16,6 +16,7 @@ For the Backend team. It lists what changes in your integration when the AI Engi
 | 4 | Watchdog for silent jobs | Check history; resubmit if the job is lost |
 | 5 | Limited duplicate and history window | Never resend a finished jobId |
 | 6 | Planned restarts are announced | Agree a maintenance window |
+| 7 | API cost per job and per day | Optional: read history `cost`, `GET /api/costs`; agree the callback `cost` field |
 
 ## 1. One engine per environment
 
@@ -183,6 +184,101 @@ Example: job `6f26…5ad4` completes on Monday at 10:00. A repeated `POST` at 11
 We announce planned restarts, inside an agreed Windows Update window. The watchdog covers unplanned ones.
 
 Example: "Window: Fridays 02:00 to 04:00 server time." Expect `503`, refused connections or `ENGINE_RESTARTING` failures during it.
+
+## 7. API cost
+
+Additive. Nothing you send or receive today changes unless you agree to the optional callback field.
+
+### History: the `cost` event
+
+When a job finishes, successful or failed, its history gets one more event: stage `cost`, outcome `recorded`. Every history event now has an optional `cost` field; it is `null` except on this event.
+
+```json
+{
+  "id": 9,
+  "at": "2026-12-29T10:15:02.114000Z",
+  "stage": "cost",
+  "outcome": "recorded",
+  "reason": "API cost $0.0030 (2 paid calls, 1 unpriced)",
+  "code": null,
+  "durationMs": 0,
+  "httpStatus": null,
+  "requestId": null,
+  "attempt": null,
+  "causeCode": null,
+  "imageQuality": null,
+  "upstreamHttpStatus": null,
+  "cost": {
+    "usd": 0.003,
+    "calls": 2,
+    "cachedCalls": 0,
+    "unpricedCalls": 1,
+    "byProvider": {
+      "gemini": {
+        "usd": 0.003,
+        "calls": 2,
+        "unpricedCalls": 1,
+        "inputTokens": 2010,
+        "outputTokens": 400,
+        "chars": 0,
+        "audioMs": 0,
+        "pages": 0,
+        "images": 0
+      }
+    }
+  }
+}
+```
+
+`usd` sums the calls we could price. `unpricedCalls` counts the calls whose model is not in our price table: their cost is unknown, not $0. A cache hit costs nothing and is counted in `cachedCalls` only. A job the engine fails without running it (`ENGINE_RESTARTING`, the deadline) has no `cost` event.
+
+### Callback: optional `cost` field
+
+Only when we turn on `CALLBACK_INCLUDE_COST` (default off, after you agree): the `PATCH …/completed` and `PATCH …/failed` bodies carry the same `cost` object at the top level, next to `artifacts` or `reason`.
+
+### `GET /api/costs`
+
+Signed exactly like the other `/api` requests (`X-Timestamp`, `X-Signature` over `GET`, the path with its query, and the empty body).
+
+| Query | Default | Rule |
+|---|---|---|
+| `from` | `to` | `YYYY-MM-DD` (UTC day) |
+| `to` | today (UTC) | `YYYY-MM-DD`, not before `from`; at most 92 days in the range |
+
+`401` when unsigned, `422` (`code: VALIDATION_ERROR`, `stage: validate`) on a bad date or range.
+
+```json
+{
+  "code": "COSTS_READ",
+  "from": "2026-12-28",
+  "to": "2026-12-29",
+  "totalUsd": 4.2183,
+  "unpricedCalls": 3,
+  "limitUsdPerDay": 50.0,
+  "spentTodayUsd": 1.0402,
+  "days": [
+    {
+      "date": "2026-12-28",
+      "usd": 3.1781,
+      "calls": 2140,
+      "unpricedCalls": 3,
+      "byProvider": {"gemini": {"usd": 3.1781, "calls": 2140, "unpricedCalls": 3}},
+      "byJobType": {
+        "PAGES_IMG_AND_TEXT_EXTRACTION": {"usd": 1.2, "calls": 1500, "unpricedCalls": 3},
+        "PAGE_AUDIO_AND_TEXT_TIMING_GENERATION": {"usd": 1.9781, "calls": 640, "unpricedCalls": 0}
+      }
+    },
+    {"date": "2026-12-29", "usd": 1.0402, "calls": 702, "unpricedCalls": 0, "byProvider": {}, "byJobType": {}}
+  ],
+  "pricesAsOf": "2026-10-21"
+}
+```
+
+Every day of the range is listed, with zeros when nothing was spent. `byJobType` uses the engine's internal categories: `PAGES_IMG_AND_TEXT_EXTRACTION` for your `PAGE_TEXT_EXTRACTION` jobs, `PAGE_AUDIO_AND_TEXT_TIMING_GENERATION` for audio. `limitUsdPerDay` is `null` when no limit is set.
+
+### Daily spend limit
+
+When today's (UTC) spend reaches the limit, the engine stops making paid calls until 00:00 UTC. Jobs are **not** failed: they wait, and their history shows `processing` / `deferred` with code `COST_LIMIT_REACHED`. They resume after midnight UTC, or fail through the usual deadline (`JOB_DEADLINE_SECONDS`) if that comes first. One call already running may go past the limit by its own cost.
 
 ## Transport (revision 3)
 

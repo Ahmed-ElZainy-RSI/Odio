@@ -106,6 +106,25 @@ def test_service_runs_utf8_with_local_state(load, root):
     assert env["HF_HUB_OFFLINE"] == "1"
 
 
+def test_the_cost_ledger_is_kept_in_the_engines_log_folder(load, root):
+    env = env_of(load())
+    assert env["COST_LEDGER_DIR"] == str(root / "logs" / "ai-engine" / "costs")
+    with pytest.raises(ValueError, match="COST_LEDGER_DIR"):
+        load(env={"COST_LEDGER_DIR": "other"})
+    settings = env_of(
+        load(
+            env={
+                "COST_LIMIT_USD_PER_DAY": 25.5,
+                "COST_LEDGER_RETENTION_DAYS": 30,
+                "CALLBACK_INCLUDE_COST": True,
+            }
+        )
+    )
+    assert settings["COST_LIMIT_USD_PER_DAY"] == "25.5"
+    assert settings["COST_LEDGER_RETENTION_DAYS"] == "30"
+    assert settings["CALLBACK_INCLUDE_COST"] == "true"
+
+
 def test_service_listens_on_its_own_tls_port(load, root):
     env = env_of(load())
     assert env["AI_ENGINE_ROLE"] == "stateless"

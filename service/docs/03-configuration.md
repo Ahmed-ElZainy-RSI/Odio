@@ -249,6 +249,26 @@ zero audio. A book averages 31.4 pages, so **one book can exhaust one day's allo
   an allowance never returns.
 * With `JOB_STORE=memory` the budget can only be per-process, and says so in a warning.
 
+### API cost: ledger, daily dollar limit, cost per job
+
+| Key | Default | Notes |
+|---|---|---|
+| `COST_LEDGER_DIR` | unset (no ledger) | Folder for the cost ledger: one JSON line per paid call in `costs-YYYY-MM-DD.jsonl` (UTC day), with `at`, `job_id`, `job_type`, `provider`, `model`, `operation`, `stage`, `page`, the unit counts, `cost_usd` (null when unpriced), `unpriced` and `cached`. No URLs, file contents or secrets. Unset = totals kept in memory only. The Windows kit sets `<root>\logs\ai-engine\costs`. |
+| `COST_LEDGER_RETENTION_DAYS` | `365` | 1–3650. Ledger files older than this are deleted at startup and once a day. |
+| `COST_LIMIT_USD_PER_DAY` | unset (no limit) | Must be > 0. Checked before each paid call, where `PROVIDER_CALL_BUDGETS` is: at or over today's (UTC) spend, the call is refused with `COST_LIMIT_REACHED` (retryable, HTTP-equivalent 429) and the page is **parked** until 00:00 UTC, exactly like an exhausted call budget. A call already in flight may overshoot the limit by its own cost. |
+| `CALLBACK_INCLUDE_COST` | `false` | Adds the job's `cost` object to the V2 completed/failed callbacks. Off by default because it changes the V2 callback body; agree it with the Backend first. |
+
+* Today's and this month's totals are rebuilt from the files at startup, so a restart does
+  not reset the limit. Without `COST_LEDGER_DIR` a restart starts today's total at $0.
+* The limit counts what this process has seen plus what was on disk when it started. In
+  the stateless role (one process) that is exact; with several worker processes on a shared
+  ledger, each sees the others' spend only after a restart.
+* A call the price table cannot price counts as unpriced (`cost_usd` null), never as $0,
+  and does not move the limit.
+* Gauges: `ai_engine_cost_usd_today` and, when set, `ai_engine_cost_limit_usd`.
+* `GET /api/costs` (V2, signed) reports spend per day; every finished job gets a `cost`
+  history event. See [the stateless addendum](v2-stateless-addendum.md#7-api-cost).
+
 ### Legacy pipeline
 
 | Key | Default | Notes |

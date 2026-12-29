@@ -780,13 +780,55 @@ Audio job (always both):
 
 <section id="cost">
   <h2>API cost</h2>
-  <div class="note"><strong>Coming: not yet live.</strong> Do not build against this until we confirm it.</div>
-  <ul>
-    <li>A signed <code>GET /api/costs?from=YYYY-MM-DD&amp;to=YYYY-MM-DD</code>.</li>
-    <li>A history event with stage <code>cost</code>.</li>
-  </ul>
-  <p>The response format will be published here when the feature ships. Accept unknown fields in history and callbacks so the addition does not break your parser.</p>
-  <!-- VERIFY: no /api/costs route or cost history stage in service/ai_engine when this page was written; update from code once merged. -->
+  <p>Additive: nothing you send or receive today changes. Accept unknown fields in history and callbacks.</p>
+
+  <h3>History: the <code>cost</code> event</h3>
+  <p>When a job finishes (completed or failed) its history gets one event with stage <code>cost</code> and outcome <code>recorded</code>. Every history event has an optional <code>cost</code> field, <code>null</code> except on this event.</p>
+<pre><code>{
+  "stage": "cost",
+  "outcome": "recorded",
+  "reason": "API cost $0.0030 (2 paid calls, 1 unpriced)",
+  "cost": {
+    "usd": 0.003,
+    "calls": 2,
+    "cachedCalls": 0,
+    "unpricedCalls": 1,
+    "byProvider": {
+      "gemini": {"usd": 0.003, "calls": 2, "unpricedCalls": 1,
+                 "inputTokens": 2010, "outputTokens": 400,
+                 "chars": 0, "audioMs": 0, "pages": 0, "images": 0}
+    }
+  }
+}</code></pre>
+  <p><code>usd</code> sums the calls we could price. <code>unpricedCalls</code> are calls on a model missing from our price table: unknown, not $0. Cache hits cost nothing and count only in <code>cachedCalls</code>. A job failed without running (<code>ENGINE_RESTARTING</code>, deadline) has no <code>cost</code> event.</p>
+
+  <h3>Callbacks: optional <code>cost</code></h3>
+  <p>Off by default. Only after you agree and we set <code>CALLBACK_INCLUDE_COST=true</code>, the <code>completed</code> and <code>failed</code> PATCH bodies carry the same <code>cost</code> object at the top level.</p>
+
+  <h3><code>GET /api/costs?from=YYYY-MM-DD&amp;to=YYYY-MM-DD</code></h3>
+  <p>Signed like every other <code>/api</code> request (sign the path with its query, empty body). Both dates are UTC days and optional: <code>to</code> defaults to today, <code>from</code> to <code>to</code>; at most 92 days. Unsigned: <code>401</code>. Bad date or range: <code>422</code> (<code>VALIDATION_ERROR</code>).</p>
+<pre><code>{
+  "code": "COSTS_READ",
+  "from": "2026-12-28",
+  "to": "2026-12-29",
+  "totalUsd": 4.2183,
+  "unpricedCalls": 3,
+  "limitUsdPerDay": 50.0,
+  "spentTodayUsd": 1.0402,
+  "days": [
+    {"date": "2026-12-28", "usd": 3.1781, "calls": 2140, "unpricedCalls": 3,
+     "byProvider": {"gemini": {"usd": 3.1781, "calls": 2140, "unpricedCalls": 3}},
+     "byJobType": {"PAGES_IMG_AND_TEXT_EXTRACTION": {"usd": 1.2, "calls": 1500, "unpricedCalls": 3},
+                   "PAGE_AUDIO_AND_TEXT_TIMING_GENERATION": {"usd": 1.9781, "calls": 640, "unpricedCalls": 0}}},
+    {"date": "2026-12-29", "usd": 1.0402, "calls": 702, "unpricedCalls": 0,
+     "byProvider": {}, "byJobType": {}}
+  ],
+  "pricesAsOf": "2026-10-21"
+}</code></pre>
+  <p>Every day of the range is listed. <code>byJobType</code> uses the engine's categories: <code>PAGES_IMG_AND_TEXT_EXTRACTION</code> for <code>PAGE_TEXT_EXTRACTION</code>, <code>PAGE_AUDIO_AND_TEXT_TIMING_GENERATION</code> for audio. <code>limitUsdPerDay</code> is <code>null</code> when no limit is set.</p>
+
+  <h3>Daily spend limit</h3>
+  <p>When today's (UTC) spend reaches the limit, paid calls stop until 00:00 UTC. Jobs are not failed: they wait, and history shows <code>processing</code> / <code>deferred</code> with code <code>COST_LIMIT_REACHED</code>. They resume after midnight UTC, or fail through the usual job deadline if it comes first. One call already running may pass the limit by its own cost.</p>
 </section>
 
 <section id="checklist">

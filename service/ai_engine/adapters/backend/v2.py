@@ -6,7 +6,7 @@ import asyncio
 import json
 import shutil
 import time
-from collections.abc import Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from itertools import islice
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -23,6 +23,7 @@ from ai_engine.adapters.http.retry import (
 from ai_engine.domain.callbacks import CallbackEnvelope
 from ai_engine.domain.enums import ArtifactType, CallbackKind
 from ai_engine.domain.errors import (
+    PROGRAMMING_ERRORS,
     CallbackFailedError,
     CallbackRejected,
     CallbackSuperseded,
@@ -123,7 +124,10 @@ class BackendV2:
         *,
         diagnostics: bool = False,
         upload_renewal: bool = True,
+        job_cost: Callable[[UUID], Awaitable[dict]] | None = None,
     ):
+        # CALLBACK_INCLUDE_COST: adds the job's `cost` object to completed/failed bodies.
+        self.job_cost = job_cost
         self.diagnostics = diagnostics
         self.upload_renewal = upload_renewal
         self.store = store
@@ -508,6 +512,14 @@ class BackendV2:
             reason = "Narration and timing files were uploaded."
 
         body = envelope.body()
+        if self.job_cost is not None:
+            try:
+                body["cost"] = await self.job_cost(envelope.job_id)
+            except PROGRAMMING_ERRORS:
+                raise
+            except Exception as exc:
+                # The callback matters more than its cost: send it without one.
+                log.warning("callback.cost_unavailable", error=type(exc).__name__)
         if self.diagnostics:
             details: dict[str, str | int | dict] = {
                 "stage": suffix,

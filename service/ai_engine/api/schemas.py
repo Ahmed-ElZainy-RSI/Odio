@@ -134,6 +134,8 @@ class HistoryItem(BaseModel):
     cause_code: str | None = Field(default=None, serialization_alias="causeCode")
     image_quality: dict | None = Field(default=None, serialization_alias="imageQuality")
     upstream_http_status: int | None = Field(default=None, serialization_alias="upstreamHttpStatus")
+    # Additive: set only on the `cost` event (stage "cost", outcome "recorded").
+    cost: dict | None = None
 
 
 class JobHistory(BaseModel):

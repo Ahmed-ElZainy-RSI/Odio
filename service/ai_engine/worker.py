@@ -27,10 +27,16 @@ from ai_engine.adapters.backend.token_provider import KeycloakTokenProvider
 from ai_engine.adapters.backend.v2 import BackendV2
 from ai_engine.adapters.http.retry import RetryPolicy
 from ai_engine.adapters.persistence.cache_fs import FileProviderCache
+from ai_engine.adapters.persistence.cost_ledger import (
+    CostLedger,
+    CostLimitedBudget,
+    build_cost_ledger,
+)
 from ai_engine.adapters.persistence.rate_budget import build_rate_budget
 from ai_engine.adapters.persistence.usage_store import build_usage_sink
 from ai_engine.adapters.persistence.verdict_store import build_verdict_store
 from ai_engine.adapters.storage.source_fetcher import PresignedSourceFetcher, SourcePolicy
+from ai_engine.application.job_cost import JobCosts, describe
 from ai_engine.application.lease import maintain_claim
 from ai_engine.application.outbox import OutboxDrainer
 from ai_engine.application.reconcile import Reconciler
@@ -68,6 +74,8 @@ class WorkerContext:
     uploads: BackendV2 | None = None
     usage: object = None  # the UsageSink; closed by the process that owns the worker
     verdicts: object = None  # the VerdictStore; likewise
+    costs: JobCosts | None = None  # prices a finished job for its `cost` history event
+    cost_ledger: CostLedger | None = None
     # Off where one dedicated loop delivers: the drainer does not lock a row while sending
     # it, so two concurrent drains in one process would send the same callback twice.
     drain_after_job: bool = True
@@ -119,11 +127,26 @@ class WorkerContext:
                 )
             elif isinstance(outcome, JobOutcome) and not outcome.pages:
                 await record("processing", "skipped", "Page already has a terminal report.", start)
+                return outcome
             else:
                 await record(
                     "processing", "succeeded", "Processing finished. Completion queued.", start
                 )
+            if outcome.state is not JobState.RUNNING:
+                await self._record_cost(job)
         return outcome
+
+    async def _record_cost(self, job: Job) -> None:
+        """One `cost` event when a job finishes, successful or failed."""
+        if self.costs is None:
+            return
+        start = monotonic()
+        try:
+            cost = await self.costs.of(job.job_id)
+        except Exception as exc:
+            log.warning("job_cost.unavailable", error=type(exc).__name__)
+            return
+        await record("cost", "recorded", describe(cost), start, cost=cost)
 
     def loop(self, **kwargs: object) -> WorkerLoop:
         """Build the polling loop around this context."""
@@ -186,6 +209,7 @@ def build_worker(
     cache: object | None = None,
     usage_sink: object | None = None,
     verdict_store: object | None = None,
+    cost_ledger: CostLedger | None = None,
 ) -> WorkerContext:
     """Compose the worker.
 
@@ -200,6 +224,14 @@ def build_worker(
         max_delay=settings.retry_max_delay_seconds,
         total_budget=settings.retry_total_budget_seconds,
     )
+    # Every paid call's usage, priced for /ops/cost and ai_engine_cost_usd_total (spec 025).
+    # Same database as the job store, like the budget.
+    usage_sink = usage_sink or build_usage_sink(settings=settings)
+    prices = load_price_table(settings)
+    costs = JobCosts(usage_sink, prices)
+    if cost_ledger is None:
+        cost_ledger = build_cost_ledger(settings)
+        cost_ledger.load()
     files: BackendV2 | BackendFilesClient
     jobs_client: BackendV2 | BackendJobsClient
     if settings.backend_contract_v2:
@@ -212,6 +244,7 @@ def build_worker(
             store=store,
             diagnostics=settings.backend_v2_diagnostics,
             upload_renewal=settings.backend_v2_upload_renewal,
+            job_cost=costs.of if settings.callback_include_cost else None,
         )
         jobs_client = files
     else:
@@ -265,10 +298,12 @@ def build_worker(
     # The provider budget is shared by both job types: Job A's OCR and Job B's TTS draw
     # on the same free-tier allowances.
     budget = budget or build_rate_budget(settings=settings, metrics=metrics)
-    # Every paid call's usage, priced for /ops/cost and ai_engine_cost_usd_total (spec 025).
-    # Same database as the job store, like the budget.
-    usage_sink = usage_sink or build_usage_sink(settings=settings)
-    meter = UsageMeter(sink=usage_sink, prices=load_price_table(settings), metrics=metrics)
+    if settings.cost_limit_usd_per_day is not None:
+        # The daily dollar limit is checked where the call budget is, before each paid call.
+        budget = CostLimitedBudget(
+            budget, cost_ledger, settings.cost_limit_usd_per_day, metrics=metrics
+        )
+    meter = UsageMeter(sink=usage_sink, prices=prices, metrics=metrics, ledger=cost_ledger)
     # The verified tier's verdicts, for /ops/verdicts (spec 022 T019).
     verdict_store = verdict_store or build_verdict_store(settings=settings)
 
@@ -426,4 +461,6 @@ def build_worker(
         reconciler=reconciler,
         usage=usage_sink,
         verdicts=verdict_store,
+        costs=costs,
+        cost_ledger=cost_ledger,
     )

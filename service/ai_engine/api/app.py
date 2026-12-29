@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 
+from ai_engine.adapters.persistence.cost_ledger import build_cost_ledger
 from ai_engine.adapters.persistence.factory import open_job_store
 from ai_engine.adapters.persistence.memory import InMemoryJobStore
 from ai_engine.adapters.persistence.rate_budget import UnlimitedBudget, build_rate_budget
@@ -18,8 +19,8 @@ from ai_engine.adapters.persistence.verdict_store import (
     build_verdict_store,
 )
 from ai_engine.api.errors import install_error_handlers
-from ai_engine.api.routers import jobs, ops
-from ai_engine.config.settings import Role, Settings, get_settings
+from ai_engine.api.routers import costs, jobs, ops
+from ai_engine.config.settings import Role, Settings, get_settings, load_price_table
 from ai_engine.observability.context import bind
 from ai_engine.observability.logging import configure_logging, get_logger
 from ai_engine.observability.metrics import METRICS, Metrics
@@ -48,6 +49,7 @@ def create_app(
     budget: RateBudget | None = None,
     usage: object | None = None,
     verdicts: object | None = None,
+    cost_ledger: object | None = None,
 ) -> FastAPI:
     """Build the app.
 
@@ -159,6 +161,10 @@ def create_app(
     app.state.budget = resolved_budget
     app.state.usage = usage or InMemoryUsageSink()
     app.state.verdicts = verdicts or InMemoryVerdictStore()
+    # GET /api/costs reads the ledger's files, so a separate API process sees the
+    # workers' spend; the stateless role hands in the one its worker writes.
+    app.state.cost_ledger = cost_ledger or build_cost_ledger(resolved_settings)
+    app.state.prices_as_of = load_price_table(resolved_settings).as_of or None
     # A verifier is built only when enforcement is on. `api/deps.py::authenticate`
     # refuses every request if enforcement is on without one, so this can never fail open.
     if not resolved_settings.backend_contract_v2 and resolved_settings.auth_enforce:
@@ -216,4 +222,6 @@ def create_app(
     install_error_handlers(app)
     app.include_router(ops.router)
     app.include_router(jobs.v2_router if resolved_settings.backend_contract_v2 else jobs.router)
+    if resolved_settings.backend_contract_v2:
+        app.include_router(costs.router)
     return app

@@ -46,7 +46,14 @@ def _failure(
         stage = {
             ErrorCode.AUTHENTICATION_ERROR: "authenticate",
             ErrorCode.VALIDATION_ERROR: "validate",
-        }.get(code, "history" if request.url.path.endswith("/history") else "enqueue")
+        }.get(
+            code,
+            "history"
+            if request.url.path.endswith("/history")
+            else "costs"
+            if request.url.path.endswith("/costs")
+            else "enqueue",
+        )
         reason = message
         if details and details.get("fields"):
             field = details["fields"][0]

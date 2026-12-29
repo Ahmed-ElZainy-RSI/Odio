@@ -44,6 +44,8 @@ DIACRITIZATION_REVIEW_RATIO = "ai_engine_diacritization_review_ratio"
 DIACRITIZATION_TOTAL = "ai_engine_diacritization_total"
 PROVIDER_CACHE = "ai_engine_provider_cache_total"
 COST_USD = "ai_engine_cost_usd_total"
+COST_TODAY = "ai_engine_cost_usd_today"
+COST_LIMIT = "ai_engine_cost_limit_usd"
 MODEL_LOAD_SECONDS = "ai_engine_model_load_seconds"
 BUDGET_EXHAUSTED = "ai_engine_provider_budget_exhausted_total"
 BUDGET_REMAINING = "ai_engine_provider_budget_remaining"
@@ -176,6 +178,16 @@ class Metrics:
                     COST_USD,
                     "Estimated provider spend in USD (priced calls only; see /ops/cost)",
                     ["provider", "model", "tier"],
+                    registry=self._registry,
+                ),
+                COST_TODAY: Gauge(
+                    COST_TODAY,
+                    "Priced provider spend in USD so far this UTC day (cost ledger)",
+                    registry=self._registry,
+                ),
+                COST_LIMIT: Gauge(
+                    COST_LIMIT,
+                    "COST_LIMIT_USD_PER_DAY, when set",
                     registry=self._registry,
                 ),
                 PROVIDER_CACHE: Counter(

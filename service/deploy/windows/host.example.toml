@@ -74,6 +74,16 @@ PROVIDER_CALL_BUDGETS = "gemini=1000/86400"
 # Longest a job may run, in seconds. Default 7200; change it only with the Backend team.
 # JOB_DEADLINE_SECONDS = 7200
 
+# API cost. The kit keeps a ledger of every paid call in
+# <root>\logs\ai-engine\costs\costs-YYYY-MM-DD.jsonl; GET /api/costs reads it.
+# Daily dollar limit (UTC day): at or over it, paid calls wait until 00:00 UTC
+# (COST_LIMIT_REACHED). Default: unset, no limit; 50 is an example.
+# COST_LIMIT_USD_PER_DAY = 50
+# Days of ledger files to keep (1-3650).
+# COST_LEDGER_RETENTION_DAYS = 365
+# Add the job's `cost` object to the completed/failed callbacks. Agree it with the Backend first.
+# CALLBACK_INCLUDE_COST = false
+
 # How the stateless engine bounds its memory (defaults shown).
 # STATELESS_RETRY_AFTER_SECONDS = 30
 # STATELESS_RETAIN_SECONDS = 86400

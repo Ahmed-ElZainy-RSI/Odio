@@ -75,6 +75,7 @@ async def record(
     cause_code: str | None = None,
     upstream_http_status: int | None = None,
     image_quality: dict | None = None,
+    cost: dict | None = None,
 ) -> None:
     active = _active.get()
     if active is None:
@@ -92,6 +93,7 @@ async def record(
         cause_code=cause_code,
         upstream_http_status=upstream_http_status,
         image_quality=image_quality,
+        cost=cost,
     )
     if image_quality is not None:
         _quality.set(image_quality)

@@ -66,6 +66,7 @@ class ErrorCode(StrEnum):
     NOT_FOUND = "NOT_FOUND"
     CONFLICT = "CONFLICT"
     RATE_LIMITED = "RATE_LIMITED"
+    COST_LIMIT_REACHED = "COST_LIMIT_REACHED"
     SOURCE_UNAVAILABLE = "SOURCE_UNAVAILABLE"
     SOURCE_INVALID = "SOURCE_INVALID"
     AI_INFERENCE_ERROR = "AI_INFERENCE_ERROR"
@@ -99,6 +100,7 @@ _HTTP_STATUS: dict[ErrorCode, int] = {
     ErrorCode.NOT_FOUND: 404,
     ErrorCode.CONFLICT: 409,
     ErrorCode.RATE_LIMITED: 429,
+    ErrorCode.COST_LIMIT_REACHED: 429,
     # The codes below never originate from an inbound request; they surface as page or job
     # callbacks. 500/503 is what we would return if one somehow escaped into a response.
     ErrorCode.SOURCE_UNAVAILABLE: 503,
@@ -116,6 +118,7 @@ _HTTP_STATUS: dict[ErrorCode, int] = {
 _RETRYABLE: frozenset[ErrorCode] = frozenset(
     {
         ErrorCode.RATE_LIMITED,
+        ErrorCode.COST_LIMIT_REACHED,
         ErrorCode.SOURCE_UNAVAILABLE,
         ErrorCode.AI_INFERENCE_ERROR,
         ErrorCode.MODEL_UNAVAILABLE,
@@ -135,6 +138,7 @@ _SAFE_MESSAGE: dict[ErrorCode, str] = {
     ErrorCode.NOT_FOUND: "Resource not found",
     ErrorCode.CONFLICT: "jobId already exists with a different payload",
     ErrorCode.RATE_LIMITED: "Upstream rate limit reached",
+    ErrorCode.COST_LIMIT_REACHED: "Daily API spend limit reached; resets at 00:00 UTC",
     ErrorCode.SOURCE_UNAVAILABLE: "Could not download the source file",
     ErrorCode.SOURCE_INVALID: "Source file is not valid for this job type",
     ErrorCode.AI_INFERENCE_ERROR: "AI processing failed for this page",

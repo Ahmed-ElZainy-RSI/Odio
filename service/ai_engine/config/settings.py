@@ -161,6 +161,18 @@ class Settings(BaseSettings):
     # Price table for cost metering (spec 025). Unset = <LEGACY_REPO_ROOT>/config/prices.toml
     # when present; with neither, usage is still recorded and reported as unpriced.
     prices_file: Path | None = None
+    # API cost handling. COST_LEDGER_DIR unset = no ledger on disk (totals kept in memory).
+    # With it, every paid call is one JSON line in <dir>/costs-YYYY-MM-DD.jsonl (UTC day);
+    # files older than COST_LEDGER_RETENTION_DAYS are deleted at startup and once a day.
+    cost_ledger_dir: Path | None = None
+    cost_ledger_retention_days: int = Field(default=365, ge=1, le=3650)
+    # Unset = no limit. At or over this many USD today (UTC), paid calls are refused with
+    # COST_LIMIT_REACHED and the work is parked until 00:00 UTC, like an exhausted
+    # PROVIDER_CALL_BUDGETS window.
+    cost_limit_usd_per_day: float | None = Field(default=None, gt=0)
+    # Add the job's `cost` object to the V2 completed/failed callbacks. Off by default: it
+    # changes the V2 callback body, so the Backend must agree first.
+    callback_include_cost: bool = False
     max_source_bytes: int = 209_715_200  # 200 MB
     max_source_pages: int = 500
     backend_v2_blank_verification: bool = False

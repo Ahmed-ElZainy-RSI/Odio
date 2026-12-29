@@ -25,6 +25,7 @@ from time import monotonic
 import httpx
 import uvicorn
 
+from ai_engine.adapters.persistence.cost_ledger import build_cost_ledger
 from ai_engine.adapters.persistence.memory import InMemoryJobStore
 from ai_engine.adapters.persistence.rate_budget import build_rate_budget
 from ai_engine.adapters.persistence.usage_store import build_usage_sink
@@ -252,6 +253,9 @@ class StatelessEngine:
         budget = build_rate_budget(settings=settings, metrics=metrics)
         usage = build_usage_sink(settings=settings)
         verdicts = build_verdict_store(settings=settings)
+        # One cost ledger for the API (GET /api/costs) and the workers (append, limit).
+        self.cost_ledger = build_cost_ledger(settings)
+        self.cost_ledger.load()
         self.app = create_app(
             settings=settings,
             store=self.store,
@@ -259,6 +263,7 @@ class StatelessEngine:
             budget=budget,
             usage=usage,
             verdicts=verdicts,
+            cost_ledger=self.cost_ledger,
         )
         self.context = build_worker(
             settings=settings,
@@ -268,6 +273,7 @@ class StatelessEngine:
             budget=budget,
             usage_sink=usage,
             verdict_store=verdicts,
+            cost_ledger=self.cost_ledger,
             **build_overrides,  # type: ignore[arg-type]
         )
         self.context.drain_after_job = False
@@ -504,5 +510,6 @@ class StatelessEngine:
         job_ids = [str(job_id) for job_id in evicted]
         await self._usage.forget(job_ids)
         await self._verdicts.forget(job_ids)
+        await asyncio.to_thread(self.cost_ledger.maintain)  # expired files, once a day
         self._metrics.set(JOBS_QUEUED, await self.store.queued_count())
         self._metrics.set(JOBS_RETAINED, await self.store.retained_jobs())

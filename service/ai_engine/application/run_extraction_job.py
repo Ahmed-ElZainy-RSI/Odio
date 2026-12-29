@@ -192,7 +192,7 @@ class RunExtractionJob:
                 state=JobState.RUNNING,
                 pages_count=pages_count,
                 pages=tuple(outcomes),
-                error_code=ErrorCode.RATE_LIMITED,
+                error_code=parked[0].error_code or ErrorCode.RATE_LIMITED,
             )
 
         # 7. Verify INVARIANT-1 before declaring the job complete.
