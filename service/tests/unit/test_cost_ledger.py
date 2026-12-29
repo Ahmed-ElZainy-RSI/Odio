@@ -15,11 +15,16 @@ from ai_engine.adapters.persistence.cost_ledger import (
 )
 from ai_engine.adapters.persistence.rate_budget import UnlimitedBudget
 from ai_engine.adapters.persistence.usage_store import InMemoryUsageSink
-from ai_engine.application.job_cost import job_cost
+from ai_engine.application.job_cost import (
+    job_cost,
+    limit_estimate,
+    priced_providers,
+    unpriced_models,
+)
 from ai_engine.application.usage_meter import UsageMeter
 from ai_engine.config.settings import Settings
 from ai_engine.domain.enums import QualityTier
-from ai_engine.domain.errors import ErrorCode, RateLimitedError
+from ai_engine.domain.errors import CostUnpricedError, ErrorCode, RateLimitedError
 from ai_engine.domain.usage import PriceTable, UsageRecord
 from ai_engine.observability.metrics import COST_LIMIT, COST_TODAY, Metrics
 from tests.e2e.test_job_a_end_to_end import REPO_ROOT
@@ -81,6 +86,7 @@ def test_each_record_is_one_json_line_in_the_utc_days_file(tmp_path: Path) -> No
         "cost_usd": 0.5,
         "unpriced": False,
         "cached": False,
+        "limit_usd": 0.5,
     }
     assert second["cost_usd"] is None and second["unpriced"] is True
     assert ledger.spent_today() == pytest.approx(0.5)
@@ -281,3 +287,58 @@ def test_a_job_without_paid_calls_costs_nothing() -> None:
         "unpricedCalls": 0,
         "byProvider": {},
     }
+
+
+# ── the limit cannot be fooled ──────────────────────────────────────────────────────────
+
+
+def test_a_failed_write_is_still_counted_against_the_limit(tmp_path: Path) -> None:
+    ledger = CostLedger(tmp_path, clock=Clock())
+    ledger.load()
+    (tmp_path / "costs-2026-12-28.jsonl").mkdir()  # the append cannot open it
+    ledger.append([entry(4.0)])  # logged, not raised
+    assert ledger.spent_today() == pytest.approx(4.0)
+    assert ledger.counted_today() == pytest.approx(4.0)
+
+
+def test_an_unpriced_call_counts_at_the_providers_highest_price(tmp_path: Path) -> None:
+    mystery = rec(model="gemini-not-in-the-table", input_tokens=1_000_000)
+    highest = max(
+        p.cost(mystery)
+        for p in PRICES.prices
+        if p.provider == "gemini" and p.applies_on(NOON.date())
+    )
+    assert limit_estimate(mystery, PRICES) == pytest.approx(highest) and highest >= 0.75
+    assert limit_estimate(rec(provider="nobody", model="m", pages=1), PRICES) is None
+
+    ledger = CostLedger(tmp_path, clock=Clock())
+    ledger.load()
+    ledger.add_usage([(mystery, None, limit_estimate(mystery, PRICES))], job_id="j", job_type="t")
+    assert ledger.spent_today() == 0.0, "reported as unpriced, not as a price"
+    assert ledger.counted_today() == pytest.approx(highest)
+    again = CostLedger(tmp_path, clock=Clock())
+    again.load()
+    assert again.counted_today() == pytest.approx(highest), "the estimate survives a restart"
+
+
+async def test_a_provider_without_any_price_is_refused_when_a_limit_is_set() -> None:
+    budget = CostLimitedBudget(
+        UnlimitedBudget(),
+        CostLedger(None),
+        5.0,
+        priced_providers=priced_providers(PRICES, NOON.date()),
+    )
+    await budget.acquire("gemini")
+    with pytest.raises(CostUnpricedError) as caught:
+        await budget.acquire("nobody-ai")
+    assert caught.value.reason.code is ErrorCode.COST_UNPRICED
+    assert not caught.value.retryable
+    assert "add it to prices.toml" in str(caught.value)
+
+
+def test_configured_models_without_a_price_are_listed() -> None:
+    settings = Settings(
+        ocr_engine="gemini", tts_engine="gemini", tts_gemini_model="gemini-mystery-tts"
+    )
+    assert unpriced_models(settings, PRICES, NOON.date()) == ["gemini/gemini-mystery-tts"]
+    assert unpriced_models(Settings(ocr_engine="gemini"), PRICES, NOON.date()) == []

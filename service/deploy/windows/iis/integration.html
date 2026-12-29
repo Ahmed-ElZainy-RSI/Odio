@@ -828,7 +828,8 @@ Audio job (always both):
   <p>Every day of the range is listed. <code>byJobType</code> uses the engine's categories: <code>PAGES_IMG_AND_TEXT_EXTRACTION</code> for <code>PAGE_TEXT_EXTRACTION</code>, <code>PAGE_AUDIO_AND_TEXT_TIMING_GENERATION</code> for audio. <code>limitUsdPerDay</code> is <code>null</code> when no limit is set.</p>
 
   <h3>Daily spend limit</h3>
-  <p>When today's (UTC) spend reaches the limit, paid calls stop until 00:00 UTC. Jobs are not failed: they wait, and history shows <code>processing</code> / <code>deferred</code> with code <code>COST_LIMIT_REACHED</code>. They resume after midnight UTC, or fail through the usual job deadline if it comes first. One call already running may pass the limit by its own cost.</p>
+  <p>When today's (UTC) spend reaches the limit, paid calls stop until 00:00 UTC. Jobs are not failed: they wait, and history shows <code>processing</code> / <code>deferred</code> with code <code>COST_LIMIT_REACHED</code>. They resume after midnight UTC, or fail through the usual job deadline if it comes first. One call already running may pass the limit by its own cost. The limit is per engine process; this deployment runs one.</p>
+  <p>Calls on a model missing from our price table still count against the limit, at that provider's highest price. If a provider has no price at all while a limit is set, the job fails with <code>COST_UNPRICED</code> (not retryable: we fix the price table, then you resubmit).</p>
 </section>
 
 <section id="checklist">

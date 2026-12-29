@@ -36,7 +36,12 @@ from ai_engine.adapters.persistence.rate_budget import build_rate_budget
 from ai_engine.adapters.persistence.usage_store import build_usage_sink
 from ai_engine.adapters.persistence.verdict_store import build_verdict_store
 from ai_engine.adapters.storage.source_fetcher import PresignedSourceFetcher, SourcePolicy
-from ai_engine.application.job_cost import JobCosts, describe
+from ai_engine.application.job_cost import (
+    JobCosts,
+    describe,
+    priced_providers,
+    unpriced_models,
+)
 from ai_engine.application.lease import maintain_claim
 from ai_engine.application.outbox import OutboxDrainer
 from ai_engine.application.reconcile import Reconciler
@@ -301,8 +306,21 @@ def build_worker(
     if settings.cost_limit_usd_per_day is not None:
         # The daily dollar limit is checked where the call budget is, before each paid call.
         budget = CostLimitedBudget(
-            budget, cost_ledger, settings.cost_limit_usd_per_day, metrics=metrics
+            budget,
+            cost_ledger,
+            settings.cost_limit_usd_per_day,
+            metrics=metrics,
+            priced_providers=priced_providers(prices),
         )
+        missing = unpriced_models(settings, prices)
+        if missing:
+            # Counted against the limit at the provider's highest price, not as free.
+            log.warning(
+                "cost_limit.unpriced_models",
+                models=missing,
+                detail="no current price in prices.toml; the daily limit estimates these "
+                "at the provider's highest price",
+            )
     meter = UsageMeter(sink=usage_sink, prices=prices, metrics=metrics, ledger=cost_ledger)
     # The verified tier's verdicts, for /ops/verdicts (spec 022 T019).
     verdict_store = verdict_store or build_verdict_store(settings=settings)

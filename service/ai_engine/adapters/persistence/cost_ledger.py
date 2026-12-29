@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any
 
 from ai_engine.domain.budget import FREE_PROVIDERS, BudgetUsage
-from ai_engine.domain.errors import ErrorCode, RateLimitedError
+from ai_engine.domain.errors import CostUnpricedError, ErrorCode, RateLimitedError
 from ai_engine.domain.usage import UsageRecord
 from ai_engine.observability.logging import get_logger
 from ai_engine.observability.metrics import COST_LIMIT, Metrics
@@ -46,9 +46,18 @@ def _now() -> datetime:
 
 
 def ledger_entry(
-    record: UsageRecord, usd: float | None, *, job_id: str | None, job_type: str | None
+    record: UsageRecord,
+    usd: float | None,
+    *,
+    job_id: str | None,
+    job_type: str | None,
+    limit_usd: float | None = None,
 ) -> dict[str, Any]:
-    """One ledger line. ``usd`` None means the record could not be priced."""
+    """One ledger line. ``usd`` None means the record could not be priced.
+
+    ``limit_usd`` is what the daily limit counts: the price when there is one, else a
+    conservative estimate (the provider's highest current price), else null.
+    """
     return {
         "at": record.at,
         "job_id": job_id,
@@ -62,6 +71,7 @@ def ledger_entry(
         "cost_usd": usd,
         "unpriced": usd is None,
         "cached": record.cached,
+        "limit_usd": usd if usd is not None else limit_usd,
     }
 
 
@@ -70,9 +80,14 @@ class _Line:
     usd: float = 0.0
     calls: int = 0
     unpriced_calls: int = 0
+    # What the daily limit counts: priced cost plus the estimates for unpriced calls.
+    limit_usd: float = 0.0
 
     def add(self, entry: dict[str, Any]) -> None:
         self.calls += 1
+        counted = entry.get("limit_usd", entry.get("cost_usd"))
+        if counted is not None:
+            self.limit_usd += float(counted)
         if entry.get("cost_usd") is None:
             self.unpriced_calls += 1
         else:
@@ -97,6 +112,10 @@ class DayCost:
     @property
     def usd(self) -> float:
         return self.total.usd
+
+    @property
+    def limit_usd(self) -> float:
+        return self.total.limit_usd
 
     @property
     def unpriced_calls(self) -> int:
@@ -174,13 +193,18 @@ class CostLedger:
 
     def add_usage(
         self,
-        priced: Sequence[tuple[UsageRecord, float | None]],
+        priced: Sequence[tuple[UsageRecord, float | None, float | None]],
         *,
         job_id: str | None,
         job_type: str | None,
     ) -> None:
-        """Record one batch of a job's usage, each with its price (None = unpriced)."""
-        self.append([ledger_entry(r, usd, job_id=job_id, job_type=job_type) for r, usd in priced])
+        """Record a batch of a job's usage: (record, price or None, limit estimate)."""
+        self.append(
+            [
+                ledger_entry(r, usd, job_id=job_id, job_type=job_type, limit_usd=estimate)
+                for r, usd, estimate in priced
+            ]
+        )
 
     def append(self, entries: Sequence[dict[str, Any]]) -> None:
         """Append one line per entry to its day's file, and count it."""
@@ -194,16 +218,25 @@ class CostLedger:
             for entry in entries:
                 by_day.setdefault(_day_of(entry, today), []).append(entry)
             for day, batch in by_day.items():
-                if self.directory is not None:
-                    text = "".join(
-                        json.dumps(e, ensure_ascii=False, separators=(",", ":")) + "\n"
-                        for e in batch
-                    )
-                    with open(self._path(day), "a", encoding="utf-8") as handle:
-                        handle.write(text)
+                # Count first: a failed write must never let the daily limit under-count.
                 totals = self._days.setdefault(day, DayCost())
                 for entry in batch:
                     totals.add(entry)
+                if self.directory is None:
+                    continue
+                text = "".join(
+                    json.dumps(e, ensure_ascii=False, separators=(",", ":")) + "\n" for e in batch
+                )
+                try:
+                    with open(self._path(day), "a", encoding="utf-8") as handle:
+                        handle.write(text)
+                except OSError as exc:
+                    log.error(
+                        "cost_ledger.write_failed",
+                        day=day.isoformat(),
+                        records=len(batch),
+                        error=type(exc).__name__,
+                    )
 
     # ── reads ─────────────────────────────────────────────────────────────────────
 
@@ -212,6 +245,13 @@ class CostLedger:
         with self._lock:
             totals = self._days.get(today)
             return totals.usd if totals is not None else 0.0
+
+    def counted_today(self) -> float:
+        """Today's total as the daily limit counts it (unpriced calls estimated)."""
+        today = self._today()
+        with self._lock:
+            totals = self._days.get(today)
+            return totals.limit_usd if totals is not None else 0.0
 
     def month_to_date(self) -> float:
         today = self._today()
@@ -317,8 +357,14 @@ class CostLimitedBudget:
         *,
         metrics: Metrics | None = None,
         clock: Callable[[], datetime] = _now,
+        priced_providers: Iterable[str] | None = None,
     ) -> None:
         self._inner = inner
+        # Providers with a current price. A paid call to any other provider is refused:
+        # the limit could not count it. None = do not check.
+        self._priced = (
+            None if priced_providers is None else frozenset(p.lower() for p in priced_providers)
+        )
         self._ledger = ledger
         self._limit = float(limit_usd)
         self._clock = clock
@@ -335,7 +381,13 @@ class CostLimitedBudget:
 
     async def acquire(self, provider: str, *, cost: int = 1) -> None:
         if provider.lower() not in FREE_PROVIDERS:
-            spent = self._ledger.spent_today()
+            if self._priced is not None and provider.lower() not in self._priced:
+                log.error("cost_limit.unpriced_provider", provider=provider)
+                raise CostUnpricedError(
+                    f"no price for provider {provider} in the price table, so the daily "
+                    "spend limit cannot count its calls; add it to prices.toml"
+                )
+            spent = self._ledger.counted_today()
             if spent >= self._limit:
                 now = self._clock().astimezone(UTC)
                 midnight = datetime.combine(now.date() + timedelta(days=1), time(), UTC)

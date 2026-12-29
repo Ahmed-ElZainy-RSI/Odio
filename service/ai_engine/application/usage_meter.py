@@ -11,6 +11,7 @@ import asyncio
 from collections.abc import Sequence
 from typing import Any
 
+from ai_engine.application.job_cost import limit_estimate
 from ai_engine.domain.errors import PROGRAMMING_ERRORS
 from ai_engine.domain.job import Job
 from ai_engine.domain.usage import PriceTable, UsageRecord, cost_of
@@ -42,7 +43,7 @@ class UsageMeter:
         priced = []
         for record in records:
             usd = cost_of(record, self._prices)
-            priced.append((record, usd))
+            priced.append((record, usd, limit_estimate(record, self._prices)))
             if usd:
                 self._metrics.inc(
                     COST_USD,

@@ -15,6 +15,7 @@ counted in ``cachedCalls`` only.
 from __future__ import annotations
 
 from collections.abc import Iterable
+from datetime import UTC, date, datetime
 from typing import Any
 from uuid import UUID
 
@@ -82,3 +83,50 @@ class JobCosts:
 
     async def of(self, job_id: UUID | str) -> dict[str, Any]:
         return job_cost(await self._sink.records(job_id=str(job_id)), self._prices)
+
+
+def limit_estimate(record: UsageRecord, prices: PriceTable) -> float | None:
+    """What the daily limit counts for one record.
+
+    Its price when it has one. An unpriced call is never free against the limit: it is
+    estimated at the highest current price of the same provider applied to its units.
+    None only when the provider has no current price at all.
+    """
+    usd = cost_of(record, prices)
+    if usd is not None:
+        return usd
+    day = datetime.fromisoformat(record.at).date()
+    candidates = [
+        price.cost(record)
+        for price in prices.prices
+        if price.provider == record.provider and price.applies_on(day)
+    ]
+    return max(candidates) if candidates else None
+
+
+def priced_providers(prices: PriceTable, day: date | None = None) -> frozenset[str]:
+    """Providers with at least one price in force on ``day`` (default today, UTC)."""
+    day = day or datetime.now(UTC).date()
+    return frozenset(price.provider for price in prices.prices if price.applies_on(day))
+
+
+def unpriced_models(settings: Any, prices: PriceTable, day: date | None = None) -> list[str]:
+    """`provider/model` the configured engines would call that have no current price."""
+    day = day or datetime.now(UTC).date()
+    used: list[tuple[str, str]] = []
+    if settings.ocr_engine in ("auto", "gemini"):
+        used.append(("gemini", settings.ocr_gemini_model))
+    if settings.tts_engine == "gemini":
+        used.append(("gemini", settings.tts_gemini_model))
+    if settings.enable_verified_tier and settings.verifier == "visual":
+        used.append(("gemini", settings.verifier_gemini_model))
+    if settings.final_review != "off":
+        used.append(("gemini", settings.final_review_model))
+    missing = []
+    for provider, model in used:
+        probe = UsageRecord(
+            provider, model, "probe", at=datetime.combine(day, datetime.min.time(), UTC).isoformat()
+        )
+        if prices.lookup(probe) is None and f"{provider}/{model}" not in missing:
+            missing.append(f"{provider}/{model}")
+    return missing

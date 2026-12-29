@@ -260,11 +260,18 @@ zero audio. A book averages 31.4 pages, so **one book can exhaust one day's allo
 
 * Today's and this month's totals are rebuilt from the files at startup, so a restart does
   not reset the limit. Without `COST_LEDGER_DIR` a restart starts today's total at $0.
-* The limit counts what this process has seen plus what was on disk when it started. In
-  the stateless role (one process) that is exact; with several worker processes on a shared
-  ledger, each sees the others' spend only after a restart.
-* A call the price table cannot price counts as unpriced (`cost_usd` null), never as $0,
-  and does not move the limit.
+* With several worker processes on a shared ledger (not the Windows deployment), each
+  sees the others' spend only after a restart.
+* A call the price table cannot price is reported as unpriced (`cost_usd` null), never as
+  $0. The limit still counts it, at the highest current price of the same provider applied
+  to its units (`limit_usd` in the ledger line). With a limit set, a paid call to a provider
+  that has **no** current price at all is refused with `COST_UNPRICED` (not retryable: the
+  page fails), and at startup the worker logs `cost_limit.unpriced_models` for every
+  configured OCR/TTS/verifier/final-review model missing from `prices.toml`.
+* The in-memory total is updated before the file is written, so a failed write (logged as
+  `cost_ledger.write_failed`) never lets the limit under-count.
+* The limit is per process. The Windows deployment is the single-process stateless role,
+  where it is exact.
 * Gauges: `ai_engine_cost_usd_today` and, when set, `ai_engine_cost_limit_usd`.
 * `GET /api/costs` (V2, signed) reports spend per day; every finished job gets a `cost`
   history event. See [the stateless addendum](v2-stateless-addendum.md#7-api-cost).

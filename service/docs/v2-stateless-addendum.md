@@ -278,7 +278,9 @@ Every day of the range is listed, with zeros when nothing was spent. `byJobType`
 
 ### Daily spend limit
 
-When today's (UTC) spend reaches the limit, the engine stops making paid calls until 00:00 UTC. Jobs are **not** failed: they wait, and their history shows `processing` / `deferred` with code `COST_LIMIT_REACHED`. They resume after midnight UTC, or fail through the usual deadline (`JOB_DEADLINE_SECONDS`) if that comes first. One call already running may go past the limit by its own cost.
+When today's (UTC) spend reaches the limit, the engine stops making paid calls until 00:00 UTC. Jobs are **not** failed: they wait, and their history shows `processing` / `deferred` with code `COST_LIMIT_REACHED`. They resume after midnight UTC, or fail through the usual deadline (`JOB_DEADLINE_SECONDS`) if that comes first. One call already running may go past the limit by its own cost. The limit is per engine process; the Windows deployment runs one.
+
+Calls on a model missing from our price table still count against the limit, at that provider's highest price. If a provider has no price at all while a limit is set, its calls are refused and the job fails with `COST_UNPRICED` (not retryable: we must fix the price table; resubmit after we tell you).
 
 ## Transport (revision 3)
 
