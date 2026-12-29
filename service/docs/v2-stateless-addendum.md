@@ -282,34 +282,34 @@ When today's (UTC) spend reaches the limit, the engine stops making paid calls u
 
 Calls on a model missing from our price table still count against the limit, at that provider's highest price. If a provider has no price at all while a limit is set, its calls are refused and the job fails with `COST_UNPRICED` (not retryable: we must fix the price table; resubmit after we tell you).
 
-## Transport (revision 3)
+## Transport (revision 3, IIS front)
 
-The engine serves HTTPS itself. There is no proxy or web server in front of it.
+IIS on the engine's server receives HTTPS and forwards `/api/` to the engine. The engine itself listens only on the server's loopback address and cannot be reached directly. The IIS site, its certificate and its renewal task belong to this engine alone. No other site on the server is shared.
 
 | Topic | What applies |
 |---|---|
-| URL | `https://<host>:<port>/api/` |
+| URL | `https://<host name>:<port>/api/`. Today: `https://ai-engine.5.9.241.170.sslip.io:9447/api/` |
 | Port | Chosen at deploy time. We give it to you in the deploy summary |
-| Certificate | The engine's own self-signed certificate, not from a public authority |
-| Trust | Install the `.cer` file we send, or pin its SHA-256 fingerprint |
-| Renewal | Every 2 years, or earlier. You must then update the trust |
+| Certificate | Public Let's Encrypt certificate for the host name. Normal TLS verification works, so you install nothing |
+| Renewal | Automatic, by the engine's own renewal task, well before the 90-day expiry. Nothing changes for you |
+| Host name | Required. A request to the bare IP address does not match the certificate |
+| Plain HTTP | Not served. Port 80 answers only the Let's Encrypt challenge |
 | Inbound access | Allowed only from the Backend's addresses. Send us your outbound IPs |
+| Signing | Unchanged. IIS forwards the path and query byte for byte, so signatures still match |
 
 Do not turn certificate verification off.
 
-Example of what you receive after a deployment (values are placeholders):
+Example of what you receive after a deployment:
 
 ```json
 {
-  "url": "https://ai.example.com:9443/api/",
-  "port": 9443,
-  "certificateFile": "ai-engine.cer",
-  "sha256Fingerprint": "3A:7F:…:C2",
-  "expires": "2028-12-28"
+  "url": "https://ai-engine.5.9.241.170.sslip.io:9447/api/",
+  "port": 9447,
+  "certificate": "Let's Encrypt, renewed automatically"
 }
 ```
 
-We tell you before a renewal. Install the new certificate, or add the new fingerprint, before we switch.
+Only `/api/` is forwarded. The health, readiness and metrics endpoints are not reachable from outside. The site's root serves a console page and the Backend integration guide (`integration.html`).
 
 Callbacks go from the engine to your API as before.
 
