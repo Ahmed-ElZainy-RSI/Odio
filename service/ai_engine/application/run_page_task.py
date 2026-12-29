@@ -214,6 +214,7 @@ class PageTaskExecutor:
         engine = self.prepare(spec.source_path)
         if self._budget is not None:
             await self._budget.acquire(getattr(engine, "provider", "local"))
+            await self._gate_verifier(spec, engine)
 
         # Paid calls inside _produce (OCR, verifier) append to this collector from the
         # worker thread; saved even when the stage fails -- a failed call may be billed.
@@ -312,6 +313,23 @@ class PageTaskExecutor:
             file_name=f"p{page:03d}.jpg",
         )
         return {ArtifactType.IMAGE: image_artifact, ArtifactType.TEXT: text_artifact}
+
+    async def _gate_verifier(self, spec: PageTaskSpec, engine: object) -> None:
+        """The verified tier calls its own paid providers: the daily spend limit covers them.
+
+        Only the dollar limit (``check``), not the call budget: the verifier's calls were
+        never counted against PROVIDER_CALL_BUDGETS, and this does not change that.
+        """
+        check = getattr(self._budget, "check", None)
+        if (
+            check is None
+            or self._verifier is None
+            or spec.job.quality_tier is not QualityTier.VERIFIED
+            or getattr(engine, "name", None) == "pdf-text-layer"
+        ):
+            return
+        for provider in getattr(self._verifier, "providers", ()):
+            await check(provider)
 
     def _verify(
         self,

@@ -342,3 +342,115 @@ def test_configured_models_without_a_price_are_listed() -> None:
     )
     assert unpriced_models(settings, PRICES, NOON.date()) == ["gemini/gemini-mystery-tts"]
     assert unpriced_models(Settings(ocr_engine="gemini"), PRICES, NOON.date()) == []
+
+
+# ── every paid provider a job may call is under the limit ───────────────────────────────
+
+
+class ProvidersVerifier:
+    name = "fake-visual"
+    providers = ("gemini", "lighton")
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def verify(self, *, page_image, tokens, page_number):  # pragma: no cover - must not run
+        self.calls += 1
+        raise AssertionError("the verifier ran past the spend limit")
+
+
+async def test_the_limit_gates_the_verified_tiers_own_providers(tmp_path: Path) -> None:
+    from ai_engine.adapters.persistence.memory import InMemoryJobStore
+    from ai_engine.application.run_page_task import PageTaskExecutor, PageTaskSpec
+    from tests.unit.test_verified_tier_routing import FakeOcr, FakeRenderer
+
+    ledger = CostLedger(None)
+    ledger.load()
+    ledger.append([entry(3.0, at=datetime.now(UTC).isoformat())])
+    budget = CostLimitedBudget(UnlimitedBudget(), ledger, 1.0)
+    verifier = ProvidersVerifier()
+    store = InMemoryJobStore()
+    verified = job(QualityTier.VERIFIED)
+    await store.accept(verified)
+    await store.fan_out_pages(verified.job_id, 1)
+    executor = PageTaskExecutor(
+        store=store,
+        renderer=FakeRenderer(),
+        ocr=FakeOcr(),  # a free engine: only the verifier would pay
+        uploader=None,  # type: ignore[arg-type]
+        metrics=Metrics(),
+        budget=budget,
+        verifier=verifier,
+    )
+    spec = PageTaskSpec(job=verified, page_number=1, source_path="b.pdf", scratch_dir=tmp_path)
+    outcome = await executor.run(spec)
+    assert outcome.parked and outcome.error_code is ErrorCode.COST_LIMIT_REACHED
+    assert verifier.calls == 0
+
+    fast = PageTaskSpec(
+        job=job(QualityTier.FAST), page_number=1, source_path="b.pdf", scratch_dir=tmp_path
+    )
+    await executor._gate_verifier(fast, FakeOcr())  # a fast page never calls the verifier
+
+
+def test_the_visual_verifier_names_its_paid_providers() -> None:
+    from pydantic import SecretStr
+
+    from ai_engine.adapters.ai.verifier import build_visual_verifier
+
+    settings = Settings(
+        gemini_api_key=SecretStr("g"), lighton_api_key=SecretStr("l"), verifier="visual"
+    )
+    assert build_visual_verifier(settings).providers == ("gemini", "lighton")
+
+
+def test_a_limit_with_an_unpriced_wired_provider_refuses_to_start(tmp_path: Path) -> None:
+    from ai_engine.application.job_cost import require_enforceable_limit, wired_providers
+
+    visual = Settings(enable_verified_tier=True, verifier="visual", ocr_engine="gemini")
+    assert wired_providers(visual) >= {"gemini", "lighton"}
+    with pytest.raises(ValueError, match="lighton has no current price"):
+        require_enforceable_limit(visual, PRICES, NOON.date())
+    require_enforceable_limit(Settings(ocr_engine="gemini"), PRICES, NOON.date())
+
+    from tests.e2e.test_job_a_end_to_end import make_settings
+
+    config = make_settings(tmp_path).model_dump() | {
+        "ocr_engine": "lighton",
+        "cost_limit_usd_per_day": 5.0,
+    }
+    import httpx
+
+    from ai_engine.adapters.persistence.memory import InMemoryJobStore
+    from ai_engine.worker import build_worker
+
+    with pytest.raises(ValueError, match="COST_LIMIT_USD_PER_DAY"):
+        build_worker(
+            settings=Settings(**config),
+            store=InMemoryJobStore(),
+            metrics=Metrics(),
+            http_client=httpx.AsyncClient(),
+            ocr=object(),
+        )
+
+
+def test_a_call_with_no_price_and_no_estimate_counts_as_limit_reached(tmp_path: Path) -> None:
+    ledger = CostLedger(tmp_path, clock=Clock())
+    ledger.load()
+    nobody = rec(provider="nobody-ai", model="m", pages=1)
+    assert limit_estimate(nobody, PRICES) is None
+    ledger.add_usage([(nobody, None, None)], job_id="j", job_type="t")
+    assert ledger.counted_today() == float("inf"), "never zero"
+    again = CostLedger(tmp_path, clock=Clock())
+    again.load()
+    assert again.counted_today() == float("inf"), "and still after a restart"
+
+
+async def test_an_uncounted_call_refuses_the_next_paid_call(tmp_path: Path) -> None:
+    clock = Clock()
+    ledger = CostLedger(None, clock=clock)
+    ledger.load()
+    ledger.add_usage([(rec(provider="nobody-ai"), None, None)], job_id="j", job_type="t")
+    budget = CostLimitedBudget(UnlimitedBudget(), ledger, 1000.0, clock=clock)
+    with pytest.raises(RateLimitedError, match="no price to count"):
+        await budget.acquire("gemini")

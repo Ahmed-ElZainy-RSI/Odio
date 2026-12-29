@@ -40,6 +40,7 @@ from ai_engine.application.job_cost import (
     JobCosts,
     describe,
     priced_providers,
+    require_enforceable_limit,
     unpriced_models,
 )
 from ai_engine.application.lease import maintain_claim
@@ -304,7 +305,10 @@ def build_worker(
     # on the same free-tier allowances.
     budget = budget or build_rate_budget(settings=settings, metrics=metrics)
     if settings.cost_limit_usd_per_day is not None:
-        # The daily dollar limit is checked where the call budget is, before each paid call.
+        # Every wired provider must be countable, or its calls would bypass the limit.
+        require_enforceable_limit(settings, prices)
+        # The daily dollar limit is checked where the call budget is, before each paid call
+        # (and before the verified tier's own calls: PageTaskExecutor._gate_verifier).
         budget = CostLimitedBudget(
             budget,
             cost_ledger,

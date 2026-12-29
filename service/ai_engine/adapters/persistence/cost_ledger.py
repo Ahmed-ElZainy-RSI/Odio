@@ -19,6 +19,7 @@ before the call, so a call already in flight may overshoot the limit by its own 
 from __future__ import annotations
 
 import json
+import math
 import re
 import threading
 from collections.abc import Callable, Iterable, Sequence
@@ -82,11 +83,15 @@ class _Line:
     unpriced_calls: int = 0
     # What the daily limit counts: priced cost plus the estimates for unpriced calls.
     limit_usd: float = 0.0
+    # Calls with neither a price nor an estimate: the limit treats the day as reached.
+    uncounted: int = 0
 
     def add(self, entry: dict[str, Any]) -> None:
         self.calls += 1
         counted = entry.get("limit_usd", entry.get("cost_usd"))
-        if counted is not None:
+        if counted is None:
+            self.uncounted += 1
+        else:
             self.limit_usd += float(counted)
         if entry.get("cost_usd") is None:
             self.unpriced_calls += 1
@@ -115,7 +120,8 @@ class DayCost:
 
     @property
     def limit_usd(self) -> float:
-        return self.total.limit_usd
+        """Infinite once a call today could not be counted: never treat it as free."""
+        return math.inf if self.total.uncounted else self.total.limit_usd
 
     @property
     def unpriced_calls(self) -> int:
@@ -380,6 +386,11 @@ class CostLimitedBudget:
         return getattr(self._inner, name)
 
     async def acquire(self, provider: str, *, cost: int = 1) -> None:
+        await self.check(provider)
+        await self._inner.acquire(provider, cost=cost)
+
+    async def check(self, provider: str) -> None:
+        """Refuse a paid call to ``provider`` if the daily limit forbids it; charge nothing."""
         if provider.lower() not in FREE_PROVIDERS:
             if self._priced is not None and provider.lower() not in self._priced:
                 log.error("cost_limit.unpriced_provider", provider=provider)
@@ -399,12 +410,16 @@ class CostLimitedBudget:
                     limit_usd=self._limit,
                     retry_after_seconds=round(retry_after, 1),
                 )
+                why = (
+                    "treated as reached: a call today had no price to count"
+                    if math.isinf(spent)
+                    else "reached"
+                )
                 raise RateLimitedError(
-                    f"Daily API spend limit of ${self._limit:.2f} reached; resets at 00:00 UTC",
+                    f"Daily API spend limit of ${self._limit:.2f} {why}; resets at 00:00 UTC",
                     code=ErrorCode.COST_LIMIT_REACHED,
                     retry_after_seconds=retry_after,
                 )
-        await self._inner.acquire(provider, cost=cost)
 
     async def usage(self) -> list[BudgetUsage]:
         return await self._inner.usage()

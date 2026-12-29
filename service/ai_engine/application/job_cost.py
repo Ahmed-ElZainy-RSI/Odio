@@ -130,3 +130,34 @@ def unpriced_models(settings: Any, prices: PriceTable, day: date | None = None) 
         if prices.lookup(probe) is None and f"{provider}/{model}" not in missing:
             missing.append(f"{provider}/{model}")
     return missing
+
+
+def wired_providers(settings: Any) -> frozenset[str]:
+    """Every paid provider the configured engines may call."""
+    used = set()
+    if settings.ocr_engine in ("auto", "gemini"):
+        used.add("gemini")
+    if settings.ocr_engine == "lighton":
+        used.add("lighton")
+    if settings.tts_engine == "gemini":
+        used.add("gemini")
+    if settings.enable_verified_tier and settings.verifier == "visual":
+        used.update({"gemini", "lighton"})
+    if settings.final_review != "off":
+        used.add("gemini")
+    return frozenset(used)
+
+
+def require_enforceable_limit(settings: Any, prices: PriceTable, day: date | None = None) -> None:
+    """Refuse to start with a daily limit that some wired provider could bypass.
+
+    A provider with no current price at all cannot be counted, not even by the
+    highest-price estimate, so its calls would be invisible to the limit.
+    """
+    missing = sorted(wired_providers(settings) - priced_providers(prices, day))
+    if missing:
+        raise ValueError(
+            f"COST_LIMIT_USD_PER_DAY is set, but {', '.join(missing)} has no current price "
+            "in prices.toml, so the limit could not count its calls. Add a price for it, "
+            "or turn off the engine that uses it."
+        )

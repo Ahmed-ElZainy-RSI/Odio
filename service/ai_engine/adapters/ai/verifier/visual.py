@@ -115,6 +115,11 @@ class VisualVerifier:
         # spec 024: suggestions only, never applied; None = FINAL_REVIEW=off
         self._final = final_reviewer
 
+    @property
+    def providers(self) -> tuple[str, ...]:
+        """The paid providers this verifier may call (the daily spend limit gates them)."""
+        return tuple(sorted(self._counters))
+
     def verify(
         self, *, page_image: bytes, tokens: Sequence[Token], page_number: int
     ) -> VerificationResult:

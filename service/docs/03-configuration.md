@@ -268,6 +268,11 @@ zero audio. A book averages 31.4 pages, so **one book can exhaust one day's allo
   that has **no** current price at all is refused with `COST_UNPRICED` (not retryable: the
   page fails), and at startup the worker logs `cost_limit.unpriced_models` for every
   configured OCR/TTS/verifier/final-review model missing from `prices.toml`.
+* With a limit set, the worker **refuses to start** if a wired paid provider (OCR, TTS,
+  the verified tier's Gemini and LightOn, final review) has no current price at all, and
+  the verified tier's providers are checked against the limit before each verified page.
+  A call that still ends up with neither a price nor an estimate makes the limit count
+  the day as reached (never as $0) until 00:00 UTC.
 * The in-memory total is updated before the file is written, so a failed write (logged as
   `cost_ledger.write_failed`) never lets the limit under-count.
 * The limit is per process. The Windows deployment is the single-process stateless role,
