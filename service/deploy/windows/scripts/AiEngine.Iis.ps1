@@ -448,7 +448,7 @@ function Install-WinAcme([string]$Root) {
             try { Invoke-WebRequest -Uri $WinAcmeUrl -OutFile $zip -UseBasicParsing }
             finally { $ProgressPreference = $previousProgress }
             $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
-            if ($hash -ne $WinAcmeSha256) { throw "The win-acme download has SHA-256 $hash, not $WinAcmeSha256: refused." }
+            if ($hash -ne $WinAcmeSha256) { throw "The win-acme download has SHA-256 $hash, not ${WinAcmeSha256}: refused." }
             $unpacked = Join-Path $download 'unpacked'
             Expand-Archive -LiteralPath $zip -DestinationPath $unpacked
             if (-not (Test-Path -LiteralPath (Join-Path $unpacked 'wacs.exe'))) { throw 'The win-acme zip has no wacs.exe.' }
@@ -687,7 +687,7 @@ function Remove-IisFront([string]$Root, [string]$HostName) {
             if ($null -ne $site) {
                 $path = Get-SitePhysicalPath $site
                 if ($path -ne $expected) {
-                    Write-Warning "The IIS site $IisSiteName serves $path, not $expected: it is not this engine's and was left alone."
+                    Write-Warning "The IIS site $IisSiteName serves $path, not ${expected}: it is not this engine's and was left alone."
                     $site = $null
                 }
             }
